@@ -41,7 +41,7 @@ func TestH3BillRequiresUniqueOwnedConsumption(t *testing.T) {
 		name, body     string
 		found, wantErr bool
 	}{
-		{"valid", `{"success":true,"data":{"items":[{"id":124,"request_id":"native1","user_id":4,"type":2,"quota":120000}]}}`, true, false},
+		{"historical missing task metadata stays pending", `{"success":true,"data":{"items":[{"id":124,"request_id":"native1","user_id":4,"type":2,"quota":120000}]}}`, false, false},
 		{"wrong owner", `{"success":true,"data":{"items":[{"id":124,"request_id":"native1","user_id":5,"type":2,"quota":120000}]}}`, false, false},
 		{"error log", `{"success":true,"data":{"items":[{"id":124,"request_id":"native1","user_id":4,"type":5,"quota":0}]}}`, false, false},
 		{"wrong request", `{"success":true,"data":{"items":[{"id":124,"request_id":"other","user_id":4,"type":2,"quota":120000}]}}`, false, false},

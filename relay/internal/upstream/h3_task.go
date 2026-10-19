@@ -59,6 +59,7 @@ func (c *Client) FindH3Bill(ctx context.Context, baseURL, adminToken, logPath, n
 		return Bill{}, false, fmt.Errorf("invalid H3 bill items")
 	}
 	var bill Bill
+	var consumption map[string]any
 	found := false
 	for _, item := range items {
 		row, ok := item.(map[string]any)
@@ -68,8 +69,8 @@ func (c *Client) FindH3Bill(ctx context.Context, baseURL, adminToken, logPath, n
 		if found {
 			return Bill{}, false, fmt.Errorf("ambiguous H3 bill correlation")
 		}
-		quota, ok := numeric(row["quota"])
-		if !ok || quota < 0 {
+		quota, ok := taskQuota(row["quota"])
+		if !ok {
 			return Bill{}, false, fmt.Errorf("invalid H3 bill quota")
 		}
 		id := fmt.Sprint(row["id"])
@@ -77,7 +78,11 @@ func (c *Client) FindH3Bill(ctx context.Context, baseURL, adminToken, logPath, n
 			return Bill{}, false, fmt.Errorf("missing H3 bill identity")
 		}
 		bill = Bill{ID: id, FinalQuota: quota, Status: nestedString(row, "status")}
+		consumption = row
 		found = true
 	}
-	return bill, found, nil
+	if !found {
+		return Bill{}, false, nil
+	}
+	return c.resolveTaskBill(ctx, baseURL, adminToken, nativeRequestID, requestID, consumption, bill)
 }

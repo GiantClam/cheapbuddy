@@ -200,12 +200,12 @@ func TestH3ReservationLifecycle(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch {
 				case r.URL.Path == "/api/task":
-					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"items": []any{map[string]any{"task_id": "task1", "user_id": 4, "status": tc.status, "admin_info": map[string]any{"request_id": "native1"}}}}})
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"items": []any{map[string]any{"task_id": "task1", "user_id": 4, "status": tc.status, "quota": 120000, "admin_info": map[string]any{"request_id": "native1", "billing_settled": true}}}}})
 				case r.URL.Path == "/api/log/":
 					bills++
 					items := []any{}
 					if tc.bill {
-						items = append(items, map[string]any{"id": 124, "request_id": "native1", "quota": 120000, "type": 2, "user_id": 4})
+						items = append(items, map[string]any{"id": 124, "request_id": "native1", "quota": 120000, "type": 2, "user_id": 4, "other": map[string]any{"is_task": true, "task_id": "task1"}})
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"items": items}})
 				case strings.Contains(r.URL.Path, "/billing/"):
@@ -263,9 +263,9 @@ func TestH3CaptureDecisionRecoversPersistedAmountAfterLostResponse(t *testing.T)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/task":
-			_, _ = w.Write([]byte(`{"data":{"items":[{"task_id":"task1","user_id":4,"status":"SUCCESS","admin_info":{"request_id":"native1"}}]}}`))
+			_, _ = w.Write([]byte(`{"data":{"items":[{"task_id":"task1","user_id":4,"status":"SUCCESS","quota":120000,"admin_info":{"request_id":"native1","billing_settled":true}}]}}`))
 		case "/api/log/":
-			_, _ = w.Write([]byte(`{"data":{"items":[{"id":124,"request_id":"native1","user_id":4,"type":2,"quota":120000}]}}`))
+			_, _ = w.Write([]byte(`{"data":{"items":[{"id":124,"request_id":"native1","user_id":4,"type":2,"quota":120000,"other":{"is_task":true,"task_id":"task1"}}]}}`))
 		case "/api/internal/cheapbuddy/billing/capture":
 			calls++
 			var payload map[string]any
