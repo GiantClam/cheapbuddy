@@ -30,6 +30,7 @@ type MediaRequest struct {
 	NewAPIRequestID   string
 	ReservationID     string
 	ReservationAmount int64
+	AllowOverHold     bool
 	BillingStatus     string
 	FinalQuota        int64
 	NativeBillID      string
@@ -98,6 +99,8 @@ var migrations = []string{
 	 CREATE UNIQUE INDEX IF NOT EXISTS media_requests_provider_task_idx
 	   ON cheapbuddy_integration.media_requests (provider_task_id)
 	   WHERE provider_task_id IS NOT NULL;`,
+	`ALTER TABLE cheapbuddy_integration.media_requests
+	   ADD COLUMN IF NOT EXISTS allow_over_hold boolean NOT NULL DEFAULT false;`,
 }
 
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
@@ -185,8 +188,8 @@ func (s *Store) FindMediaRequest(ctx context.Context, requestID string) (MediaRe
 }
 
 func (s *Store) CreateMediaRequest(ctx context.Context, request MediaRequest) (bool, error) {
-	command, err := s.Pool.Exec(ctx, `INSERT INTO cheapbuddy_integration.media_requests (request_id, idempotency_key, request_hash, model, cheapbuddy_user_id, api_key_id, reservation_id, reservation_amount, billing_status)
-	 VALUES($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,'reserved') ON CONFLICT DO NOTHING`, request.RequestID, request.IdempotencyKey, request.RequestHash, request.Model, request.CheapBuddyUserID, request.APIKeyID, request.ReservationID, request.ReservationAmount)
+	command, err := s.Pool.Exec(ctx, `INSERT INTO cheapbuddy_integration.media_requests (request_id, idempotency_key, request_hash, model, cheapbuddy_user_id, api_key_id, reservation_id, reservation_amount, allow_over_hold, billing_status)
+	 VALUES($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,$9,'reserved') ON CONFLICT DO NOTHING`, request.RequestID, request.IdempotencyKey, request.RequestHash, request.Model, request.CheapBuddyUserID, request.APIKeyID, request.ReservationID, request.ReservationAmount, request.AllowOverHold)
 	return command.RowsAffected() == 1, err
 }
 
@@ -212,7 +215,7 @@ func (s *Store) DecideMediaBilling(ctx context.Context, requestID, status string
 	if status != "capture_pending" && status != "release_pending" {
 		return false, fmt.Errorf("unsupported media billing decision %q", status)
 	}
-	command, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=COALESCE(NULLIF($3,0), final_quota), native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), last_error=NULLIF($5,''), updated_at=now() WHERE request_id=$1 AND billing_status IN ('reserved','submitted','pending_reconciliation')`, requestID, status, finalQuota, billID, reason)
+	command, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=CASE WHEN $2='release_pending' THEN 0 ELSE COALESCE(NULLIF($3,0), final_quota) END, native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), last_error=NULLIF($5,''), updated_at=now() WHERE request_id=$1 AND (billing_status IN ('reserve_pending','reserved','submitted','pending_reconciliation') OR (billing_status='submission_pending' AND $2='release_pending'))`, requestID, status, finalQuota, billID, reason)
 	if err != nil {
 		return false, err
 	}
@@ -220,12 +223,20 @@ func (s *Store) DecideMediaBilling(ctx context.Context, requestID, status string
 }
 
 func (s *Store) MarkBilling(ctx context.Context, requestID, status string, finalQuota int64, billID, ledgerID, lastError string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=COALESCE(NULLIF($3,0), final_quota), native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), ledger_transaction_id=COALESCE(NULLIF($5,''), ledger_transaction_id), last_error=NULLIF($6,''), updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released') AND (billing_status NOT IN ('capture_pending','release_pending') OR (billing_status='capture_pending' AND $2 IN ('capture_pending','settled')) OR (billing_status='release_pending' AND $2 IN ('release_pending','released')))`, requestID, status, finalQuota, billID, ledgerID, lastError)
+	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=CASE WHEN $2 IN ('release_pending','released') THEN 0 ELSE COALESCE(NULLIF($3,0), final_quota) END, native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), ledger_transaction_id=COALESCE(NULLIF($5,''), ledger_transaction_id), last_error=NULLIF($6,''), updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released') AND (billing_status NOT IN ('capture_pending','release_pending') OR (billing_status='capture_pending' AND $2 IN ('capture_pending','settled')) OR (billing_status='release_pending' AND $2 IN ('release_pending','released')))`, requestID, status, finalQuota, billID, ledgerID, lastError)
 	return err
 }
 
 func (s *Store) PendingRequests(ctx context.Context, limit int) ([]MediaRequest, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests WHERE billing_status IN ('reserved','submitted','pending_reconciliation','capture_pending','release_pending') ORDER BY updated_at ASC LIMIT $1`, limit)
+	// Rotate scheduling even when reconciliation cannot change billing state.
+	rows, err := s.Pool.Query(ctx, `WITH pending AS (
+		SELECT request_id AS pending_id FROM cheapbuddy_integration.media_requests
+		WHERE billing_status IN ('reserve_pending','reserved','submission_pending','submitted','pending_reconciliation','capture_pending','release_pending')
+		ORDER BY updated_at, request_id LIMIT $1 FOR UPDATE SKIP LOCKED
+	)
+	UPDATE cheapbuddy_integration.media_requests SET updated_at=now()
+	FROM pending WHERE request_id=pending_id
+	RETURNING request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, allow_over_hold, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +244,7 @@ func (s *Store) PendingRequests(ctx context.Context, limit int) ([]MediaRequest,
 	result := []MediaRequest{}
 	for rows.Next() {
 		var request MediaRequest
-		if err := rows.Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt); err != nil {
+		if err := rows.Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.AllowOverHold, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, request)
@@ -273,9 +284,9 @@ func (s *Store) MediaUsageByUser(ctx context.Context, userID int64, start, end t
 }
 
 func (s *Store) findMedia(ctx context.Context, clause string, args ...any) (MediaRequest, bool, error) {
-	query := `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests ` + clause
+	query := `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, allow_over_hold, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests ` + clause
 	var request MediaRequest
-	err := s.Pool.QueryRow(ctx, query, args...).Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt)
+	err := s.Pool.QueryRow(ctx, query, args...).Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.AllowOverHold, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return MediaRequest{}, false, nil
 	}

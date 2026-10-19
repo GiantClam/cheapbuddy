@@ -47,11 +47,17 @@ func (s *Server) prepareH3Reservation(ctx context.Context, durable h3Reservation
 		}
 		_, err = s.h3Ledger(ctx, "reserve", request.RequestID, map[string]any{"request_id": request.RequestID, "api_key_id": request.APIKeyID, "user_id": request.CheapBuddyUserID, "amount": request.ReservationAmount, "payload_hash": ""}, request.ReservationAmount)
 		if err == nil {
+			if request.AllowOverHold {
+				return durable.MarkBilling(ctx, request.RequestID, "submission_pending", 0, "", "", "")
+			}
 			return nil
 		}
 		stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxDuration(s.Config.Sub2APITimeout, 5*time.Second))
 		defer cancel()
 		status, reason := "pending_reconciliation", "H3 reservation response unavailable; awaiting deadline reconciliation"
+		if request.AllowOverHold {
+			status, reason = "reserve_pending", "Image reservation response unavailable; upstream submission has not started"
+		}
 		var upstreamError *upstream.HTTPStatusError
 		if errors.As(err, &upstreamError) && upstreamError.StatusCode == 402 {
 			status, reason = "released", "H3 reservation rejected for insufficient balance; no funds held"

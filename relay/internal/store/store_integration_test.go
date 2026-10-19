@@ -78,6 +78,10 @@ func TestTerminalBillingCannotBeResurrectedIntegration(t *testing.T) {
 	ctx := context.Background()
 	for _, status := range []string{"settled", "released"} {
 		t.Run(status, func(t *testing.T) {
+			wantQuota := int64(30800)
+			if status == "released" {
+				wantQuota = 0
+			}
 			request := testMediaRequest(t, s)
 			if err := s.MarkBilling(ctx, request.RequestID, status, 30800, "bill", "ledger", "original"); err != nil {
 				t.Fatal(err)
@@ -92,7 +96,7 @@ func TestTerminalBillingCannotBeResurrectedIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			row, found, err := s.FindMediaRequest(ctx, request.RequestID)
-			if err != nil || !found || row.BillingStatus != status || row.FinalQuota != 30800 || row.NativeBillID != "bill" || row.LedgerTransaction != "ledger" || row.LastError != "original" || row.NativeTaskID != "" || row.NewAPIRequestID != "" {
+			if err != nil || !found || row.BillingStatus != status || row.FinalQuota != wantQuota || row.NativeBillID != "bill" || row.LedgerTransaction != "ledger" || row.LastError != "original" || row.NativeTaskID != "" || row.NewAPIRequestID != "" {
 				t.Fatalf("late write changed terminal state: %+v, found=%v, err=%v", row, found, err)
 			}
 		})
@@ -130,6 +134,10 @@ func TestBillingDecisionCannotSwitchIntegration(t *testing.T) {
 		{"release_pending", "settled", "released"},
 	} {
 		t.Run(tc.decision, func(t *testing.T) {
+			wantQuota := int64(30800)
+			if tc.decision == "release_pending" {
+				wantQuota = 0
+			}
 			request := testMediaRequest(t, s)
 			if err := s.MarkBilling(ctx, request.RequestID, tc.decision, 30800, "bill", "", "decision"); err != nil {
 				t.Fatal(err)
@@ -145,7 +153,7 @@ func TestBillingDecisionCannotSwitchIntegration(t *testing.T) {
 				}
 			}
 			row, found, err := s.FindMediaRequest(ctx, request.RequestID)
-			if err != nil || !found || row.BillingStatus != tc.decision || row.FinalQuota != 30800 || row.NativeBillID != "bill" || row.LastError != "decision" || row.NativeTaskID != "" || row.NewAPIRequestID != "" {
+			if err != nil || !found || row.BillingStatus != tc.decision || row.FinalQuota != wantQuota || row.NativeBillID != "bill" || row.LastError != "decision" || row.NativeTaskID != "" || row.NewAPIRequestID != "" {
 				t.Fatalf("decision changed: %+v, %v, %v", row, found, err)
 			}
 			pending, err := s.PendingRequests(ctx, 10000)
@@ -168,7 +176,7 @@ func TestBillingDecisionCannotSwitchIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			row, found, err = s.FindMediaRequest(ctx, request.RequestID)
-			if err != nil || !found || row.BillingStatus != tc.terminal || row.FinalQuota != 30800 || row.LedgerTransaction != "ledger" {
+			if err != nil || !found || row.BillingStatus != tc.terminal || row.FinalQuota != wantQuota || row.LedgerTransaction != "ledger" {
 				t.Fatalf("terminal transition: %+v, %v, %v", row, found, err)
 			}
 		})
@@ -253,8 +261,12 @@ func TestCompetingMediaBillingDecisionsHaveOneWinnerIntegration(t *testing.T) {
 	if winner == "" {
 		t.Fatal("neither decision applied")
 	}
+	wantQuota := int64(30800)
+	if winner == "release_pending" {
+		wantQuota = 0
+	}
 	row, found, err := s.FindMediaRequest(context.Background(), request.RequestID)
-	if err != nil || !found || row.BillingStatus != winner || row.LastError != winner || row.FinalQuota != 30800 || row.NativeBillID != "bill" {
+	if err != nil || !found || row.BillingStatus != winner || row.LastError != winner || row.FinalQuota != wantQuota || row.NativeBillID != "bill" {
 		t.Fatalf("winner not persisted: %+v found=%v err=%v", row, found, err)
 	}
 	if applied, err := s.DecideMediaBilling(context.Background(), request.RequestID, winner, 0, "", "retry"); err != nil || applied {

@@ -715,8 +715,8 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	mediaRequest := store.MediaRequest{RequestID: requestID, IdempotencyKey: idempotencyKey, RequestHash: requestHash, Model: model, CheapBuddyUserID: identity.UserID, APIKeyID: identity.APIKeyID, ReservationID: requestID, ReservationAmount: reservation}
-	if model == "MiniMax-H3" {
+	mediaRequest := store.MediaRequest{RequestID: requestID, IdempotencyKey: idempotencyKey, RequestHash: requestHash, Model: model, CheapBuddyUserID: identity.UserID, APIKeyID: identity.APIKeyID, ReservationID: requestID, ReservationAmount: reservation, AllowOverHold: imageSubmissionPath(r.URL.Path)}
+	if model == "MiniMax-H3" || mediaRequest.AllowOverHold {
 		if err := s.prepareH3Reservation(r.Context(), s.Store, mediaRequest); err != nil {
 			writeError(w, http.StatusPaymentRequired, "billing_error", "Insufficient balance or reservation unavailable")
 			return
@@ -734,7 +734,7 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 		}
 	}
 
-	callbacks := &mediaCallbacks{server: s, identity: identity, requestID: requestID, reservation: reservation, model: model}
+	callbacks := &mediaCallbacks{server: s, identity: identity, requestID: requestID, reservation: reservation, model: model, actualUsageImage: mediaRequest.AllowOverHold}
 	s.proxy(w, r, s.Config.NewAPIURL, token, requestID, callbacks)
 }
 
@@ -1690,6 +1690,7 @@ type mediaCallbacks struct {
 	requestID          string
 	reservation        int64
 	model              string
+	actualUsageImage   bool
 	observedMu         sync.Mutex
 	observedNativeID   string
 	observedProviderID string
@@ -1710,10 +1711,20 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 		var releaseErr error
 		if c.model == "MiniMax-H3" {
 			releaseErr = c.server.releaseH3Request(releaseCtx, c.server.Store, c.requestID, "NewAPI rejected H3 request; reservation released")
+		} else if c.actualUsageImage {
+			releaseErr = c.server.rejectImageRequest(releaseCtx, c.server.Store, c.requestID, "NewAPI rejected image request; reservation released")
 		} else {
 			releaseErr = c.server.release(releaseCtx, c.identity, c.requestID, c.reservation)
 		}
 		releaseCancel()
+		if c.actualUsageImage {
+			// The locked image path owns both the durable decision and the wallet
+			// acknowledgement. Never mark released merely because a CAS did not run.
+			if releaseErr != nil {
+				c.server.log("image_rejection_refund_pending", c.requestID, "error", releaseErr.Error())
+			}
+			return nil
+		}
 		if releaseErr != nil {
 			stateCtx, cancel := c.durableContext(ctx)
 			defer cancel()
@@ -1748,15 +1759,15 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 	if !strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "json") {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
+	source := response.Body
+	body, err := io.ReadAll(io.LimitReader(source, 1<<20+1))
 	if err != nil {
 		return err
 	}
+	response.Body = &replayReadCloser{reader: io.MultiReader(bytes.NewReader(body), source), closeFn: source.Close}
 	if len(body) > 1<<20 {
-		response.Body = io.NopCloser(bytes.NewReader(body))
 		return nil
 	}
-	response.Body = io.NopCloser(bytes.NewReader(body))
 	var payload any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil
@@ -1908,6 +1919,12 @@ func (s *Server) reconcile(ctx context.Context) {
 		if request.Model == "MiniMax-H3" {
 			if err := s.reconcileH3Request(ctx, s.Store, request); err != nil && !errors.Is(err, store.ErrBillingBusy) {
 				s.log("h3_reconciliation_pending", request.RequestID, "error", err.Error())
+			}
+			continue
+		}
+		if imageBillingRequest(request) {
+			if err := s.reconcileImageRequest(ctx, s.Store, request); err != nil && !errors.Is(err, store.ErrBillingBusy) {
+				s.log("image_reconciliation_pending", request.RequestID, "error", err.Error())
 			}
 			continue
 		}
