@@ -13,7 +13,21 @@ func (c *Client) FindH3TaskStatus(ctx context.Context, baseURL, adminToken, task
 	if taskID == "" || userID <= 0 {
 		return "", false, nil
 	}
-	payload, err := c.rawGetJSON(ctx, baseURL+"/api/task?task_id="+url.QueryEscape(taskID)+"&p=1&page_size=20", adminToken, requestID)
+	lookupTaskID := taskID
+	if suffix, response := strings.CutPrefix(taskID, "resp_"); response {
+		// Responses expose an alias of a native task with an alphanumeric suffix.
+		// Translate only for this lookup; keep the public identity in Relay storage.
+		if suffix == "" || strings.TrimSpace(nativeRequestID) == "" {
+			return "", false, nil
+		}
+		for _, char := range suffix {
+			if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+				return "", false, nil
+			}
+		}
+		lookupTaskID = "task_" + suffix
+	}
+	payload, err := c.rawGetJSON(ctx, baseURL+"/api/task?task_id="+url.QueryEscape(lookupTaskID)+"&p=1&page_size=20", adminToken, requestID)
 	if err != nil {
 		return "", false, err
 	}
@@ -29,7 +43,7 @@ func (c *Client) FindH3TaskStatus(ctx context.Context, baseURL, adminToken, task
 	matched := false
 	for _, item := range items {
 		task, ok := item.(map[string]any)
-		if !ok || nestedString(task, "task_id") != taskID || nestedInt(task, "user_id") != userID {
+		if !ok || nestedString(task, "task_id") != lookupTaskID || nestedInt(task, "user_id") != userID {
 			continue
 		}
 		admin, _ := task["admin_info"].(map[string]any)

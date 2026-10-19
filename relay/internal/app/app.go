@@ -58,6 +58,10 @@ type Server struct {
 	clock     func() time.Time
 	media     *mediaStore
 	workers   sync.WaitGroup
+
+	// Tests can shorten observation without adding deployment configuration.
+	h3ResponsesSyncWait time.Duration
+	h3ResponsesSyncPoll time.Duration
 }
 
 func New(cfg config.Config, durable *store.Store, cached *cache.Cache, logger *slog.Logger) *Server {
@@ -293,6 +297,11 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		submissionCtx, cancelSubmission := context.WithTimeout(context.WithoutCancel(r.Context()), submissionTimeout)
 		defer cancelSubmission()
+		if model == "MiniMax-H3" && pathName == "/v1/responses" {
+			// Keep accepted submission durable while allowing sync observation to
+			// stop as soon as the public client disconnects.
+			submissionCtx = context.WithValue(submissionCtx, h3ResponsesClientContextKey{}, r.Context())
+		}
 		r = r.WithContext(submissionCtx)
 	}
 	if route == routeText {
@@ -710,6 +719,34 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 			return
 		}
 	}
+	// Adapters can replace the prepared body with a new temporary file. Close
+	// the final body even when validation or reservation returns before proxying.
+	defer func() {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+	}()
+	if model == "MiniMax-H3" {
+		if err := s.prepareH3InlineMedia(r); err != nil {
+			status, errorType := http.StatusBadRequest, "invalid_request_error"
+			if errors.Is(err, errMediaStoreFull) {
+				status, errorType = http.StatusInsufficientStorage, "server_error"
+			}
+			writeError(w, status, errorType, err.Error())
+			return
+		}
+	}
+	if model == "grok-imagine-image-2.0" {
+		if err := s.prepareGrokVariation(r); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+	}
+	syncResponses, err := prepareH3ResponsesSync(r, model)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "Invalid JSON request")
+		return
+	}
 	reservation, err := mediaReservation(s.Config, model, h3SecondsFromContext(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -735,6 +772,14 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 	}
 
 	callbacks := &mediaCallbacks{server: s, identity: identity, requestID: requestID, reservation: reservation, model: model, actualUsageImage: mediaRequest.AllowOverHold}
+	if syncResponses {
+		// Bound the submit and observation together, even when native sync would
+		// otherwise observe for ten minutes. Never resubmit on this deadline.
+		ctx, cancel := context.WithTimeout(r.Context(), s.h3ResponsesWait())
+		defer cancel()
+		r = r.WithContext(ctx)
+		callbacks.h3ResponsesSync = true
+	}
 	s.proxy(w, r, s.Config.NewAPIURL, token, requestID, callbacks)
 }
 
@@ -789,7 +834,12 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, targetURL, author
 				s.rewriteInsufficientBalanceResponse(response, r.URL.Path)
 			}
 			if callbacks != nil {
-				return callbacks.onResponse(r.Context(), response)
+				if err := callbacks.onResponse(r.Context(), response); err != nil {
+					return err
+				}
+				if callbacks.h3ResponsesSync {
+					s.observeH3ResponsesSync(r.Context(), response, authorization, requestID)
+				}
 			}
 			return nil
 		},
@@ -991,6 +1041,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		if item, ok := row.(map[string]any); ok {
 			id, ok := item["id"].(string)
 			if !ok || id == "" {
+				continue
+			}
+			if id == "gpt-image-2.5" && (!s.Config.MediaEnabled || !mediaModelConfigured(s.Config, id)) {
 				continue
 			}
 			if _, verified := s.Config.VerifiedMediaModels[id]; verified && !mediaModelVisible(s.Config, id) {
@@ -1395,6 +1448,14 @@ func applyKnownModelMetadata(item map[string]any) map[string]any {
 		classified["parameter_schema"] = schema
 		return classified
 	}
+	if id == "gpt-image-2.5" {
+		classified := cloneJSONMap(item)
+		if modelType, ok := classified["type"].(string); !ok || strings.TrimSpace(modelType) == "" {
+			classified["type"] = "image"
+		}
+		classified["capabilities"] = mergeMetadataValues(classified["capabilities"], []any{"text_to_image", "image_edit"})
+		return classified
+	}
 	if id != "grok-imagine-image-2.0" {
 		return item
 	}
@@ -1432,7 +1493,7 @@ func applyKnownModelMetadata(item map[string]any) map[string]any {
 
 func hasKnownModelMetadata(item map[string]any) bool {
 	id, _ := item["id"].(string)
-	return id == "grok-imagine-image-2.0"
+	return id == "grok-imagine-image-2.0" || id == "gpt-image-2.5"
 }
 
 func isKnownMediaModelID(id string) bool {
@@ -1691,6 +1752,7 @@ type mediaCallbacks struct {
 	reservation        int64
 	model              string
 	actualUsageImage   bool
+	h3ResponsesSync    bool
 	observedMu         sync.Mutex
 	observedNativeID   string
 	observedProviderID string
