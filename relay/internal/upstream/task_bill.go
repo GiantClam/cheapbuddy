@@ -81,10 +81,12 @@ func (c *Client) resolveTaskBill(ctx context.Context, baseURL, adminToken, nativ
 	if status != "SUCCESS" && status != "FAILURE" {
 		return Bill{}, false, nil
 	}
-	// Terminal state and even quota changes can be published before all billing
-	// writes complete. Only the explicit admin projection proves settlement;
-	// historical tasks without the boolean marker remain pending. task_sync is
-	// a presentation hint, not billing evidence.
+	// Terminal state can precede the final funding adjustment and quota write.
+	// The marker proves final funding adjustment and persisted final quota under
+	// the native contract. Auxiliary token-quota errors retain NewAPI's logged
+	// error behavior; the marker promises neither their success nor a transaction
+	// across all accounting steps. Historical tasks without the boolean marker
+	// remain pending. task_sync is a presentation hint, not billing evidence.
 	admin, _ := matched["admin_info"].(map[string]any)
 	if admin["billing_settled"] != true {
 		return Bill{}, false, nil
