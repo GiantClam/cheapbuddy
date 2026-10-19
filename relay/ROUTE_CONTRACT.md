@@ -14,7 +14,7 @@ policy in front of NewAPI.
 | Models | `GET /v1/models` | Sub2API + Relay media additions | Only verified, reserved, and priced media models are added. |
 | Pricing | `GET /v1/pricing?model={model}` | NewAPI account rate card + Relay billing metadata | Bearer-authenticated, read-only model rate lookup; preserves the account's NewAPI rate record and includes the default group ratio, CheapBuddy multiplier, and quota conversion. |
 | Image | `/v1/images/generations`, `/v1/images/edits`, `/v1/images/variations`, `/v1/images/tasks/*` | NewAPI | Native request/response format and polling preserved. |
-| Video | `/v1/videos`, `/v1/videos/{id}`, `/v1/videos/{id}/content` | NewAPI Task Plugin | Qingyan `MiniMax-H3`; request conversion and result artifacts are owned by NewAPI. |
+| Video | `/v1/videos`, `/v1/videos/{id}`, `/v1/videos/{id}/content`, `GET /v1/videos/{id}/download-url` | NewAPI Task Plugin | Qingyan `MiniMax-H3`; the download-url route returns a short-lived user/task-bound capability URL, while the capability content request can be fetched without a Bearer key. |
 | Audio/TTS | `POST /v1/audio/speech` | NewAPI | OpenAI-compatible speech synthesis; model selects the configured TTS channel. |
 | Audio/STT | `POST /v1/audio/transcriptions`, `POST /v1/audio/translations` | NewAPI | Multipart audio is relayed without persistent file storage; `model` must precede file parts. |
 | Music | `/suno/submit/music`, `/suno/submit/lyrics`, `/suno/fetch`, `/suno/fetch/{id}` | NewAPI | Native task contract preserved. |
@@ -34,6 +34,11 @@ to the Relay public origin (for example `https://api.example.com`). NewAPI then
 emits capability URLs that remain on the public Relay boundary. In standalone
 NewAPI mode, `TaskPublicAddress` may instead be the standalone NewAPI origin.
 The capability query is forwarded unchanged and is never logged by Relay.
+
+For video artifacts, authenticated clients can call `GET
+/v1/videos/{id}/download-url`. Relay returns a short-lived capability URL bound
+to the task and CheapBuddy user; the URL carries no API key and its content
+request is checked against PostgreSQL task ownership before forwarding.
 
 The current NewAPI Task Plugin API has no persistent user-file CRUD endpoint.
 Video inputs use JSON URLs/Data URLs, the Relay's short-lived `/v1/media`
