@@ -179,6 +179,18 @@ func (c *Client) FindBill(ctx context.Context, baseURL, adminToken, logPath, new
 			return Bill{}, false, err
 		}
 	}
+	row, err := taskConsumptionRow(payload, newAPIRequestID)
+	if err != nil {
+		return Bill{}, false, err
+	}
+	if row != nil {
+		id, valid := numeric(row["id"])
+		if !valid {
+			return Bill{}, false, fmt.Errorf("missing task bill identity")
+		}
+		bill := Bill{ID: strconv.FormatInt(id, 10)}
+		return c.resolveTaskBill(ctx, baseURL, adminToken, newAPIRequestID, requestID, row, bill)
+	}
 	return findBill(payload, newAPIRequestID)
 }
 
