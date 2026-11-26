@@ -36,8 +36,8 @@ test('model catalog contains unique ids and generator metadata', () => {
   assert.equal(glm53.supportsToolCall, true);
   assert.equal(glm53.maxInputTokens, 1000000);
   const deepseek = modelCatalog.find(({ id }) => id === 'deepseek-v4.1-flash-1017');
-  assert.deepEqual([deepseek.input, deepseek.output], ['$0.003–$0.006 cached · $0.15–$0.30 uncached', '$0.60–$1.20']);
-  assert.equal(deepseek.priceCheckedAt, '2026-10-29');
+  assert.deepEqual([deepseek.input, deepseek.output], ['¥0.02–¥0.04 cached · ¥1.00–¥2.00 uncached', '¥4.00–¥8.00']);
+  assert.equal(deepseek.priceCheckedAt, '2026-11-24');
   assert.deepEqual(
     Object.fromEntries(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra'].map((id) => {
       const model = modelCatalog.find((item) => item.id === id);
@@ -196,6 +196,8 @@ test('verified token rates use official values and unavailable rates stay explic
     'gpt-6.1-sol': ['$2.00', '$10.00'],
     'gpt-6.1-terra': ['$1.00', '$5.00'],
     'gpt-6-luna': ['$0.10', '$0.50'],
+    'glm-5.3': ['¥8.00', '¥28.00'],
+    'glm-5.3-flash': ['¥0.80', '¥2.80'],
     'kimi-k3.1-pro': ['$2.00', '$10.00'],
     'qwen3.8-max': ['¥12.00', '¥36.00'],
   };
@@ -208,13 +210,19 @@ test('verified token rates use official values and unavailable rates stay explic
     assert.equal(model.priceStatus, 'verified');
   }
 
-  for (const id of ['glm-5.3', 'glm-5.3-flash',
-    'gemini-4-argon', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-4-argon-medium']) {
+  for (const id of ['gemini-4-argon', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-4-argon-medium']) {
     const model = modelCatalog.find((item) => item.id === id);
     assert.equal(model.priceStatus, 'unverified');
     assert.equal(model.input, '待核验');
     assert.equal(model.output, '待核验');
     assert.ok(model.priceSourceUrl);
+  }
+  for (const id of ['glm-5.3', 'glm-5.3-flash']) {
+    const model = modelCatalog.find((item) => item.id === id);
+    assert.equal(model.priceStatus, 'verified');
+    assert.equal(model.priceMultiplier, 0.6);
+    assert.notEqual(model.input, '待核验');
+    assert.notEqual(model.output, '待核验');
   }
 });
 
@@ -399,12 +407,16 @@ test('formats official USD prices and small price ranges in English', () => {
 
   assert.equal(qwenEn.input, '$1.8462');
   assert.equal(qwenEn.output, '$5.5385');
+  assert.equal(qwenEn.retailInput, '$1.1077');
+  assert.equal(qwenEn.retailOutput, '$3.3231');
   assert.match(qwenEn.priceUnit, /USD \/ MTok/);
   assert.match(qwenEn.priceUnit, /\$0.2308/);
   assert.match(qwenEn.priceUnit, /1 USD = 6.5 CNY/);
-  assert.equal(deepseekEn.input, '$0.003–$0.006 cached · $0.15–$0.30 uncached');
-  assert.equal(deepseekEn.output, '$0.60–$1.20');
-  assert.equal(deepseek.input, '$0.003–$0.006 cached · $0.15–$0.30 uncached');
+  assert.equal(deepseekEn.input, '$0.0031–$0.0062 cached · $0.1538–$0.3077 uncached');
+  assert.equal(deepseekEn.output, '$0.6154–$1.2308');
+  assert.equal(deepseekEn.retailInput, '$0.0019–$0.0037 cached · $0.0923–$0.1846 uncached');
+  assert.equal(deepseekEn.retailOutput, '$0.3692–$0.7385');
+  assert.equal(deepseek.input, '¥0.02–¥0.04 cached · ¥1.00–¥2.00 uncached');
 });
 
 test('converts native CNY model prices to USD in Chinese', () => {
@@ -422,23 +434,23 @@ test('quotes both public DeepSeek Flash IDs in USD with localized cache wording'
   const localizedModels = localizeModels(models, 'zh');
   assert.equal(localizedModels.length, 2);
   for (const localized of localizedModels) {
-    assert.equal(localized.input, '$0.003–$0.006 缓存 · $0.15–$0.30 未缓存');
-    assert.equal(localized.output, '$0.60–$1.20');
+    assert.equal(localized.input, '$0.0031–$0.0062 缓存 · $0.1538–$0.3077 未缓存');
+    assert.equal(localized.output, '$0.6154–$1.2308');
     assert.match(localized.priceUnit, /美元/);
-    assert.match(localized.priceUnit, /\$0\.003\/\$0\.006/);
-    assert.doesNotMatch(localized.priceUnit, /参考汇率/);
+    assert.match(localized.priceUnit, /\$0\.0031\/\$0\.0062/);
+    assert.match(localized.priceUnit, /参考汇率/);
   }
 });
 
 test('localization keeps unverified prices and unpublished image prices out of monetary conversions', () => {
-  const unverified = modelCatalog.find((model) => model.id === 'glm-5.3');
+  const unverified = modelCatalog.find((model) => model.id === 'gemini-4-argon');
   const image = modelCatalog.find((model) => model.id === 'gpt-image-2.5');
   const [unverifiedEn, imageZh] = localizeModels([unverified, image], 'en');
   const imageChinese = localizeModels([image], 'zh')[0];
 
   assert.equal(unverifiedEn.input, '待核验');
   assert.equal(unverifiedEn.output, '待核验');
-  assert.equal(unverifiedEn.priceUnit, 'Official rate not verified');
+  assert.equal(unverifiedEn.priceUnit, 'Upstream PPToken pricing not verified');
   assert.equal(imageZh.showPricing, false);
   assert.equal(imageChinese.showPricing, false);
   assert.equal(imageZh.priceUnit, undefined);
