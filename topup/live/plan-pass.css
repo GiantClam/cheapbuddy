@@ -1,0 +1,176 @@
+/* The plan comparison and the receipt share the same light and foil. */
+[data-plan="plus"] .plan-pass { --plasma: #00ff9d; }
+[data-plan="pro100"] .plan-pass { --plasma: #078cff; }
+[data-plan="pro200"] .plan-pass { --plasma: #b339ff; }
+[data-plan="pro500"] .plan-pass { --plasma: #ffb310; }
+.plan-pass {
+  --stagger: 0s;
+  --beam: color-mix(in srgb, var(--plasma) 58%, transparent);
+  position: relative;
+  flex: 0 1 64%;
+  max-width: 318px;
+  min-width: 0;
+  aspect-ratio: 360 / 204;
+  margin-right: -2%;
+  user-select: none;
+}
+.plan-pass::before, .plan-pass::after {
+  content: "";
+  position: absolute;
+  inset: -10% -8% -8% -23%;
+  pointer-events: none;
+}
+.plan-pass::before {
+  background: radial-gradient(ellipse at 56% 50%, var(--beam), transparent 65%);
+  opacity: .72;
+}
+.plan-pass::after {
+  background: radial-gradient(var(--tone) .7px, transparent .95px) 0 0 / 9px 9px;
+  mask-image: radial-gradient(ellipse, transparent 36%, black 49%, transparent 72%);
+  opacity: .3;
+}
+.pass-scene, .pass-orbit, .pass-tilt, .pass-plate, .pass-foil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pass-scene { z-index: 1; }
+.pass-burst {
+  position: absolute;
+  width: 100%;
+  fill: var(--tint);
+  filter: drop-shadow(0 0 4px var(--plasma));
+  opacity: 0;
+}
+.pass-orbit {
+  width: 100%;
+  overflow: visible;
+  stroke: var(--plasma);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px var(--plasma));
+}
+.pass-thread { stroke-width: 2; stroke: var(--tone); }
+.pass-bloom { stroke-width: 6; opacity: .31; filter: blur(4px); }
+/* Each arc has pathLength 100. End the three dashes at the same point
+   in a 200-unit revolution, with the near arc half a turn ahead. */
+.pass-comet { stroke: var(--tint); }
+.pass-trail { stroke-dasharray: 0 176 24 0; stroke: var(--plasma); stroke-width: 5; opacity: .65; }
+.pass-tail { stroke-dasharray: 0 187 13 0; stroke-width: 3; }
+.pass-tip { stroke-dasharray: .25 199.75; stroke: white; stroke-width: 8; }
+.pass-flight {
+  position: absolute;
+  inset: 14% 14%;
+  perspective: 520px;
+}
+.pass-tilt, .pass-plate { transform-style: preserve-3d; }
+.pass-plate {
+  /* Draw at double resolution so perspective compositing keeps the lettering sharp. */
+  inset: -50%;
+  transform: rotateZ(-10deg) rotateY(14deg) rotateX(10deg) scale(.5);
+  border-radius: 8% / 14%;
+  background: linear-gradient(128deg, white, var(--tone) 19%, #faffff 39%, var(--tone) 64%, #fff 86%, var(--tone));
+  box-shadow: 0 0 12px var(--beam);
+}
+.pass-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-1.4%, 3.2%, -1px);
+  border-radius: inherit;
+  background: linear-gradient(115deg, var(--tone), #fff 12%, var(--tone) 14%, #0f3545 30%, white 45%, var(--tone) 57%, #113544);
+  box-shadow: 0 3px 2px #00131a7a, 0 10px 22px #0009;
+}
+.pass-foil {
+  overflow: hidden;
+  inset: 3px;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse at 76% -10%, var(--plasma), transparent 52%),
+    radial-gradient(ellipse at 96% 101%, var(--plasma), transparent 61%),
+    linear-gradient(124deg, color-mix(in srgb, var(--plasma) 60%, #010f21), #011629 54%, var(--beam));
+  box-shadow: inset 0 0 26px var(--beam), inset 0 0 4px 1px #ffffff9c;
+}
+[data-plan="pro500"] .pass-foil {
+  background:
+    radial-gradient(ellipse at 77% -10%, #ffdc77, transparent 54%),
+    radial-gradient(ellipse at 99% 107%, #ffbb23, transparent 63%),
+    linear-gradient(124deg, #a95b05, #301909 53%, #d98106);
+}
+.pass-foil svg { position: relative; z-index: 1; width: 100%; height: 100%; }
+.pass-foil text {
+  fill: white;
+  font-family: var(--display);
+  font-weight: 950;
+  letter-spacing: -.05em;
+  text-shadow: 0 2px 3px #041027b3;
+}
+.pass-prism { filter: drop-shadow(1px 2px 3px #021b397d) drop-shadow(0 0 7px var(--tone)); }
+.pass-glint {
+  position: absolute;
+  left: 12%;
+  top: 23%;
+  width: 7%;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 0 4px var(--tone));
+}
+.pass-glint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, var(--tone), white 48%, var(--tone));
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+.pass-glint:nth-last-child(2) { left: 85%; top: 74%; width: 9%; }
+.pass-glint:last-child { left: 93%; top: 65%; width: 4%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pass-flight { animation: pass-float 4.6s ease-in-out calc(1.16s + var(--stagger)) infinite; }
+  .pass-plate { animation: pass-arrive 1.16s cubic-bezier(.37,.14,.19,1) var(--stagger) backwards; }
+  .pass-burst { animation: pass-burst .8s calc(.24s + var(--stagger)) ease-out; }
+  .pass-orbit { animation: pass-ignite .88s cubic-bezier(.38,.13,.24,1) var(--stagger) backwards; }
+  .pass-comet { animation: pass-circuit 3.6s linear var(--stagger) infinite; }
+  .pass-near .pass-comet { animation-delay: calc(var(--stagger) - 1.8s); }
+  .pass-glint { animation: pass-spark 3.2s ease-in-out infinite; }
+  .pass-glint:nth-last-child(2) { animation-delay: -.95s; }
+  .pass-glint:last-child { animation-delay: -2.4s; }
+  .pass-foil::after {
+    content: "";
+    position: absolute;
+    inset: -20%;
+    opacity: .73;
+    background: linear-gradient(114deg, transparent 34%, #fff3 43%, #ffffffe0 49%, #fff2 52%, transparent 58%);
+    animation: pass-sweep 5.4s ease-in-out calc(.12s + var(--stagger)) infinite both;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (any-hover: hover) {
+  .pass-tilt {
+    transform: rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg));
+    transition: transform .28s ease-out;
+  }
+}
+@keyframes pass-arrive {
+  from { opacity: 0; transform: translate3d(18%, 18%, -170px) rotateZ(19deg) rotateY(-68deg) rotateX(18deg) scale(.5); }
+  22% { opacity: 1; }
+  67% { transform: translateZ(26px) rotateZ(-13deg) rotateY(21deg) rotateX(12deg) scale(.5); }
+  to { opacity: 1; transform: rotateZ(-10deg) rotateY(14deg) rotateX(10deg) scale(.5); }
+}
+@keyframes pass-burst {
+  from { opacity: 0; transform: scale(.52); }
+  36% { opacity: .94; }
+  to { opacity: 0; transform: scale(1.07); }
+}
+@keyframes pass-ignite {
+  from { opacity: 0; transform: rotate(-24deg) scale(.38); }
+  62% { opacity: 1; transform: rotate(3deg) scale(1.05); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pass-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4%) rotateZ(1.8deg); }
+}
+@keyframes pass-circuit { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -200; } }
+@keyframes pass-sweep { from { transform: translateX(-80%); } 25%, 100% { transform: translateX(80%); } }
+@keyframes pass-spark {
+  0%, 100% { opacity: .25; transform: rotate(-10deg) scale(.42); }
+  50% { opacity: 1; transform: rotate(13deg) scale(1.06); }
+}

@@ -1,0 +1,79 @@
+[data-plan=plus] .plan-emblem   { --gem: #00d494; --deep: #006d61; --shade: #052d34; }
+[data-plan=pro100] .plan-emblem { --gem: #168cff; --deep: #0e428e; --shade: #061b3b; }
+[data-plan=pro200] .plan-emblem { --gem: #b05efa; --deep: #562592; --shade: #260b4c; }
+[data-plan=pro500] .plan-emblem { --gem: #ffb21b; --deep: #974007; --shade: #401e07; }
+.plan-emblem {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  flex: none;
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 14px;
+  pointer-events: none;
+  user-select: none;
+  perspective: 480px;
+  background: radial-gradient(closest-side, var(--gem), transparent);
+}
+.emblem-body, .emblem-body::before, .emblem-body svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.emblem-body {
+  font-family: var(--display);
+  font-weight: 950;
+  letter-spacing: -.045em;
+}
+.emblem-body svg { z-index: 1; filter: drop-shadow(0 3px 4px #0006); }
+.plan-emblem[data-animated]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(closest-side, var(--gem), transparent);
+  opacity: .33;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-emblem[data-animated] .emblem-body {
+    transform-style: preserve-3d;
+    animation: emblem-turn .96s cubic-bezier(.34,.12,.22,1) backwards;
+  }
+  /* Paint the recessed edge before the SVG. WebKit may composite a trailing face over text. */
+  .plan-emblem[data-animated] .emblem-body::before {
+    content: '';
+    background: linear-gradient(118deg, var(--tint), var(--gem) 15%, var(--shade) 44%, var(--tone) 84%, var(--gem));
+    clip-path: var(--cut);
+    transform: translateZ(-7px);
+  }
+  .plan-emblem[data-animated] .emblem-cut {
+    transform-origin: 50% 48%;
+    animation: emblem-fit .52s cubic-bezier(.16,.72,.32,1) calc(.2s + var(--phase) * 55ms) backwards;
+  }
+  .plan-emblem[data-animated] .emblem-flare {
+    animation: emblem-reflect 4.6s ease-in-out calc(.48s + var(--phase) * 1.42s) infinite;
+  }
+  .plan-emblem[data-animated]::before { animation: emblem-light .83s ease-out backwards; }
+  .plan-emblem[data-animated]:not([data-visible]) *,
+  .plan-emblem[data-animated]:not([data-visible])::before { animation-play-state: paused; }
+}
+@keyframes emblem-turn {
+  0% { transform: rotateY(-89deg) rotateZ(-18deg) scale(.44); }
+  52% { transform: rotateY(19deg) rotateZ(5deg) scale(1.08); }
+  77% { transform: rotateY(-7deg) rotateZ(-2deg) scale(.97); }
+  100% { transform: none; }
+}
+@keyframes emblem-fit {
+  from { transform: rotate(-19deg) scale(1.46); opacity: 0; }
+  52% { opacity: 1; }
+  to { transform: none; }
+}
+@keyframes emblem-light {
+  0% { transform: scale(.42); opacity: 0; }
+  53% { transform: scale(1.06); opacity: .95; }
+  100% { transform: none; opacity: .33; }
+}
+@keyframes emblem-reflect {
+  0%, 17%, 100% { opacity: .08; }
+  6% { opacity: .86; }
+}

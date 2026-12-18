@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPaymentCurrency, getPlanPaymentAmount, getRechargeLedgerAmount, hasPaymentCurrency, selectPaymentType } from './payment.js';
 
+test('neither storefront falls back to WeChat Pay when the expected channel is unavailable', () => {
+  const unsupported = { wxpay: {}, wxpay_direct: {}, wechat_pay: {}, wechat: {} };
+  for (const lang of ['zh', 'en']) assert.equal(selectPaymentType(unsupported, lang), '');
+  const mixed = { ...unsupported, alipay: {}, stripe: {} };
+  assert.equal(selectPaymentType(mixed, 'zh'), 'alipay');
+  assert.equal(selectPaymentType(mixed, 'en'), 'stripe');
+  assert.equal(selectPaymentType({ ...mixed, alipay: { available: false } }, 'zh'), '');
+  assert.equal(selectPaymentType({ ...mixed, stripe: { available: false } }, 'en'), '');
+});
+
 test('English checkout only selects an available Stripe method', () => {
   assert.equal(selectPaymentType({ easypay: { available: true }, stripe: { available: true } }, 'en'), 'stripe');
   assert.equal(selectPaymentType({ easypay: { available: true } }, 'en'), '');

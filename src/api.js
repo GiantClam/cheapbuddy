@@ -350,6 +350,30 @@ export function getCheckoutInfo() {
   return request('/payment/checkout-info');
 }
 
+// The subscription storefront uses the same authenticated transport and order lifecycle.
+// Its catalog is public, and its creation endpoint can never default to a balance order.
+export const subscriptionPayments = {
+  quotes: () => request('/payment/public/chatgpt-topup', { authToken: null, cache: 'no-store' }),
+  create: ({ plan, currency, payment_type, amount_minor, request_id, return_url, target_email, target_consent }) => {
+    if (target_consent !== true || !target_email) return Promise.reject(new Error('Confirm the target email first'));
+    return request('/payment/chatgpt-topup', {
+      method: 'POST', cache: 'no-store',
+      body: JSON.stringify({ plan, currency, payment_type, amount_minor, request_id, return_url, target_email, target_consent }),
+    });
+  },
+  updates: (ids = [], detail = false) => {
+    const query = ids.length ? '?ids=' + ids.join(',') : '';
+    return request('/payment/chatgpt-topup/updates' + query + (detail && ids.length === 1 ? '&detail=1' : ''), { cache: 'no-store' });
+  },
+  read: (id, revision) => request('/payment/chatgpt-topup/' + encodeURIComponent(id) + '/read', {
+    method: 'POST', cache: 'no-store', body: JSON.stringify({ revision }),
+  }),
+  attempt: id => request('/payment/chatgpt-topup/attempt/' + encodeURIComponent(id), { cache: 'no-store' }),
+  checkout: id => request('/payment/chatgpt-topup/' + encodeURIComponent(id) + '/checkout', { cache: 'no-store' }),
+  order: id => request('/payment/orders/' + encodeURIComponent(id), { cache: 'no-store' }),
+  verify: outTradeNo => request('/payment/orders/verify', { method: 'POST', body: JSON.stringify({ out_trade_no: outTradeNo }) }),
+};
+
 export function createPaymentOrder(payload) {
   return request('/payment/orders', { method: 'POST', body: JSON.stringify(payload) });
 }

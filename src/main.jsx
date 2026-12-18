@@ -1,6 +1,8 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
 import { createRoot } from 'react-dom/client';
+import { subscriptionLogin } from './subscription-entry';
+import { mainCustomer } from './main-customer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './styles.css';
@@ -980,7 +982,8 @@ curl ${baseUrl}/videos/{video_id}/content \\
 }
 
 function HomePage() {
-  const [language, setLanguage] = useState(getInitialLanguage);
+  const [entry, setEntry] = useState(() => isAdminPortalHost ? null : subscriptionLogin(window.location.hash));
+  const [language, setLanguage] = useState(() => entry?.lang || getInitialLanguage());
   const [campaignNow, setCampaignNow] = useState(() => new Date());
   const [selected, setSelected] = useState(() => models.map((model) => model.id));
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -1003,7 +1006,7 @@ function HomePage() {
       return [];
     }
   });
-  const [showAuth, setShowAuth] = useState(false);
+  const [showAuth, setShowAuth] = useState(Boolean(entry));
   const [showAdminPicker, setShowAdminPicker] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [authForm, setAuthForm] = useState({ email: '', password: '' });
@@ -1057,13 +1060,15 @@ function HomePage() {
   const referralCode = useMemo(() => getAffiliateCodeFromSearch(window.location.search), []);
 
   useEffect(() => {
-    setStoredLanguage(language);
+    // A checkout may be in a different language from the user's home-page preference.
+    if (entry) document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
+    else setStoredLanguage(language);
     updateSeoMetadata({
       title: language === 'en' ? 'CheapBuddy | WorkBuddy multi-model API access' : 'CheapBuddy｜WorkBuddy 多模型 API 接入',
       description: language === 'en' ? 'Use multiple leading AI models in WorkBuddy with one shared balance, usage-based billing, and an OpenAI-compatible API.' : 'CheapBuddy：在 WorkBuddy 中使用多个主流 AI 模型，共享余额，按实际用量计费，并提供 OpenAI 兼容接口。',
       path: '/',
     });
-  }, [language]);
+  }, [language, entry]);
 
   useEffect(() => {
     let boundaryTimer;
@@ -1142,11 +1147,16 @@ function HomePage() {
       try {
         if (isAdminPortalHost) await verifyAdminAccess();
         const profile = await getProfile();
-        if (!active) return;
+        if (!active || getAuthToken() !== session.token) return;
+        if (entry && !isAdminPortalHost) {
+          window.location.replace(entry.href);
+          return;
+        }
         setSession((current) => ({ ...current, user: profile }));
         setBalance(profile?.balance ?? null);
-      } catch {
-        if (!active) return;
+      } catch (error) {
+        if (!active || getAuthToken() !== session.token) return;
+        if (!isAdminPortalHost && mainCustomer.sites && ![401, 403].includes(error.status)) return;
         clearSession();
         setSession({ token: null, user: null, apiKey: '' });
       }
@@ -1540,6 +1550,7 @@ function HomePage() {
         result = await loginUser(authForm.email.trim(), authForm.password, turnstileToken);
       }
       if (result.requires_2fa) throw new Error(t('twoFactorRequired'));
+      if (!isAdminPortalHost) result = await mainCustomer.login(result);
       saveSession(result);
       const nextSession = { token: result.access_token, user: result.user, apiKey: '' };
       if (isAdminPortalHost && action === 'login') {
@@ -1549,6 +1560,12 @@ function HomePage() {
           clearSession();
           throw new Error(t('adminAccessDenied'));
         }
+      }
+      // Return before mounting the home-page account effects. An aborted profile
+      // fetch during navigation would clear the session we just saved.
+      if (entry) {
+        window.location.replace(entry.href);
+        return;
       }
       setSession(nextSession);
       setBalance(result.user?.balance ?? null);
@@ -1761,6 +1778,7 @@ function HomePage() {
   const closeNav = () => setMobileOpen(false);
 
   const logout = () => {
+    if (!isAdminPortalHost) void mainCustomer.logout();
     clearSession();
     setSession({ token: null, user: null, apiKey: '' });
     setBalance(null);
@@ -1787,6 +1805,7 @@ function HomePage() {
           <a href="#models" onClick={closeNav}>{t('navModels')}</a>
           <a href="#how" onClick={closeNav}>{t('navHow')}</a>
           <a href="#pricing" onClick={closeNav}>{t('navPricing')}</a>
+          <a href={language === 'en' ? '/topup/?lang=en' : '/topup/?lang=zh'}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>
           <a href="#guide" onClick={closeNav}>{t('navGuide')}</a>
           <a href="/blog" onClick={closeNav}>Blog</a>
           <div className="nav-menu">
@@ -1910,7 +1929,14 @@ function HomePage() {
       emailVerificationEnabled={emailVerificationEnabled}
       isAdminPortalHost={isAdminPortalHost}
       referralCode={referralCode}
-      onClose={() => setShowAuth(false)}
+      onClose={() => {
+        setShowAuth(false);
+        if (entry) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          setEntry(null);
+          setLanguage(getInitialLanguage());
+        }
+      }}
       onSwitchMode={switchAuthMode}
       onEmailChange={handleAuthEmailChange}
       onPasswordChange={handleAuthPasswordChange}
@@ -1937,4 +1963,9 @@ function App() {
   return isApiDocsPage ? <ApiDocsPage /> : <HomePage />;
 }
 
-createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>);
+async function mount() {
+  if (!isAdminPortalHost && window.location.pathname === '/') await mainCustomer.start();
+  createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>);
+}
+
+void mount();

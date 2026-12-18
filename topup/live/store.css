@@ -1,0 +1,142 @@
+.storefront .quote-notice { margin-top: -6px; }
+.storefront .plan .unquoted b { font: 800 clamp(24px, 2.1vw, 30px)/48px var(--sans); letter-spacing: -.04em; }
+.plan > .plan-pass {
+  flex: none;
+  width: 100%;
+  max-width: 238px;
+  margin: 0 auto 16px;
+}
+.plan > .plan-pass::before, .plan > .plan-pass::after { inset: -12% -8%; }
+.plan > .plan-pass:not([data-visible]) *,
+.plan > .plan-pass:not([data-visible]) .pass-foil::after { animation-play-state: paused; }
+@media (min-width: 581px) {
+  .plan[data-plan="pro100"] .plan-pass, .plan[data-plan="pro500"] .plan-pass { --stagger: .1s; }
+}
+@media (min-width: 981px) {
+  .plan[data-plan="pro200"] .plan-pass { --stagger: .2s; }
+  .plan[data-plan="pro500"] .plan-pass { --stagger: .3s; }
+}
+.storefront .price { flex-wrap: wrap; row-gap: 0; }
+.storefront .chosen strong { overflow-wrap: anywhere; }
+.storefront .chosen .plan-emblem { width: 52px; }
+@media (min-width: 981px) {
+  .storefront .chosen { flex: 1; flex-direction: column; }
+  .storefront .chosen .plan-emblem { margin: auto; width: min(100%, 204px); }
+}
+@media (max-width: 680px) {
+  .storefront .chosen .plan-emblem { width: 42px; }
+}
+.storefront .purchase .btn { text-align: center; }
+.storefront .purchase strong { overflow-wrap: anywhere; }
+.order-guide {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 30px;
+  border: 1px solid #254957;
+  border-radius: 18px;
+  background: linear-gradient(100deg,#0e2e34,#0b192c 70%);
+  margin-bottom: 46px;
+}
+.order-guide > svg { color: var(--mint); }
+.order-guide h3 { font-size: 18px; line-height: 1.4; }
+.order-guide p { font-size: 14px; color: #b7cfe0; line-height: 1.65; margin-top: 6px; }
+.order-guide .btn { margin-left: auto; flex-shrink: 0; }
+.storefront .price b { font-size: clamp(28px, 2.4vw, 38px); }
+.storefront .price { font-size: 13px; }
+.release-line, .release-line span, .astra-deal { display: flex; align-items: center; gap: 14px; }
+.release-line { color: #cae1ec; font-weight: 650; font-size: 15px; }
+.release-line span {
+  background: #41f7aa11;
+  color: var(--mint);
+  border: 1px solid #53efba59;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 6px 10px;
+  gap: 8px;
+}
+.release-line span::before { content: ''; width: 6px; height: 6px; background: var(--mint); border-radius: 50%; box-shadow: 0 0 9px var(--mint); }
+.storefront .hero-title { font-size: min(5.5vw, 80px); margin-block: 22px 18px; letter-spacing: -.062em; }
+.hero-title em {
+  font-style: normal;
+  color: var(--mint);
+  background: linear-gradient(155deg, #cafff0, var(--mint) 58%, #18d8ae);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0;
+  filter: drop-shadow(0 4px 22px #21feb32e);
+}
+.astra-deal strong { font-size: clamp(18px, 1.75vw, 26px); letter-spacing: -.035em; }
+.astra-deal .starting-price { font: italic 900 clamp(26px, 2.8vw, 40px)/1 var(--display); letter-spacing: -.04em; white-space: nowrap; }
+.astra-deal .starting-price small { font-size: .45em; padding-right: .28em; }
+.plan[data-plan=plus] .skydive-feature { color: #9fb4c8; }
+.skydive-feature span { width: 16px; text-align: center; }
+.plan[data-plan=pro500] .skydive-feature { color: var(--tone); font-weight: 700; }
+.comparison [data-selected=true] { box-shadow: inset 0 0 0 150px color-mix(in srgb, var(--tone) 6%, transparent); }
+.comparison thead [data-selected=true] { border-top: 2px solid var(--tone); }
+.benefit-notes {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #b3c6d6;
+  background: #0c1928;
+  border-top: 1px solid var(--line);
+}
+.benefit-notes b { color: var(--ink); margin-right: .5em; }
+.benefit-notes div, .plan-example, .plan-example h3 { display: flex; align-items: center; gap: 4px 20px; flex-wrap: wrap; }
+.plan-example {
+  margin-top: 18px;
+  border-left: 3px solid var(--tone);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 9%, #0a1521), #0a1521);
+  padding: 18px 22px;
+  border-radius: 0 13px 13px 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #cadce7;
+}
+.plan-example p { flex: 1 1 340px; }
+.plan-example h3 { gap: 8px; color: var(--tone); font-size: 16px; }
+:lang(en) .storefront .plan li { line-height: 1.5; }
+:lang(en) .storefront .plan p { min-height: 3.3em; }
+@media (min-width: 981px) and (max-width: 1210px) {
+  .storefront .price b { font-size: 26px; }
+  .storefront .price { gap: 4px; }
+  .storefront .plan-head h3 { font-size: 22px; }
+  :lang(en) .storefront .plan .btn { font-size: 14px; }
+}
+@media (max-width: 780px) {
+  .release-line, .astra-deal { justify-content: center; gap: 10px; }
+  .release-line { font-size: 13px; }
+  .release-line span { font-size: 12px; padding: 4px 7px; }
+  .storefront .hero-title { font-size: min(11.6vw, 64px); margin-block: 16px 10px; }
+  .astra-deal strong { font-size: clamp(15px, 4vw, 20px); }
+  .storefront .order-guide { flex-wrap: wrap; gap: 12px; padding: 20px; }
+  .order-guide div { flex: 1 1 70%; }
+  .order-guide .btn { margin-left: 36px; }
+  .storefront .hero-actions .btn { padding-inline: 16px; gap: 8px; }
+}
+@media (max-width: 700px) {
+  .storefront .comparison table, .comparison thead, .comparison tbody { display: block; }
+  .comparison tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .comparison thead th:first-child { display: none; }
+  .storefront .comparison tbody th { grid-column: 1 / -1; padding: 6px; width: auto; background: #132332; text-align: center; }
+  .comparison :is(th, td) { overflow-wrap: anywhere; }
+  .storefront .comparison thead th[data-plan], .storefront .comparison tbody tr:first-child td { font-size: clamp(12px, 3.35vw, 16px); }
+  .benefit-notes { padding: 14px; font-size: 13px; }
+  .benefit-notes div { gap: 4px 12px; }
+  .plan-example { padding: 14px; font-size: 14px; }
+}
+@media (max-width: 550px) {
+  .storefront .hero-actions .btn { padding-inline: 12px; gap: 5px; font-size: 14px; }
+  :lang(en) .storefront .purchase .btn { padding-inline: 10px; gap: 4px; }
+  :lang(en) .storefront .section-heading { flex-wrap: wrap; }
+  :lang(en) .storefront .plan p { min-height: auto; }
+  .storefront .price b { font-size: 35px; }
+}
+@media (max-width: 371px) {
+  .storefront .hero-actions .btn { font-size: 13px; padding-inline: 9px; }
+  .storefront .selected-plan .purchase { flex-wrap: wrap; }
+  .storefront .selected-plan .purchase .btn { width: 100%; }
+}
