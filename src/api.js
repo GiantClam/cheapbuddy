@@ -264,6 +264,36 @@ function requireUsableSharedKey(key) {
   return key.key;
 }
 
+export async function rotateApiKey(apiKey, authToken = getAuthToken()) {
+  if (!apiKey || !authToken || getAuthToken() !== authToken) {
+    throw new ApiRequestError('请重新加载当前 API Key', { code: 'STALE_API_KEY_REQUEST' });
+  }
+  const keys = await listAllApiKeys(authToken);
+  const current = keys.find((item) => item?.key === apiKey);
+  const id = Number(current?.id);
+  const groupId = Number(current?.group_id);
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(groupId) || groupId <= 0) {
+    throw new ApiRequestError('未找到当前 API Key', { code: 'API_KEY_UNAVAILABLE' });
+  }
+  requireUsableSharedKey(current);
+
+  // Bind the write to the displayed value so a stale tab cannot replace a newer key.
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(apiKey));
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (getAuthToken() !== authToken) {
+    throw new ApiRequestError('登录状态已变更', { code: 'STALE_API_KEY_REQUEST' });
+  }
+  const rotated = await request(`/keys/${id}/rotate`, {
+    method: 'POST', authToken, body: JSON.stringify({ group_id: groupId, current_key_sha256: fingerprint }),
+  });
+  if (Number(rotated?.id) !== id || Number(rotated?.group_id) !== groupId
+    || typeof rotated?.key !== 'string' || !rotated.key.trim() || rotated.key === apiKey
+    || (rotated.status != null && rotated.status !== 'active')) {
+    throw new ApiRequestError('无法确认 API Key 已更新', { code: 'INVALID_API_KEY_ROTATION' });
+  }
+  return rotated.key;
+}
+
 function isGptPromoGroup(group) {
   const configuredGroupId = Number(import.meta.env?.VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID);
   return (Number.isSafeInteger(configuredGroupId) && configuredGroupId > 0 && Number(group?.id) === configuredGroupId)

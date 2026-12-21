@@ -632,8 +632,13 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 900px) { .pricing-comparison-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .pricing-comparison { padding: 19px; }.pricing-comparison-heading { grid-template-columns: 1fr; gap: 12px; }.pricing-comparison-grid { grid-template-columns: 1fr; }.pricing-comparison-card > strong { font-size: 20px; } }
 .key-field-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
-.key-field .key-visibility-button { padding: 4px; }
-.key-field .key-visibility-button:disabled { opacity: .4; cursor: not-allowed; }
+.key-field .key-placeholder { white-space: normal; line-height: 1.5; }
+.key-field .key-icon-button { padding: 4px; }
+.key-field button:disabled { opacity: .4; cursor: not-allowed; }
+.key-rotation-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.key-rotation-confirm p { flex: 1 1 290px; margin: 0; color: #ffd396; font-size: 12px; line-height: 1.65; }
+.key-rotation-confirm > div { display: flex; gap: 8px; margin-left: auto; }
+.key-error { margin-top: 8px; }
 .model-selection-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .model-selection-heading label { margin-bottom: 0; }
 .model-selection-toggle { flex: 0 0 auto; padding: 4px 0; border: 0; color: var(--green); background: transparent; font-size: 11px; }

@@ -1,0 +1,714 @@
+diff --git a/backend/internal/handler/api_key_handler.go b/backend/internal/handler/api_key_handler.go
+index 6361b97dd..d41c1ef5f 100644
+--- a/backend/internal/handler/api_key_handler.go
++++ b/backend/internal/handler/api_key_handler.go
+@@ -317,6 +317,36 @@ func (h *APIKeyHandler) Delete(c *gin.Context) {
+ 	response.Success(c, gin.H{"message": "API key deleted successfully"})
+ }
+ 
++// Rotate replaces the current API key credential.
++// POST /api/v1/keys/:id/rotate
++func (h *APIKeyHandler) Rotate(c *gin.Context) {
++	c.Header("Cache-Control", "no-store")
++	subject, ok := middleware2.GetAuthSubjectFromContext(c)
++	if !ok || subject.UserID <= 0 {
++		response.Unauthorized(c, "User not authenticated")
++		return
++	}
++	id, err := strconv.ParseUint(c.Param("id"), 10, 63)
++	if err != nil || id == 0 {
++		response.BadRequest(c, "Invalid key ID")
++		return
++	}
++	var req struct {
++		GroupID          int64  `json:"group_id" binding:"required,gt=0"`
++		CurrentKeySHA256 string `json:"current_key_sha256"`
++	}
++	if err := c.ShouldBindJSON(&req); err != nil {
++		response.BadRequest(c, "Invalid API key rotation request")
++		return
++	}
++	key, err := h.apiKeyService.Rotate(c.Request.Context(), int64(id), subject.UserID, req.GroupID, req.CurrentKeySHA256)
++	if err != nil {
++		response.ErrorFrom(c, err)
++		return
++	}
++	response.Success(c, gin.H{"id": key.ID, "key": key.Key, "group_id": key.GroupID})
++}
++
+ // GetAvailableGroups 获取用户可以绑定的分组列表
+ // GET /api/v1/groups/available
+ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
+diff --git a/backend/internal/repository/api_key_repo.go b/backend/internal/repository/api_key_repo.go
+index 388562fae..82ca24251 100644
+--- a/backend/internal/repository/api_key_repo.go
++++ b/backend/internal/repository/api_key_repo.go
+@@ -253,6 +253,22 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
+ 	builder := client.APIKey.Update().
+ 		Where(apikey.IDEQ(key.ID), apikey.DeletedAtIsNil()).
+ 		SetUpdatedAt(now)
++	if fields.PreviousKey != "" {
++		if key.GroupID == nil || *key.GroupID <= 0 {
++			return service.ErrAPIKeyNotFound
++		}
++		builder.Where(
++			apikey.UserIDEQ(key.UserID),
++			apikey.GroupIDEQ(*key.GroupID),
++			apikey.KeyEQ(fields.PreviousKey),
++			apikey.StatusEQ(service.StatusAPIKeyActive),
++			apikey.Or(apikey.ExpiresAtIsNil(), apikey.ExpiresAtGT(now)),
++			apikey.Or(apikey.QuotaLTE(0), entsql.FieldsLT(apikey.FieldQuotaUsed, apikey.FieldQuota)),
++		).SetKey(key.Key)
++	} else if key.Key != "" {
++		// Reject a stale edit so the caller invalidates the credential it actually changed.
++		builder.Where(apikey.KeyEQ(key.Key))
++	}
+ 	if fields.Name {
+ 		builder.SetName(key.Name)
+ 	}
+@@ -330,7 +346,7 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
+ 		return err
+ 	}
+ 	if affected == 0 {
+-		// 更新影响行数为 0，说明记录不存在或已被软删除。
++		// 记录不存在、已软删除或不再满足轮换条件。
+ 		return service.ErrAPIKeyNotFound
+ 	}
+ 
+diff --git a/backend/internal/repository/api_key_rotate_test.go b/backend/internal/repository/api_key_rotate_test.go
+new file mode 100644
+index 000000000..4cc51bf13
+--- /dev/null
++++ b/backend/internal/repository/api_key_rotate_test.go
+@@ -0,0 +1,91 @@
++//go:build unit
++
++package repository
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	"github.com/Wei-Shaw/sub2api/internal/service"
++	"github.com/stretchr/testify/require"
++)
++
++func TestAPIKeyRotationConditionalUpdate(t *testing.T) {
++	repo, client := newAPIKeyRepoSQLite(t)
++	ctx := context.Background()
++	owner := mustCreateAPIKeyRepoUser(t, ctx, client, "rotation@example.test")
++	group, err := client.Group.Create().SetName("rotation").Save(ctx)
++	require.NoError(t, err)
++	now := time.Now().Truncate(time.Second)
++	row, err := client.APIKey.Create().
++		SetUserID(owner.ID).SetGroupID(group.ID).SetKey("sk-before").SetName("keep").
++		SetStatus(service.StatusActive).SetExpiresAt(now.Add(time.Hour)).SetLastUsedAt(now).
++		SetIPWhitelist([]string{"192.0.2.0/24"}).SetIPBlacklist([]string{"192.0.2.5"}).
++		SetQuota(50).SetQuotaUsed(20).
++		SetRateLimit5h(10).SetRateLimit1d(20).SetRateLimit7d(30).
++		SetUsage5h(1).SetUsage1d(2).SetUsage7d(3).
++		SetWindow5hStart(now).SetWindow1dStart(now).SetWindow7dStart(now).
++		Save(ctx)
++	require.NoError(t, err)
++	update := service.APIKey{ID: row.ID, UserID: owner.ID, Key: "sk-after", GroupID: &group.ID}
++	fields := service.APIKeyUpdateFields{PreviousKey: row.Key}
++
++	// Each guard must still hold at write time, even if the service read a valid row.
++	wrongID := update
++	wrongID.ID++
++	wrongOwner := update
++	wrongOwner.UserID++
++	wrongGroup := update
++	otherGroupID := group.ID + 1
++	wrongGroup.GroupID = &otherGroupID
++	for _, invalid := range []service.APIKey{wrongID, wrongOwner, wrongGroup} {
++		require.ErrorIs(t, repo.Update(ctx, &invalid, fields), service.ErrAPIKeyNotFound)
++	}
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).ClearGroupID().Exec(ctx))
++	require.ErrorIs(t, repo.Update(ctx, &update, fields), service.ErrAPIKeyNotFound)
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetGroupID(group.ID).Exec(ctx))
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetStatus(service.StatusAPIKeyDisabled).Exec(ctx))
++	require.ErrorIs(t, repo.Update(ctx, &update, fields), service.ErrAPIKeyNotFound)
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetStatus(service.StatusActive).
++		SetExpiresAt(now.Add(-time.Minute)).Exec(ctx))
++	require.ErrorIs(t, repo.Update(ctx, &update, fields), service.ErrAPIKeyNotFound)
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetExpiresAt(now.Add(time.Hour)).
++		SetQuotaUsed(50).Exec(ctx))
++	require.ErrorIs(t, repo.Update(ctx, &update, fields), service.ErrAPIKeyNotFound)
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetQuotaUsed(20).Exec(ctx))
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).
++		AddQuotaUsed(2).AddUsage5h(2).Exec(ctx))
++
++	before, err := client.APIKey.Get(ctx, row.ID)
++	require.NoError(t, err)
++	require.NoError(t, repo.Update(ctx, &update, fields))
++	// An ordinary edit that started before the rotation must not return the
++	// old credential or leave the new credential's cached permissions stale.
++	staleEdit := service.APIKey{ID: row.ID, UserID: owner.ID, Key: row.Key, Status: service.StatusAPIKeyDisabled}
++	require.ErrorIs(t, repo.Update(ctx, &staleEdit, service.APIKeyUpdateFields{Status: true}), service.ErrAPIKeyNotFound)
++	// Another writer with the same old key must lose.
++	loser := update
++	loser.Key = "sk-loser"
++	require.ErrorIs(t, repo.Update(ctx, &loser, fields), service.ErrAPIKeyNotFound)
++	after, err := client.APIKey.Get(ctx, row.ID)
++	require.NoError(t, err)
++	want := apiKeyEntityToService(before)
++	want.Key, want.UpdatedAt = update.Key, after.UpdatedAt
++	require.Equal(t, want, apiKeyEntityToService(after))
++	_, err = repo.GetByKey(ctx, row.Key)
++	require.ErrorIs(t, err, service.ErrAPIKeyNotFound)
++
++	require.NoError(t, client.APIKey.UpdateOneID(row.ID).SetDeletedAt(now).Exec(ctx))
++	require.ErrorIs(t, repo.Update(ctx, &loser, service.APIKeyUpdateFields{PreviousKey: update.Key}), service.ErrAPIKeyNotFound)
++
++	unlimited := &service.APIKey{UserID: owner.ID, GroupID: &group.ID, Key: "sk-unlimited", Name: "unlimited", Status: service.StatusActive, QuotaUsed: 88}
++	require.NoError(t, repo.Create(ctx, unlimited))
++	original := unlimited.Key
++	unlimited.Key = "sk-replacement"
++	require.NoError(t, repo.Update(ctx, unlimited, service.APIKeyUpdateFields{PreviousKey: original}))
++	stored, err := client.APIKey.Get(ctx, unlimited.ID)
++	require.NoError(t, err)
++	require.Equal(t, unlimited.Key, stored.Key)
++	require.Equal(t, unlimited.QuotaUsed, stored.QuotaUsed)
++}
+diff --git a/backend/internal/server/middleware/audit_log.go b/backend/internal/server/middleware/audit_log.go
+index 30f399eea..64110b085 100644
+--- a/backend/internal/server/middleware/audit_log.go
++++ b/backend/internal/server/middleware/audit_log.go
+@@ -147,6 +147,7 @@ var auditActionOverrides = map[string]string{
+ // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
+ // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
+ var auditBodyOmittedRoutes = map[string]struct{}{
++	"POST /api/v1/keys/:id/rotate":                              {},
+ 	"POST /api/v1/auth/passkey/login/finish":                    {},
+ 	"POST /api/v1/user/passkeys/register/finish":                {},
+ 	"POST /api/v1/admin/accounts/import/codex-session":          {},
+diff --git a/backend/internal/server/middleware/audit_log_test.go b/backend/internal/server/middleware/audit_log_test.go
+index 3ff14cd91..1536ee10f 100644
+--- a/backend/internal/server/middleware/audit_log_test.go
++++ b/backend/internal/server/middleware/audit_log_test.go
+@@ -146,6 +146,10 @@ func TestPromptAuditMutationAuditRoutesHaveStableActionsAndOmitBodies(t *testing
+ 	}
+ }
+ 
++func TestAPIKeyRotationAuditOmitsFingerprint(t *testing.T) {
++	require.Contains(t, auditBodyOmittedRoutes, "POST /api/v1/keys/:id/rotate")
++}
++
+ func TestPasskeyLoginAuditUsesCanonicalLoginActionAndOmitsCredentialBody(t *testing.T) {
+ 	route := "POST /api/v1/auth/passkey/login/finish"
+ 	require.Equal(t, service.AuditActionLogin, auditActionOverrides[route])
+diff --git a/backend/internal/server/routes/api_key_rotate_test.go b/backend/internal/server/routes/api_key_rotate_test.go
+new file mode 100644
+index 000000000..9a2303436
+--- /dev/null
++++ b/backend/internal/server/routes/api_key_rotate_test.go
+@@ -0,0 +1,125 @@
++//go:build unit
++
++package routes
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/Wei-Shaw/sub2api/internal/config"
++	"github.com/Wei-Shaw/sub2api/internal/handler"
++	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
++	"github.com/Wei-Shaw/sub2api/internal/service"
++	"github.com/gin-gonic/gin"
++	"github.com/stretchr/testify/require"
++)
++
++type rotationRouteRepo struct {
++	service.APIKeyRepository
++	key      service.APIKey
++	readErr  error
++	writeErr error
++	writes   int
++}
++
++func (r *rotationRouteRepo) GetByID(_ context.Context, id int64) (*service.APIKey, error) {
++	if id != r.key.ID {
++		return nil, service.ErrAPIKeyNotFound
++	}
++	return &r.key, r.readErr
++}
++
++func (r *rotationRouteRepo) Update(_ context.Context, key *service.APIKey, _ service.APIKeyUpdateFields) error {
++	r.writes++
++	if r.writeErr != nil {
++		return r.writeErr
++	}
++	r.key = *key
++	return nil
++}
++
++func TestAPIKeyRotationRoute(t *testing.T) {
++	const oldKey = "sk-rotation-route-test"
++	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(oldKey)))
++	body := func(digest string) string { return fmt.Sprintf(`{"group_id":3,"current_key_sha256":%q}`, digest) }
++	valid := body(fingerprint)
++	groupID := int64(3)
++	repo := &rotationRouteRepo{key: service.APIKey{ID: 42, UserID: 7, GroupID: &groupID, Key: oldKey, Status: service.StatusActive}}
++	svc := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{})
++	h := &handler.Handlers{APIKey: handler.NewAPIKeyHandler(svc)}
++	router := gin.New()
++	var userID int64
++	RegisterUserRoutes(router.Group("/api/v1"), h, func(c *gin.Context) {
++		if userID != 0 {
++			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: userID})
++		}
++		c.Next()
++	}, func(c *gin.Context) { c.Next() }, nil, nil)
++
++	request := func(id, payload string, want int) *httptest.ResponseRecorder {
++		t.Helper()
++		req := httptest.NewRequest(http.MethodPost, "/api/v1/keys/"+id+"/rotate", strings.NewReader(payload))
++		req.Header.Set("Content-Type", "application/json")
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, req)
++		require.Equal(t, want, w.Code)
++		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
++		require.NotContains(t, w.Body.String(), oldKey)
++		require.NotContains(t, w.Body.String(), fingerprint)
++		require.NotContains(t, w.Body.String(), "database detail")
++		return w
++	}
++
++	request("42", valid, http.StatusUnauthorized)
++	userID = 8
++	request("42", valid, http.StatusForbidden)
++	userID = 7
++	for _, id := range []string{"0", "-1", "+42", "1.2", "x", "9223372036854775808"} {
++		request(id, valid, http.StatusBadRequest)
++	}
++	for _, payload := range []string{"{", "{}", body(fingerprint[:63]), body(fingerprint + "0"),
++		body(strings.ToUpper(fingerprint)), body(strings.Repeat("g", 64)), body(oldKey)} {
++		request("42", payload, http.StatusBadRequest)
++	}
++	request("42", fmt.Sprintf(`{"current_key_sha256":%q}`, fingerprint), http.StatusBadRequest)
++	for _, group := range []string{"null", "0", "-1", "3.5", `"3"`, "9223372036854775808"} {
++		request("42", fmt.Sprintf(`{"group_id":%s,"current_key_sha256":%q}`, group, fingerprint), http.StatusBadRequest)
++	}
++	groupID = 4
++	request("42", valid, http.StatusConflict)
++	repo.key.GroupID = nil
++	request("42", valid, http.StatusConflict)
++	groupID = 3
++	repo.key.GroupID = &groupID
++	request("41", valid, http.StatusNotFound)
++	request("42", body(strings.Repeat("0", 64)), http.StatusConflict)
++	repo.key.Status = service.StatusAPIKeyDisabled
++	request("42", valid, http.StatusConflict)
++	repo.key.Status = service.StatusActive
++	repo.readErr = errors.New("database detail " + oldKey)
++	request("42", valid, http.StatusInternalServerError)
++	require.Zero(t, repo.writes)
++
++	repo.readErr, repo.writeErr = nil, repo.readErr
++	request("42", valid, http.StatusInternalServerError)
++	require.Equal(t, oldKey, repo.key.Key)
++	repo.writeErr = nil
++	w := request("42", valid, http.StatusOK)
++	var response struct {
++		Code int            `json:"code"`
++		Data map[string]any `json:"data"`
++	}
++	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
++	require.Zero(t, response.Code)
++	require.Regexp(t, `^sk-[0-9a-f]{64}$`, repo.key.Key)
++	require.Equal(t, map[string]any{"id": float64(42), "key": repo.key.Key, "group_id": float64(3)}, response.Data)
++	request("42", valid, http.StatusConflict)
++	require.Equal(t, 2, repo.writes)
++}
+diff --git a/backend/internal/server/routes/user.go b/backend/internal/server/routes/user.go
+index 65ecaa037..1a5b8789f 100644
+--- a/backend/internal/server/routes/user.go
++++ b/backend/internal/server/routes/user.go
+@@ -78,6 +78,7 @@ func RegisterUserRoutes(
+ 			keys.GET("", h.APIKey.List)
+ 			keys.GET("/:id", h.APIKey.GetByID)
+ 			keys.POST("", h.APIKey.Create)
++			keys.POST("/:id/rotate", h.APIKey.Rotate)
+ 			keys.PUT("/:id", h.APIKey.Update)
+ 			keys.DELETE("/:id", h.APIKey.Delete)
+ 		}
+diff --git a/backend/internal/service/api_key_auth_cache_impl.go b/backend/internal/service/api_key_auth_cache_impl.go
+index 7cb37baf4..9dccd7f79 100644
+--- a/backend/internal/service/api_key_auth_cache_impl.go
++++ b/backend/internal/service/api_key_auth_cache_impl.go
+@@ -8,6 +8,7 @@ import (
+ 	"fmt"
+ 	"log/slog"
+ 	"math/rand/v2"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/Wei-Shaw/sub2api/internal/config"
+@@ -156,6 +157,15 @@ func (s *APIKeyService) invalidateLocalAuthCache(cacheKey string) {
+ 	if s == nil {
+ 		return
+ 	}
++	if digest, rotated := strings.CutPrefix(cacheKey, rotationInvalidationPrefix); rotated {
++		cacheKey = digest
++		// A lookup started before the write can repopulate both caches after
++		// eviction. Cover the maximum TTL jitter and the outbox safety pass.
++		if _, loaded := s.rotatedKeyDigests.LoadOrStore(digest, struct{}{}); !loaded {
++			ttl := 2*(s.authCfg.l1TTL+s.authCfg.l2TTL) + authInvalidationSafetyDelay
++			time.AfterFunc(ttl, func() { s.rotatedKeyDigests.Delete(digest) })
++		}
++	}
+ 	if s.authCacheL1 != nil {
+ 		s.authCacheL1.Del(cacheKey)
+ 	}
+@@ -197,6 +207,9 @@ func (s *APIKeyService) authCacheKey(key string) string {
+ }
+ 
+ func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) (*APIKeyAuthCacheEntry, bool) {
++	if _, rotated := s.rotatedKeyDigests.Load(cacheKey); rotated {
++		return &APIKeyAuthCacheEntry{NotFound: true}, true
++	}
+ 	if s.authCacheL1 != nil {
+ 		if val, ok := s.authCacheL1.Get(cacheKey); ok {
+ 			if entry, ok := val.(*APIKeyAuthCacheEntry); ok {
+@@ -251,19 +264,12 @@ func (s *APIKeyService) setAuthCacheEntry(ctx context.Context, cacheKey string,
+ 	_ = s.cache.SetAuthCache(ctx, cacheKey, entry, s.authCfg.jitterTTL(ttl))
+ }
+ 
+-func (s *APIKeyService) deleteAuthCache(ctx context.Context, cacheKey string) {
+-	if s.authCacheL1 != nil {
+-		s.authCacheL1.Del(cacheKey)
+-	}
+-	if s.authNegativeCacheL1 != nil {
+-		s.authNegativeCacheL1.Del(cacheKey)
+-	}
++func (s *APIKeyService) deleteAuthCache(ctx context.Context, cacheKey string) error {
++	s.invalidateLocalAuthCache(cacheKey)
+ 	if s.cache == nil {
+-		return
++		return nil
+ 	}
+-	_ = s.cache.DeleteAuthCache(ctx, cacheKey)
+-	// Publish invalidation message to other instances
+-	_ = s.cache.PublishAuthCacheInvalidation(ctx, cacheKey)
++	return errors.Join(s.cache.DeleteAuthCache(ctx, cacheKey), s.cache.PublishAuthCacheInvalidation(ctx, cacheKey))
+ }
+ 
+ func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey string) (*APIKeyAuthCacheEntry, error) {
+diff --git a/backend/internal/service/api_key_auth_cache_invalidate.go b/backend/internal/service/api_key_auth_cache_invalidate.go
+index aeb58bccc..7364be2ed 100644
+--- a/backend/internal/service/api_key_auth_cache_invalidate.go
++++ b/backend/internal/service/api_key_auth_cache_invalidate.go
+@@ -8,7 +8,7 @@ func (s *APIKeyService) InvalidateAuthCacheByKey(ctx context.Context, key string
+ 		return
+ 	}
+ 	cacheKey := s.authCacheKey(key)
+-	s.deleteAuthCache(ctx, cacheKey)
++	_ = s.deleteAuthCache(ctx, cacheKey)
+ }
+ 
+ // InvalidateAuthCacheByUserID 清除用户相关的 API Key 认证缓存
+@@ -43,6 +43,6 @@ func (s *APIKeyService) deleteAuthCacheByKeys(ctx context.Context, keys []string
+ 		if key == "" {
+ 			continue
+ 		}
+-		s.deleteAuthCache(ctx, s.authCacheKey(key))
++		_ = s.deleteAuthCache(ctx, s.authCacheKey(key))
+ 	}
+ }
+diff --git a/backend/internal/service/api_key_rotate.go b/backend/internal/service/api_key_rotate.go
+new file mode 100644
+index 000000000..281395112
+--- /dev/null
++++ b/backend/internal/service/api_key_rotate.go
+@@ -0,0 +1,74 @@
++package service
++
++import (
++	"context"
++	"crypto/subtle"
++	"errors"
++	"regexp"
++	"time"
++
++	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
++)
++
++const rotationInvalidationPrefix = "rotated:"
++
++var (
++	apiKeyFingerprintPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
++	ErrAPIKeyRotationConflict = infraerrors.Conflict("API_KEY_ROTATION_CONFLICT", "API key changed or is no longer active")
++	ErrAPIKeyRotationFailed   = infraerrors.InternalServer("API_KEY_ROTATION_FAILED", "Failed to rotate API key")
++)
++
++// Rotate replaces only the credential, provided the caller still owns the active key they saw.
++func (s *APIKeyService) Rotate(ctx context.Context, id, userID, groupID int64, currentKeySHA256 string) (*APIKey, error) {
++	if id <= 0 || userID <= 0 || groupID <= 0 || !apiKeyFingerprintPattern.MatchString(currentKeySHA256) {
++		return nil, infraerrors.BadRequest("INVALID_API_KEY_ROTATION", "Invalid API key rotation request")
++	}
++	current, err := s.apiKeyRepo.GetByID(ctx, id)
++	if errors.Is(err, ErrAPIKeyNotFound) {
++		return nil, ErrAPIKeyNotFound
++	}
++	if err != nil {
++		return nil, ErrAPIKeyRotationFailed
++	}
++	if current.UserID != userID {
++		return nil, ErrInsufficientPerms
++	}
++	if current.GroupID == nil || *current.GroupID != groupID || !current.IsActive() || current.Key == "" ||
++		subtle.ConstantTimeCompare([]byte(s.authCacheKey(current.Key)), []byte(currentKeySHA256)) != 1 {
++		return nil, ErrAPIKeyRotationConflict
++	}
++	if err := s.CheckAPIKeyQuotaAndExpiry(current); err != nil {
++		return nil, err
++	}
++
++	next, err := s.GenerateKey()
++	if err != nil {
++		return nil, ErrAPIKeyRotationFailed
++	}
++	rotated := *current
++	rotated.Key = next
++	err = s.apiKeyRepo.Update(ctx, &rotated, APIKeyUpdateFields{PreviousKey: current.Key})
++	if errors.Is(err, ErrAPIKeyNotFound) {
++		return nil, ErrAPIKeyRotationConflict
++	}
++	if err != nil {
++		// Persistence errors may contain credentials. Do not attach them to the public error.
++		return nil, ErrAPIKeyRotationFailed
++	}
++
++	// The write has committed even if the client disconnects before receiving the response.
++	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
++	defer cancel()
++	// Also send the ordinary eviction for instances still on the previous version.
++	message := rotationInvalidationPrefix + currentKeySHA256
++	s.invalidateLocalAuthCache(message)
++	err = s.deleteAuthCache(cleanupCtx, currentKeySHA256)
++	if s.cache != nil {
++		err = errors.Join(err, s.cache.PublishAuthCacheInvalidation(cleanupCtx, message))
++	}
++	if err != nil {
++		// The database outbox retries eviction. The client must reload, not repeat the write.
++		return nil, infraerrors.ServiceUnavailable("API_KEY_ROTATION_PENDING", "API key changed, reload to check the current key")
++	}
++	return &rotated, nil
++}
+diff --git a/backend/internal/service/api_key_rotate_test.go b/backend/internal/service/api_key_rotate_test.go
+new file mode 100644
+index 000000000..6c1539d33
+--- /dev/null
++++ b/backend/internal/service/api_key_rotate_test.go
+@@ -0,0 +1,181 @@
++//go:build unit
++
++package service
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/Wei-Shaw/sub2api/internal/config"
++	"github.com/stretchr/testify/require"
++)
++
++type rotationRepoStub struct {
++	updateFieldsAPIKeyRepoStub
++	afterWrite func()
++	writeErr   error
++}
++
++func (r *rotationRepoStub) GetByKeyForAuth(_ context.Context, key string) (*APIKey, error) {
++	if key != r.key.Key {
++		return nil, ErrAPIKeyNotFound
++	}
++	clone := *r.key
++	return &clone, nil
++}
++
++func (r *rotationRepoStub) Update(ctx context.Context, key *APIKey, fields APIKeyUpdateFields) error {
++	if err := r.updateFieldsAPIKeyRepoStub.Update(ctx, key, fields); err != nil {
++		return err
++	}
++	if r.writeErr != nil {
++		return r.writeErr
++	}
++	r.key = key
++	r.afterWrite()
++	return nil
++}
++
++type rotationCacheStub struct {
++	authCacheStub
++	published []string
++}
++
++func (c *rotationCacheStub) DeleteAuthCache(ctx context.Context, digest string) error {
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	return c.authCacheStub.DeleteAuthCache(ctx, digest)
++}
++
++func (c *rotationCacheStub) PublishAuthCacheInvalidation(ctx context.Context, digest string) error {
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	c.published = append(c.published, digest)
++	return nil
++}
++
++func TestAPIKeyRotationInvalidatesOldCredentialAfterDisconnect(t *testing.T) {
++	ctx, disconnect := context.WithCancel(context.Background())
++	defer disconnect()
++	groupID := int64(3)
++	old := &APIKey{
++		ID: 12, UserID: 7, Key: "sk-rotation-test", GroupID: &groupID, Status: StatusActive,
++		User: &User{ID: 7, Status: StatusActive, Role: RoleUser},
++	}
++	repo := &rotationRepoStub{
++		updateFieldsAPIKeyRepoStub: updateFieldsAPIKeyRepoStub{key: old},
++		afterWrite:                 disconnect,
++	}
++	cache := &rotationCacheStub{}
++	cfg := &config.Config{APIKeyAuth: config.APIKeyAuthCacheConfig{L1Size: 1000, L1TTLSeconds: 60, L2TTLSeconds: 60}}
++	cfg.Default.APIKeyPrefix = "test-"
++	svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, cfg)
++	t.Cleanup(svc.authCacheL1.Close)
++	digest := svc.authCacheKey(old.Key)
++	_, err := svc.GetByKey(ctx, old.Key)
++	require.NoError(t, err)
++	svc.authCacheL1.Wait()
++	stale, hit := svc.authCacheL1.Get(digest)
++	require.True(t, hit)
++	previous, ok := stale.(*APIKeyAuthCacheEntry)
++	require.True(t, ok)
++
++	rotated, err := svc.Rotate(ctx, old.ID, old.UserID, groupID, digest)
++	require.NoError(t, err)
++	require.ErrorIs(t, ctx.Err(), context.Canceled)
++	require.Equal(t, []APIKeyUpdateFields{{PreviousKey: old.Key}}, repo.updateFields)
++	require.Equal(t, []string{digest}, cache.deleteAuthKeys)
++	require.Contains(t, cache.published, digest)
++	require.Equal(t, old.GroupID, rotated.GroupID)
++	require.Regexp(t, "^test-[0-9a-f]{64}$", rotated.Key)
++
++	_, err = svc.GetByKey(context.Background(), old.Key)
++	require.ErrorIs(t, err, ErrAPIKeyNotFound)
++	fresh, err := svc.GetByKey(context.Background(), rotated.Key)
++	require.NoError(t, err)
++	require.Equal(t, old.ID, fresh.ID)
++
++	// A pre-commit lookup can finish after eviction and refill either cache.
++	peer := NewAPIKeyService(repo, nil, nil, nil, nil, cache, cfg)
++	t.Cleanup(peer.authCacheL1.Close)
++	for _, msg := range cache.published {
++		peer.invalidateLocalAuthCache(msg)
++	}
++	for _, server := range []*APIKeyService{svc, peer} {
++		server.setAuthCacheL1(digest, previous)
++		server.authCacheL1.Wait()
++		_, err = server.GetByKey(context.Background(), old.Key)
++		require.ErrorIs(t, err, ErrAPIKeyNotFound)
++	}
++}
++
++type offlineRotationCache struct{ rotationCacheStub }
++
++func (c *offlineRotationCache) DeleteAuthCache(context.Context, string) error {
++	return errors.New("redis unavailable")
++}
++
++func TestAPIKeyRotationDoesNotReportSuccessWhenInvalidationFails(t *testing.T) {
++	groupID := int64(3)
++	old := &APIKey{ID: 12, UserID: 7, GroupID: &groupID, Key: "sk-before", Status: StatusActive}
++	repo := &rotationRepoStub{updateFieldsAPIKeyRepoStub: updateFieldsAPIKeyRepoStub{key: old}, afterWrite: func() {}}
++	cache := &offlineRotationCache{}
++	svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, &config.Config{})
++	result, err := svc.Rotate(context.Background(), old.ID, old.UserID, groupID, svc.authCacheKey(old.Key))
++	require.Error(t, err)
++	require.Nil(t, result)
++	require.NotEqual(t, old.Key, repo.key.Key)
++	require.NotEmpty(t, cache.published)
++}
++
++func TestAPIKeyRotationRejectsUnusableActiveKey(t *testing.T) {
++	groupID := int64(3)
++	expired := time.Now().Add(-time.Minute)
++	for _, tc := range []struct {
++		name      string
++		expiresAt *time.Time
++		used      float64
++		want      error
++	}{
++		{"expired", &expired, 0, ErrAPIKeyExpired},
++		{"quota reached", nil, 10, ErrAPIKeyQuotaExhausted},
++		{"quota exceeded", nil, 11, ErrAPIKeyQuotaExhausted},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			old := &APIKey{ID: 12, UserID: 7, Key: "sk-unusable", Status: StatusActive,
++				GroupID: &groupID, ExpiresAt: tc.expiresAt, Quota: 10, QuotaUsed: tc.used}
++			repo := &updateFieldsAPIKeyRepoStub{key: old}
++			cache := &authCacheStub{}
++			svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, &config.Config{})
++			key, err := svc.Rotate(context.Background(), old.ID, old.UserID, groupID, svc.authCacheKey(old.Key))
++			require.ErrorIs(t, err, tc.want)
++			require.Nil(t, key)
++			require.Empty(t, repo.updateFields)
++			require.Empty(t, cache.deleteAuthKeys)
++		})
++	}
++}
++
++func TestAPIKeyRotationFailedWriteDoesNotInvalidateOrExposeCredentials(t *testing.T) {
++	groupID := int64(3)
++	old := &APIKey{ID: 12, UserID: 7, GroupID: &groupID, Key: "sk-rotation-failure-test", Status: StatusActive}
++	repo := &rotationRepoStub{updateFieldsAPIKeyRepoStub: updateFieldsAPIKeyRepoStub{key: old}}
++	cache := &rotationCacheStub{}
++	svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, &config.Config{})
++	for _, tc := range []struct{ cause, want error }{
++		{errors.New("database error: " + old.Key), ErrAPIKeyRotationFailed},
++		{ErrAPIKeyNotFound, ErrAPIKeyRotationConflict},
++	} {
++		repo.writeErr = tc.cause
++		key, err := svc.Rotate(context.Background(), old.ID, old.UserID, groupID, svc.authCacheKey(old.Key))
++		require.Nil(t, key)
++		require.ErrorIs(t, err, tc.want)
++		require.NotContains(t, err.Error(), old.Key)
++		require.Empty(t, cache.deleteAuthKeys)
++		require.Empty(t, cache.published)
++	}
++}
+diff --git a/backend/internal/service/api_key_service.go b/backend/internal/service/api_key_service.go
+--- a/backend/internal/service/api_key_service.go
++++ b/backend/internal/service/api_key_service.go
+@@ -75,6 +75,8 @@ type APIKeyUpdateFields struct {
+ 	RateLimitUsage bool
+ 	// IPRules 覆盖 ip_whitelist 与 ip_blacklist。
+ 	IPRules bool
++	// PreviousKey 仅用于轮换，非空时要求旧凭证仍匹配才能写入新凭证。
++	PreviousKey string `json:"-"`
+ }
+ 
+ // IsEmpty 报告该次 Update 是否不写任何列。
+@@ -296,6 +298,7 @@ type APIKeyService struct {
+ 	authNegativeCacheL1       *ristretto.Cache
+ 	authCfg                   apiKeyAuthCacheConfig
+ 	authGroup                 singleflight.Group
++	rotatedKeyDigests         sync.Map // SHA-256 only, retained until stale cache entries expire
+ 	authLookupSlots           chan struct{}
+ 	authLookupTotal           atomic.Uint64
+ 	authLookupRejected        atomic.Uint64

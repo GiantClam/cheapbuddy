@@ -103,6 +103,60 @@ function mockSharedKeyApi(t, { keys = [], groups = [sharedGroup], modelIds = sha
   return calls;
 }
 
+test('rotates exactly the displayed key across pages, with the original account and no plaintext key in the request', async (t) => {
+  const target = { id: 23, key: 'displayed-key', status: 'active', group_id: 9, group: sharedGroup };
+  const sibling = { ...target, id: 24, key: 'another-shared-key' };
+  const calls = mockSharedKeyApi(t, { respond(url, options) {
+    if (options.method === 'POST') return Response.json({ data: { ...target, key: 'rotated-key' } });
+    const items = url.includes('page=1&') ? [sibling] : [target];
+    return Response.json({ data: { items, total: 2, page_size: 1 } });
+  } });
+  assert.equal(await api.rotateApiKey(target.key, 'account-token'), 'rotated-key');
+  assert.deepEqual(calls.map(({ url }) => url), [
+    '/api/v1/keys?page=1&page_size=20', '/api/v1/keys?page=2&page_size=20', '/api/v1/keys/23/rotate',
+  ]);
+  assert.ok(calls.every(({ options }) => options.headers.Authorization === 'Bearer account-token'));
+  const { options } = calls.at(-1);
+  assert.equal(options.method, 'POST');
+  const { createHash } = await import('node:crypto');
+  assert.deepEqual(JSON.parse(options.body), {
+    group_id: target.group_id,
+    current_key_sha256: createHash('sha256').update(target.key).digest('hex'),
+  });
+});
+
+test('rotation refuses missing, stale, or inactive keys and session changes before the write', async (t) => {
+  for (const fields of [{ id: 0 }, { key: 'replaced' }, { status: 'inactive' }, { quota: 5, quota_used: 5 }, { switchUser: true }]) {
+    await t.test(JSON.stringify(fields), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, {
+        keys: [{ id: 3, key: 'shown', status: 'active', group_id: 9, ...fields }],
+        respond() { if (fields.switchUser) window.localStorage.getItem = () => 'different-account'; },
+      });
+      await assert.rejects(api.rotateApiKey('shown', 'account-token'));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].options.method, undefined);
+    });
+  }
+  const calls = mockSharedKeyApi(t);
+  await assert.rejects(api.rotateApiKey('', 'account-token'));
+  await assert.rejects(api.rotateApiKey('stale', 'old-account'));
+  assert.equal(calls.length, 0);
+});
+
+test('a failed or inconsistent rotation never falls back to deleting or creating keys', async (t) => {
+  const target = { id: 3, group_id: 4, key: 'existing', status: 'active' };
+  for (const fields of [null, { key: 'existing' }, { key: ' ' }, { id: 5 }, { group_id: 6 }, { status: 'inactive' }]) {
+    await t.test(JSON.stringify(fields), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, { keys: [target], respond(url, options) {
+        if (options.method !== 'POST') return;
+        return fields ? Response.json({ data: { ...target, key: 'new', ...fields } }) : new Response(null, { status: 409 });
+      } });
+      await assert.rejects(api.rotateApiKey(target.key, 'account-token'));
+      assert.deepEqual(calls.map(({ options }) => options.method || 'GET'), ['GET', 'POST']);
+    });
+  }
+});
+
 test('checks both model families with the supplied key and does not request replacement credentials', async (t) => {
   const calls = mockSharedKeyApi(t);
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: `${sharedBaseUrl}/`, models: sharedModels, apiKey: 'current-key' }), 'current-key');

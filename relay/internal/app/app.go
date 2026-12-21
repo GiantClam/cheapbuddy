@@ -317,7 +317,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, false)
 	if err != nil {
 		s.log("identity_failed", requestID, "error", err.Error())
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
@@ -340,7 +340,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request, apiKey, requestID string) {
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, false)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
@@ -537,7 +537,7 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, false)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
@@ -600,7 +600,7 @@ func (s *Server) handleMediaUsage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "server_error", "Media usage is unavailable")
 		return
 	}
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestIDFromContext(r.Context()))
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestIDFromContext(r.Context()), false)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
@@ -884,9 +884,13 @@ func isInsufficientBalancePayload(payload any) bool {
 	return false
 }
 
-func (s *Server) resolveIdentity(ctx context.Context, apiKey, requestID string) (upstream.Identity, error) {
-	if cached, found, err := s.Cache.GetIdentity(ctx, apiKey); err == nil && found {
-		return upstream.Identity{UserID: cached.UserID, APIKeyID: cached.APIKeyID}, nil
+func (s *Server) resolveIdentity(ctx context.Context, apiKey, requestID string, keyVerified bool) (upstream.Identity, error) {
+	// An identity can outlive a rotated key. Only reuse it after Sub2API
+	// has authenticated this request through model discovery or permissions.
+	if keyVerified {
+		if cached, found, err := s.Cache.GetIdentity(ctx, apiKey); err == nil && found {
+			return upstream.Identity{UserID: cached.UserID, APIKeyID: cached.APIKeyID}, nil
+		}
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
 	defer cancel()
@@ -1010,7 +1014,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 	mediaToken := ""
 	mediaSeen := map[string]bool{}
 	if s.Config.MediaEnabled {
-		identity, identityErr := s.resolveIdentity(r.Context(), apiKey, requestID)
+		identity, identityErr := s.resolveIdentity(r.Context(), apiKey, requestID, true)
 		if identityErr != nil {
 			writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 			return

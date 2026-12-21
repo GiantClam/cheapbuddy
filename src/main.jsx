@@ -8,7 +8,7 @@ import remarkGfm from 'remark-gfm';
 import './styles.css';
 import './home-offers.css';
 import './paywall.css';
-import { buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup, getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser, getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, listAnnouncements, listApiKeys, listPaymentOrders, loginUser, registerUser, saveSession, sendVerificationCode, transferAffiliateQuota, verifyAdminAccess } from './api';
+import { buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup, getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser, getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, listAnnouncements, listApiKeys, listPaymentOrders, loginUser, registerUser, rotateApiKey, saveSession, sendVerificationCode, transferAffiliateQuota, verifyAdminAccess } from './api';
 import { buildAffiliateInviteLink, getAffiliateCodeFromSearch, normalizeAffiliateDetail } from './affiliate';
 import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGptPromotionState, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, MODEL_CAMPAIGN, pricingPlans } from './pricing';
 import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, USD_TO_CNY_RATE } from './payment';
@@ -186,6 +186,7 @@ function Icon({ name, size = 18 }) {
     mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
     chevron: <path d="m6 9 6 6 6-6" />,
     check: <path d="m5 12 4 4L19 6" />,
+    refresh: <><path d="M3 11a9 9 0 0 1 15.4-5.4L21 8m0-5v5h-5" /><path d="M21 13a9 9 0 0 1-15.4 5.4L3 16m0 5v-5h5" /></>,
     copy: <><rect x="9" y="9" width="10" height="10" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
     eye: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="m3 3 18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.9" /><path d="M6.6 6.6C3.7 8.2 2 12 2 12s3.6 7 10 7c1 0 1.9-.2 2.7-.5" /></>,
@@ -458,15 +459,20 @@ function ConfigGeneratorModal({
   platformId, onPlatformChange, selectedModels, displayModels, selected, onToggleModel, onToggleAllModels,
   protocol, onProtocolChange,
   accessMode, onAccessModeChange,
-  apiKey, apiKeyLoading, apiKeyError, onCopyApiKey, onRetryApiKey, balance, onRecharge, paymentLoading, endpoint,
+  apiKey, apiKeyLoading, apiKeyError, onCopyApiKey, onRefreshApiKey, onRetryApiKey, balance, onRecharge, paymentLoading, endpoint,
   testing, testState, testLatency, onTest, onCopyPrompt, onCopyMcpPrompt, onCopyConfig, onDownload,
   onCopyEndpoint, onClose, t,
 }) {
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
-  useEffect(() => setApiKeyVisible(false), [apiKey]);
+  const [confirmRotation, setConfirmRotation] = useState(false);
+  useEffect(() => {
+    setApiKeyVisible(false);
+    setConfirmRotation(false);
+  }, [apiKey, accessMode]);
   const platform = platformOptions.find(({ id }) => id === platformId) || platformOptions[0];
   const allModelsSelected = displayModels.length > 0 && displayModels.every(({ id }) => selected.includes(id));
   const hasApiKey = Boolean(apiKey);
+  const canRotate = hasApiKey && !apiKeyLoading && !testing;
   const displayedApiKey = hasApiKey
     ? apiKeyVisible ? apiKey : `${apiKey.slice(0, 8)}••••${apiKey.slice(-4)}`
     : t(apiKeyLoading ? 'syncingKey' : 'apiKeyNotLoaded');
@@ -518,14 +524,27 @@ function ConfigGeneratorModal({
       <div className="modal-field">
         <label>{t('userApiKey')} <span>{apiKeyLoading ? t('syncingKey') : t('managedByCheapBuddy')}</span></label>
         <div className="key-field">
-          <code>{displayedApiKey}</code>
+          <code className={hasApiKey ? undefined : 'key-placeholder'}>{displayedApiKey}</code>
           <div className="key-field-actions">
-            <button className="key-visibility-button" type="button" onClick={() => setApiKeyVisible((visible) => !visible)} disabled={!hasApiKey || apiKeyLoading} aria-label={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')} aria-pressed={apiKeyVisible} title={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')}><Icon name={apiKeyVisible ? 'eyeOff' : 'eye'} size={17} /></button>
-            <button type="button" onClick={onCopyApiKey} disabled={apiKeyLoading}><Icon name="copy" size={15} /> {t('copyApiKey')}</button>
-            {apiKeyError && <button type="button" onClick={onRetryApiKey} disabled={apiKeyLoading}>{t('retryApiKey')}</button>}
+            <button className="key-icon-button" type="button" onClick={() => setApiKeyVisible((visible) => !visible)} disabled={!hasApiKey || apiKeyLoading} aria-label={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')} aria-pressed={apiKeyVisible} title={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')}><Icon name={apiKeyVisible ? 'eyeOff' : 'eye'} size={17} /></button>
+            <button className="key-icon-button" type="button" onClick={() => setConfirmRotation(!confirmRotation)}
+              disabled={!canRotate} aria-expanded={confirmRotation}
+              aria-label={t('refreshApiKey')} title={t('refreshApiKey')}><Icon name="refresh" size={16} /></button>
+            <button type="button" onClick={onCopyApiKey} disabled={apiKeyLoading || (!hasApiKey && Boolean(apiKeyError))}><Icon name="copy" size={15} /> {t('copyApiKey')}</button>
           </div>
         </div>
-        {apiKeyError && <p className="auth-error" role="alert">{apiKeyError}</p>}
+        {confirmRotation && <div className="key-rotation-confirm" role="group" aria-label={t('refreshApiKey')}>
+          <p role="alert">{t('apiKeyRotationWarning')}</p>
+          <div>
+            <button className="button button-small button-ghost" type="button" onClick={() => setConfirmRotation(false)}>{t('cancelRotation')}</button>
+            <button className="button button-small button-primary" type="button" disabled={!canRotate} onClick={() => {
+              setConfirmRotation(false);
+              setApiKeyVisible(false);
+              onRefreshApiKey();
+            }}>{t('confirmRotation')}</button>
+          </div>
+        </div>}
+        {apiKeyError && <p className="auth-error key-error" role="alert">{apiKeyError} <button className="text-button" type="button" onClick={onRetryApiKey} disabled={apiKeyLoading}>{t('retryApiKey')}</button></p>}
       </div>
       <div className="modal-field"><label>{t('endpoint')} <span>{t(`protocol_${protocol}`)}</span></label><div className="key-field"><code>{endpoint}</code><button onClick={onCopyEndpoint}><Icon name="copy" size={15} /> {t('copy')}</button></div></div>
 
@@ -1127,6 +1146,8 @@ function HomePage() {
   const [apiKeyLoading, setApiKeyLoading] = useState(false);
   const [apiKeyError, setApiKeyError] = useState('');
   const apiKeyRequestVersion = useRef(0);
+  const keyRotation = useRef(null);
+  const rotationChannel = useRef(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [checkoutInfo, setCheckoutInfo] = useState(null);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -1211,7 +1232,7 @@ function HomePage() {
     setTesting(false);
     setTestState('idle');
     setTestLatency(0);
-  }, [platformId, openCodeProtocol, selected, accessMode, session.token]);
+  }, [platformId, openCodeProtocol, selected, accessMode, session.token, activeApiKey]);
   const consoleModels = displayModels.slice(0, 2);
   const displayPricingPlans = useMemo(() => session.token
     ? getCheckoutRechargePlans(checkoutInfo, language)
@@ -1285,6 +1306,8 @@ function HomePage() {
   };
 
   const invalidateApiKeyRequest = () => {
+    // Model changes can cancel a read, but a rotation may have already committed.
+    if (session.token && keyRotation.current === session.token) return;
     apiKeyRequestVersion.current += 1;
     setApiKeyLoading(false);
     setApiKeyError('');
@@ -1342,8 +1365,30 @@ function HomePage() {
     if (!session.token) setApiKeyLoading(false);
   }, [session.token]);
 
+  useEffect(() => {
+    if (!session.token || !session.user?.id || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(`cheapbuddy-key-rotation-${session.user.id}`);
+    rotationChannel.current = channel;
+    channel.onmessage = ({ data: mode }) => {
+      if (!['shared', 'gpt-promo'].includes(mode) || getAuthToken() !== session.token) return;
+      const field = mode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey';
+      setSession((current) => current.token === session.token ? { ...current, [field]: '' } : current);
+      if (mode === accessMode && !keyRotation.current) {
+        invalidateApiKeyRequest();
+        setApiKeyError(t('apiKeyRotatedElsewhere'));
+      }
+    };
+    return () => {
+      rotationChannel.current = null;
+      channel.close();
+    };
+  }, [session.token, session.user?.id, accessMode, language]);
+
   const ensureApiKey = async ({ validateModels = true, mode = accessMode, authSession = session } = {}) => {
     if (!authSession.token) return '';
+    if (keyRotation.current === authSession.token) {
+      throw Object.assign(new Error(t('syncingKey')), { code: 'STALE_API_KEY_REQUEST' });
+    }
     const requestVersion = ++apiKeyRequestVersion.current;
     const requireCurrentRequest = () => {
       if (requestVersion !== apiKeyRequestVersion.current || getAuthToken() !== authSession.token) {
@@ -1366,6 +1411,34 @@ function HomePage() {
       setApiKeyError(error.message || t('apiKeyReadFailed'));
       throw error;
     } finally {
+      if (requestVersion === apiKeyRequestVersion.current) setApiKeyLoading(false);
+    }
+  };
+
+  const refreshUserApiKey = async () => {
+    const { token } = session;
+    if (!activeApiKey || !token || getAuthToken() !== token || apiKeyLoading || keyRotation.current) return;
+    keyRotation.current = token;
+    const requestVersion = ++apiKeyRequestVersion.current;
+    const keyField = accessMode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey';
+    const isCurrent = () => getAuthToken() === token && requestVersion === apiKeyRequestVersion.current;
+    const updateKey = (key) => setSession((current) => current.token === token && current[keyField] === activeApiKey
+      ? { ...current, [keyField]: key } : current);
+    setApiKeyLoading(true);
+    setApiKeyError('');
+    try {
+      const key = await rotateApiKey(activeApiKey, token);
+      if (!isCurrent()) return;
+      updateKey(key);
+      rotationChannel.current?.postMessage(accessMode);
+      notify(t('apiKeyRotated'));
+    } catch {
+      if (!isCurrent()) return;
+      // The server may have completed the change even if its response was lost.
+      updateKey('');
+      setApiKeyError(t('apiKeyRotationFailed'));
+    } finally {
+      keyRotation.current = null;
       if (requestVersion === apiKeyRequestVersion.current) setApiKeyLoading(false);
     }
   };
@@ -2040,7 +2113,7 @@ function HomePage() {
 
     {showAnnouncements && <AnnouncementsPanel announcements={announcements} loading={announcementLoading} error={announcementError} language={language} onClose={() => setShowAnnouncements(false)} onRefresh={loadAnnouncements} t={t} />}
 
-    {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} onAccessModeChange={changeAccessMode} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
+    {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} onAccessModeChange={changeAccessMode} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
     {showAuth && <AuthModal
       authMode={authMode}
       authForm={authForm}

@@ -47,6 +47,9 @@ verified legacy model from discovery without removing its request route or
 authenticated `/v1/models/{id}` detail lookup. Optional settings include route allowlists,
 CORS, rate limits (including `RELAY_AUTH_RATE_LIMIT`), and cache TTLs. Identity
 cache defaults to `180s`; mapping cache defaults to `30m`.
+Relay reuses a cached identity only after Sub2API has authenticated the same
+request through model discovery. All other media paths
+validate the key with Sub2API so rotation takes effect before the cache expires.
 
 `RELAY_MEDIA_CAPABILITIES_BY_MODEL` maps verified model IDs to explicit media
 capabilities, for example

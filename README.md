@@ -139,6 +139,8 @@ docker compose -f docker-compose.local.yml up -d
 
 共享访问需要服务端已配置 composite 分组、可调度的 OpenAI 与 Anthropic 账号、模型路由、价格及用户绑定权限。缺少这些条件时配置中心会报告错误；前端不会迁移旧 Key 或修改权限。管理员准备示例与验收步骤见 [Claude 稳定通道接入指南](./docs/claude-stable-channel.md#11-生产共享分组准备管理员)。本文描述代码支持的流程，不代表生产环境已经完成配置或验收。
 
+点击「用户 API Key」旁的刷新图标并确认，即可更新当前 Key。旧 Key 随即失效，其他 Key、分组、额度、已用量和有效期保持不变。请重新复制 Key 或导出配置，替换所有客户端中的旧值。如果网络中断，先点「重新加载 Key」查看当前值，避免重复更新。
+
 生成文件包含个人 API Key。只能保存在用户自己的设备上，不应提交到 Git、公开工单或聊天记录。合并配置前应先备份旧文件，并保留已有 Provider、权限和其他无关设置。
 
 ### Media MCP 一键配置
@@ -229,7 +231,7 @@ H3 支持三种生成方式：无素材时为 text-to-video；使用 `first_fram
 - 发送注册邮箱验证码：`POST /api/v1/auth/send-verify-code`；需要有效的 `turnstile_token`
 - 注册：`POST /api/v1/auth/register`；邮箱验证开启时需要 `verify_code`，注册和登录都必须完成有效的人机验证流程
 - 余额：`GET /api/v1/user/profile`
-- API Key：`GET/POST /api/v1/keys`
+- API Key：`GET/POST /api/v1/keys`。手动更新使用 `POST /api/v1/keys/:id/rotate`，提交 `group_id` 和当前 Key 的 SHA-256 小写十六进制摘要 `current_key_sha256`。服务端校验登录用户、分组和旧值后原地更新。部署时先更新 Sub2API 和 Relay，再发布前端。独立 Sub2API 仓库的改动见[后端补丁](docs/sub2api-key-rotation.patch)，已包含该接口的副本无需重复应用。
 - 充值：`GET /api/v1/payment/checkout-info`，然后 `POST /api/v1/payment/orders`
 - 官网公告：登录后的 CheapBuddy 官网通过同源 `GET /api/v1/announcements` 加载公告，并在导航栏铃铛入口展示；Sub2API 的公告页面仅供管理员发布和维护，不作为用户展示入口。
 - WorkBuddy 配置：生成的 `models.json` 使用 WorkBuddy 的 `url` 字段，指向公共 `https://api.cheapbuddy.cc/v1/chat/completions`；Relay 将 HTTP 请求透传至 Sub2API 的既有 OpenAI-compatible 接口

@@ -26,7 +26,8 @@ function fixture() {
   const context = {
     session: state.session, accessMode: 'gpt-promo', connectionBaseUrl: '/v1', baseUrl: '/v1',
     selectedModels: [{ id: 'gpt-6.2-sol' }], platformId: 'workbuddy', accessProtocol: 'openai-compatible',
-    activePlatform: { name: 'WorkBuddy' }, apiKeyRequestVersion: { current: 0 },
+    activePlatform: { name: 'WorkBuddy' }, apiKeyRequestVersion: { current: 0 }, keyRotation: { current: null },
+    rotationChannel: { current: { postMessage: (mode) => { state.invalidated = mode; } } },
     getAuthToken: () => state.token,
     setApiKeyLoading: (value) => state.loading.push(value),
     setApiKeyError: (value) => state.errors.push(value),
@@ -42,6 +43,70 @@ function fixture() {
   context.ensureApiKey = handler('ensureApiKey', context);
   return { state, context };
 }
+
+for (const mode of ['shared', 'gpt-promo']) {
+  test(`refreshing the ${mode} key only updates its own slot and blocks concurrent reads and writes`, async () => {
+    const { state, context } = fixture();
+    const pending = deferred();
+    const calls = [];
+    const field = mode === 'shared' ? 'apiKey' : 'gptPromoApiKey';
+    const original = { ...state.session, apiKey: 'standard', gptPromoApiKey: 'promo' };
+    Object.assign(context, {
+      accessMode: mode, session: original, activeApiKey: original[field], apiKeyLoading: false,
+      rotateApiKey: (...args) => { calls.push(args); return pending.promise; },
+    });
+    const refresh = handler('refreshUserApiKey', context);
+    const result = refresh();
+    await refresh();
+    handler('toggleModel', context)('gpt-6.2-sol');
+    await assert.rejects(context.ensureApiKey(), { code: 'STALE_API_KEY_REQUEST' });
+    assert.equal(state.loading.at(-1), true);
+    assert.deepEqual(calls, [[original[field], state.token]]);
+    state.session = original;
+    pending.resolve('fresh');
+    await result;
+    assert.deepEqual({ ...state.session }, { ...original, [field]: 'fresh' });
+    assert.equal(state.loading.at(-1), false);
+    assert.deepEqual(state.notices, ['apiKeyRotated']);
+    assert.equal(state.invalidated, mode);
+    assert.deepEqual(state.clipboard, []);
+  });
+}
+
+test('an uncertain rotation discards the stale value so reload can fetch the server key without rotating again', async () => {
+  const { context, state } = fixture();
+  const before = { ...state.session, apiKey: 'standard', gptPromoApiKey: 'promo' };
+  state.session = before;
+  Object.assign(context, {
+    session: before, activeApiKey: 'promo', apiKeyLoading: false,
+    rotateApiKey: async () => { throw new Error('private server details'); },
+  });
+  await handler('refreshUserApiKey', context)();
+  assert.equal(state.session.gptPromoApiKey, '');
+  assert.equal(state.session.apiKey, 'standard');
+  assert.equal(state.errors.at(-1), 'apiKeyRotationFailed');
+  assert.equal(state.invalidated, undefined);
+  assert.equal(state.loading.at(-1), false);
+  assert.ok(!state.notices.includes('apiKeyRotated'));
+  context.session = state.session;
+  assert.equal(await context.ensureApiKey({ validateModels: false }), 'promo-key');
+});
+
+test('a rotation finishing after sign-out never writes a key or a notice into another session', async () => {
+  const { context, state } = fixture();
+  const pending = deferred();
+  Object.assign(context, {
+    session: { ...state.session, gptPromoApiKey: 'promo' }, activeApiKey: 'promo', apiKeyLoading: false,
+    rotateApiKey: () => pending.promise,
+  });
+  const result = handler('refreshUserApiKey', context)();
+  state.token = 'another-token';
+  state.session = { token: state.token };
+  pending.resolve('fresh');
+  await result;
+  assert.deepEqual(state.session, { token: state.token });
+  assert.deepEqual(state.notices, []);
+});
 
 test('a superseded key failure cannot replace the current group error or clear its loading state', async () => {
   const { state, context } = fixture();
