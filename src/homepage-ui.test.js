@@ -5,10 +5,64 @@ import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
-import { translate } from './i18n.js';
+import { languages, translate } from './i18n.js';
 import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
 
 const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+
+// Render navigation without starting either application or making account requests.
+async function loadLayout() {
+  const layout = readFileSync(new URL('./SiteLayout.jsx', import.meta.url), 'utf8');
+  const { code } = await transformWithOxc(layout.replace(/^import .*$/gm, '').replace(/^export /gm, ''),
+    'SiteLayout.jsx', { jsx: { runtime: 'classic' } });
+  return vm.runInNewContext(`${code}\n({ SiteHeader, SiteFooter, FooterContact })`, {
+    React, useState: React.useState, useEffect: React.useEffect, languages, translate,
+  });
+}
+
+test('home and subscriptions share navigation and footer with working home section links', async () => {
+  const { SiteHeader, SiteFooter } = await loadLayout();
+  for (const language of ['zh', 'en']) {
+    const t = key => translate(language, key);
+    for (const home of [true, false]) {
+      const props = { language, home };
+      const header = renderToStaticMarkup(React.createElement(SiteHeader, props));
+      const footer = renderToStaticMarkup(React.createElement(SiteFooter, props));
+      const prefix = home ? '' : '/';
+      for (const id of ['models', 'how', 'pricing', 'guide']) assert.ok(header.includes(`href="${prefix}#${id}"`));
+      for (const id of ['models', 'guide']) assert.ok(footer.includes(`href="${prefix}#${id}"`));
+      for (const html of [header, footer]) {
+        assert.ok(html.includes(`href="${home ? '#top' : '/'}"`));
+        for (const path of ['/blog', '/api-docs', '/comfyui', '/hypit']) assert.ok(html.includes(`href="${path}"`));
+        assert.doesNotMatch(html, /topup\/demo|模拟体验/);
+      }
+      assert.ok(header.includes(`href="/topup/?lang=${language}"`));
+      for (const key of ['authAction', 'generateConfig', 'announcements']) assert.ok(header.includes(t(key)));
+      for (const key of ['footerNote', 'serviceStatus', 'joinWechatGroup']) assert.ok(footer.includes(t(key)));
+    }
+  }
+});
+
+test('the footer groups links by task and keeps service information separate from navigation', async () => {
+  const { SiteFooter } = await loadLayout();
+  for (const language of ['zh', 'en']) {
+    const t = key => translate(language, key);
+    const html = renderToStaticMarkup(React.createElement(SiteFooter, { language }));
+    const groups = [...html.matchAll(/<nav aria-labelledby="([^"]+)">(.*?)<\/nav>/g)];
+    assert.equal(groups.length, 2);
+    const titles = language === 'zh' ? ['快速入门', '开发者资源'] : ['Get started', 'Developers'];
+    const paths = [['/#models', '/#guide', '/blog'], ['/api-docs', '/comfyui', '/hypit']];
+    groups.forEach(([, id, content], index) => {
+      assert.ok(content.includes(`id="${id}">${titles[index]}</h2>`));
+      assert.deepEqual([...content.matchAll(/href="([^"]+)"/g)].map(match => match[1]), paths[index]);
+      assert.doesNotMatch(content, /<button/);
+    });
+    assert.ok(html.includes(`>${t('contact')}</h2>`));
+    assert.ok(html.includes(t('poweredBy')));
+    assert.match(html, /© 2026 CheapBuddy/);
+    assert.ok(html.slice(html.lastIndexOf('</nav>')).includes(t('serviceStatus')));
+  }
+});
 
 // Render the real homepage sections without running the browser entry point.
 async function loadSection(name) {
@@ -104,7 +158,7 @@ test('localized Helium examples show the actual standard prices with their sourc
 });
 
 test('homepage links to the group invitation in both languages and keeps the support QR separate', async () => {
-  const FooterContact = await loadSection('FooterContact');
+  const { FooterContact } = await loadLayout();
   for (const language of ['zh', 'en']) {
     const t = (key) => translate(language, key);
     const html = renderToStaticMarkup(React.createElement(FooterContact, { t }));
@@ -112,7 +166,7 @@ test('homepage links to the group invitation in both languages and keeps the sup
     assert.match(html, /<a [^>]*href="\/wechat-group-qr\.png"[^>]*><img [^>]*src="\/wechat-group-qr\.png"/);
     assert.match(html, language === 'zh' ? /alt="[^"]*微信群[^"]*"/ : /alt="[^"]*WeChat group[^"]*"/);
   }
-  assert.ok(source.includes('<FooterContact t={t} />'));
+  assert.ok(source.includes('<SiteFooter '));
   assert.doesNotMatch(source, /wechat-contact-qr\.png/);
   const group = readFileSync(new URL('../public/wechat-group-qr.png', import.meta.url));
   assert.equal(group.readUInt32BE(16), group.readUInt32BE(20));
@@ -120,7 +174,7 @@ test('homepage links to the group invitation in both languages and keeps the sup
 });
 
 test('the footer X action and handle are a single direct profile link in both languages', async () => {
-  const FooterContact = await loadSection('FooterContact');
+  const { FooterContact } = await loadLayout();
   for (const language of ['zh', 'en']) {
     const t = (key) => translate(language, key);
     const html = renderToStaticMarkup(React.createElement(FooterContact, { t }));

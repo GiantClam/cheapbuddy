@@ -67,7 +67,7 @@ export const steps = [
 const orderQuestions = [
   [t('订阅代充会增加 API 余额吗？', 'Does this add API credit?'), t('不会。代充订单只用于 ChatGPT 个人订阅。需要充值 API 钱包时，请返回 CheapBuddy 首页。', 'No. Subscription orders are separate from your API wallet. Visit the CheapBuddy home page for API credit.')],
   [t('需要提供账号或登录凭据吗？', 'What account details do I need?'), t('只需核对 ChatGPT「设置 → 账号」里的邮箱。同意下单后，邮箱加密保存，管理员在确认收款后查看。请勿提供密码、验证码或登录会话。', 'Check the email shown under Settings → Account in ChatGPT. With your consent, we save it encrypted. An administrator can view it after payment. Never share passwords, codes or session data.')],
-  [t('为什么有些套餐暂时不能购买？', 'Why is a plan unavailable?'), t('只有当前有报价且通道可用的套餐才能下单。你可以稍后刷新报价，或联系微信客服。模拟体验中的金额仅作演示。', 'Checkout requires a current quote and an available payment method. Refresh later or ask support. Demo prices apply to the demo only.')],
+  [t('为什么有些套餐暂时不能购买？', 'Why is a plan unavailable?'), t('只有当前有报价且通道可用的套餐才能下单。你可以稍后刷新报价，或联系微信客服。', 'Checkout requires a current quote and an available payment method. Refresh later or ask support.')],
   [t('支付后怎么查单？断网了怎么办？', 'Where can I check a payment after a lost connection?'), t('用原 CheapBuddy 账号进入「代充订单」，打开本单并刷新状态。待确认期间请勿重复付款，原单确认已取消或已过期后再下单。', 'Open My orders with the same CheapBuddy account. Refresh the original order before paying again. Only reorder once it is confirmed canceled or expired.')],
   [t('付款成功后会员会自动开通吗？', 'Does payment activate my membership?'), t('付款成功后先进入待处理。管理员手动办理，进度会显示在「代充订单」。如需帮助，请凭订单号联系客服。', 'Your paid order enters the queue for manual processing. See My orders for updates. If you need help, contact support with the order number.')],
 ];

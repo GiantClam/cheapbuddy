@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { mainCustomer, topupEnabled } from '../../src/main-customer.js';
 import { subscriptionPayments as api } from '../../src/api.js';
 import { Icon } from '../ui.jsx';
-import { Page, Support, demo, lang, params, root, t, url, useQuotes, view } from './ui.jsx';
+import { Page, SubscriptionLinks, Support, lang, params, root, t, url, useIdentity, useQuotes, view } from './ui.jsx';
 import { canBuy, checkOrder, currencyFor, newAttempt, oneParam, quotePrice, validAttempt, validId } from './catalog.js';
 import { disclaimer } from './content.js';
-import { Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry, useIdentity } from './order-ui.jsx';
+import { Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry } from './order-ui.jsx';
 import { Orders } from './orders.jsx';
 import { TargetAccount } from './target-account.jsx';
 import './orders.css';
@@ -142,10 +142,7 @@ function Purchase({ plan, originalAttempt }) {
                 <li>{t('订单创建后金额和渠道固定。断网时请先查看原单，避免重复付款。', 'Price and payment method are fixed at checkout. Check the order after a connection loss before retrying.')}</li>
               </ul>
             </div>
-            {!price && <>
-              <div className="action-row"><Retry onRetry={catalog.reload} /><Support /></div>
-              <a className="text-action" href={demo}>{t('体验模拟支付，不扣款', 'Try the demo in Chinese')}</a>
-            </>}
+            {!price && <div className="action-row"><Retry onRetry={catalog.reload} /><Support /></div>}
             {reviewQuote && <>
               <div className="target-permission">
                 <label className="email-consent">
@@ -181,6 +178,7 @@ function Checkout() {
 
 Promise.resolve(mainCustomer?.start()).then(() => createRoot(root).render(<Page>
   <main className="live-orders"><div className="wrap order-content">
+    <SubscriptionLinks />
     {!topupEnabled
       ? <Message title={t('订阅代充暂未开放收款', 'Subscription checkout is currently closed')}><PlansLink /><Support /></Message>
       : view === 'orders' ? <Orders /> : <Checkout />}

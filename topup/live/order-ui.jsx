@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getAuthToken, getProfile } from '../../src/api.js';
 import { Icon } from '../ui.jsx';
-import { channelFor, formatMoney, products, validId } from './catalog.js';
+import { channelFor, formatMoney, products } from './catalog.js';
 import { monthly, waiting } from './content.js';
 import { PlanPass } from './plan-pass.jsx';
 import { en, lang, t, url } from './ui.jsx';
@@ -9,32 +7,6 @@ import { en, lang, t, url } from './ui.jsx';
 export function Login({ view, query = {} }) {
   const target = '/#topup-login?' + new URLSearchParams({ lang, view, ...query });
   return <a className="btn primary login-btn" href={target}>{t('登录 CheapBuddy', 'Sign in to CheapBuddy')} <Icon name="arrow" /></a>;
-}
-
-export function useIdentity() {
-  const [state, set] = useState({ status: 'loading' });
-  useEffect(() => {
-    let alive = true;
-    const token = getAuthToken();
-    function refreshIdentity(event) {
-      if (event.persisted || token !== getAuthToken()) location.reload();
-    }
-    window.addEventListener('storage', refreshIdentity);
-    window.addEventListener('pageshow', refreshIdentity);
-    if (!token) set({ status: 'guest' });
-    else getProfile().then(user => {
-      if (!validId(user?.id)) throw new Error();
-      if (alive) set({ status: 'signed', id: user.id });
-    }).catch(error => {
-      if (alive) set({ status: error.status === 401 ? 'guest' : 'offline' });
-    });
-    return () => {
-      alive = false;
-      window.removeEventListener('storage', refreshIdentity);
-      window.removeEventListener('pageshow', refreshIdentity);
-    };
-  }, []);
-  return state;
 }
 
 export function Message({ title, body, children, icon = 'shield' }) {

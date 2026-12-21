@@ -265,6 +265,13 @@ test('storefront, offline demo and home page have separate business entry points
   const chunks = output.filter(file => file.type === 'chunk');
   const local = file => normalizePath(resolve(file));
 
+  for (const chunk of chunks) {
+    if (chunk.moduleIds.some(id => id.startsWith(local('topup/live') + '/'))) {
+      assert.doesNotMatch(chunk.code, /\/topup\/demo|模拟体验|体验模拟支付|try the demo/i,
+        'Live subscriptions must not promote the demo in ' + chunk.fileName);
+    }
+  }
+
   function checkGraph(entry, forbidden, visited = new Set()) {
     assert.ok(entry, 'Missing application chunk');
     if (visited.has(entry)) return;

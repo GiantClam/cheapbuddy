@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from verify_payments import EVIDENCE, IDS, PRICES, TARGET, fit, gateway, isolated
+from verify_payments import EVIDENCE, IDS, PRICES, TARGET, fit, gateway, isolated, switch_language
 from verify_review import HUB
 
 
@@ -50,9 +50,11 @@ def verify(browser, engine):
             if width == 390:
                 page.screenshot(path=EVIDENCE / f'qr-mobile-{engine}.png', full_page=True)
             qr.screenshot(path=EVIDENCE / f'code-{engine}-{width}.png')
-        page.locator('.locale').click()
+        switch_language(page, 'en', HUB + '/topup/orders/?lang=en&id=' + order_id)
         expect(page.locator('.alipay-qr h2')).to_have_text('Scan with Alipay')
+        expect(qr).to_be_visible()
         expect(page.locator('.alipay-qr strong')).to_have_text(price)
+        expect(page.locator('.amount-total strong')).to_have_text(price)
         expect(page.locator('.order-ref b')).to_have_text(ref)
         expect(page.locator('.test-code')).to_contain_text('No payment')
         expect(link).to_have_count(0)

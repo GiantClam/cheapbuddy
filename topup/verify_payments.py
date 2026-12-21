@@ -50,8 +50,56 @@ def screenshot(page, name):
 def fit(page):
     expect(page.locator('body')).not_to_contain_text(re.compile(r'微信(?:支付|付款)|WeChat Pay', re.I))
     assert page.evaluate('''() => document.documentElement.scrollWidth <= innerWidth + 1''')
-    overflow = page.evaluate('''() => [...document.querySelectorAll("header nav,.plan,.btn,.price,.selected-plan,.tiers label,td,th,main p,main dd,.target-summary,.target-dialog,main footer")].filter(el => el.clientWidth && el.scrollWidth > el.clientWidth+2).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth])''')
+    # The desktop menu has an absolute hover target outside the navigation row.
+    overflow = page.evaluate('''() => [...document.querySelectorAll("header .nav-wrap,.plan,.btn,.price,.selected-plan,.tiers label,td,th,main p,main dd,.target-summary,.target-dialog,main footer,footer.home-footer")].filter(el => el.clientWidth && el.scrollWidth > el.clientWidth+2).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth])''')
     assert not overflow, overflow
+
+def check_site_layout(page, lang, *, home=False):
+    header = page.locator('header.topbar')
+    nav = page.locator('header.topbar .nav-links')
+    footer = page.locator('footer.home-footer')
+    expect(page.locator('html')).to_have_attribute('lang', 'zh-CN' if lang == 'zh' else 'en')
+    expect(header.locator('.language-switch button[aria-pressed=true]')).to_have_text('中文' if lang == 'zh' else 'EN')
+    expect(header.locator('.language-switch button[aria-pressed=false]')).to_be_visible()
+    assert nav.evaluate('''el => [...el.children].every(item => {
+        const rect = item.getBoundingClientRect();
+        return !rect.width || (rect.left >= 0 && rect.right <= innerWidth + 1);
+    })''')
+    for region in (header, footer):
+        expect(region.locator('.logo')).to_be_visible()
+        expect(region.locator('.logo')).to_have_attribute('href', '#top' if home else '/')
+    prefix = '' if home else '/'
+    for links in (nav, footer.locator('.footer-links')):
+        for href in (prefix + '#models', prefix + '#guide', '/blog', '/api-docs', '/comfyui', '/hypit'):
+            expect(links.locator(f'a[href="{href}"]')).to_have_count(1)
+    for section in ('how', 'pricing'):
+        expect(nav.locator(f'a[href="{prefix}#{section}"]')).to_have_count(1)
+    expect(footer.locator('.footer-contact')).to_be_visible()
+    expect(footer.locator('.footer-copy')).to_contain_text('CheapBuddy')
+    expect(footer.get_by_role('navigation')).to_have_count(2)
+    expect(footer.get_by_role('button', name='服务状态：正常' if lang == 'zh' else 'Service status: operational')).to_be_visible()
+    # The status, credits and short navigation labels should each fit on a line.
+    wrapped = footer.locator('nav a, .footer-meta span, .footer-meta button').evaluate_all('''items => items
+        .filter(el => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(el).lineHeight);
+        })
+        .map(el => el.textContent)''')
+    assert not wrapped, wrapped
+    expect(page.locator('a[href*="/topup/demo/"]')).to_have_count(0)
+    expect(page.locator('body')).not_to_contain_text(re.compile(r'模拟体验|体验模拟支付|try the demo', re.I))
+    entry = nav.locator('a[href^="/topup/"]')
+    expect(entry).to_have_attribute('href', '/topup/?lang=' + lang)
+    expect(entry).to_have_text('订阅代充' if lang == 'zh' else 'Subscriptions')
+    if not home:
+        expect(entry).to_have_attribute('aria-current', 'page')
+    return entry
+
+def switch_language(page, lang, expected_url):
+    page.locator('header.topbar .language-switch button[aria-pressed=false]').click()
+    expect(page).to_have_url(expected_url)
+    check_site_layout(page, lang)
 
 def isolated(browser, width, lang):
     context = browser.new_context(viewport={'width': width, 'height': 895}, locale='zh-CN' if lang == 'zh' else 'en-US',
@@ -87,6 +135,7 @@ def store(browser, width, lang, engine):
     page.on('request', guest_request)
     visit(page, '/topup/?lang=' + lang)
     expect(page.locator('.starting-price')).to_contain_text(PRICES[lang][0])
+    check_site_layout(page, lang)
     assert page.evaluate('window.scrollY') == 0
     expect(page.locator('h1')).to_have_text('GPT-6.3 Astra')
     expect(page.locator('.hero')).not_to_contain_text('Skydive')
@@ -140,7 +189,7 @@ def store(browser, width, lang, engine):
     expect(page.locator('details[open] p')).to_be_visible()
     questions = page.locator('.faq summary').all_inner_texts()
     assert len(questions) == len(set(questions)) and len(questions) >= 10
-    page.locator('nav a[href="#compare"]').click()
+    page.locator('.hero-actions a[href="#compare"]').click()
     page.wait_for_url(BASE + '/topup/?lang='+lang+'#compare')
     expect(page.locator('.selected-plan')).to_have_attribute('data-plan', 'pro500')
     expect(page.locator('.use-grid article')).to_have_count(4)
@@ -153,10 +202,10 @@ def store(browser, width, lang, engine):
     expect(page.locator('.benefit-notes')).to_contain_text('欧洲经济区、英国和瑞士' if lang == 'zh' else 'EEA, UK and Switzerland')
     expect(page.locator('.benefit-notes a')).to_have_count(3)
     other = 'en' if lang == 'zh' else 'zh'
-    expect(page.locator('.locale')).to_have_attribute('href', '?lang='+other+'&plan=pro500#compare')
-    page.locator('.locale').click()
+    switch_language(page, other, BASE + '/topup/?lang=' + other + '&plan=pro500#compare')
     expect(page.locator('.selected-plan')).to_have_attribute('data-plan', 'pro500')
     expect(page.locator('.purchase strong')).to_have_text(PRICES[other][3])
+    expect(page.locator('.purchase a')).to_have_attribute('href', '/topup/checkout/?lang=' + other + '&plan=pro500')
     visit(page, '/topup/pro/?lang='+lang+'#choose')
     expect(page).to_have_url(BASE + '/topup/?lang='+lang+'#pro100')
     expect(page.locator('#pro100 button')).to_have_attribute('aria-pressed','true')
@@ -175,10 +224,10 @@ def store(browser, width, lang, engine):
     expect(page.locator('.purchase strong')).to_have_text('No quote' if lang == 'en' else '暂未报价')
     expect(page.locator('.purchase a')).to_have_count(0)
     expect(page.locator('.purchase .contact-button')).to_be_visible()
-    page.locator('nav a').first.click()
+    page.locator('.hero-actions a[href="#plans"]').click()
     page.wait_for_url(BASE+'/topup/?lang='+lang+'#plans',wait_until='networkidle')
     expect(page.locator('.purchase a,.starting-price')).to_have_count(0)
-    expect(page.locator('.live-head .home-link')).to_have_attribute('href','/topup/demo/')
+    check_site_layout(page, lang)
     page.route('**/api/v1/payment/public/chatgpt-topup', lambda r: r.abort())
     page.locator('.quote-notice button').click()
     expect(page.locator('.quote-notice')).to_contain_text('unavailable' if lang=='en' else '无法获取')
@@ -236,17 +285,30 @@ def navigation(page, lang):
     assert page.evaluate('localStorage.getItem("cheapbuddy_language")') == other
     page.evaluate('(l) => localStorage.setItem("cheapbuddy_language", l)', lang)
     page.reload(wait_until='domcontentloaded')
-    menu = page.locator('header.topbar .menu-button')
-    menu.wait_for(state='attached')
-    if menu.is_visible():
-        menu.click()
-    entry = page.locator('header .nav-links a[href^="/topup/"]')
-    expect(entry).to_have_attribute('href', '/topup/?lang=' + lang)
-    expect(entry).to_be_visible()
-    assert entry.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
-    entry.click()
-    page.wait_for_url(BASE + '/topup/?lang=' + lang)
-    expect(page.locator('html')).to_have_attribute('lang', 'en' if lang=='en' else 'zh-CN')
+    for home in (True, False):
+        entry = check_site_layout(page, lang, home=home)
+        if home and page.locator('.launch-notice[open]').is_visible():
+            page.locator('.launch-close').click()
+        menu = page.locator('header.topbar .menu-button')
+        menu.wait_for(state='attached')
+        mobile = menu.is_visible()
+        if mobile:
+            expect(menu).to_have_attribute('aria-expanded', 'false')
+            expect(entry).to_be_hidden()
+            menu.click()
+            expect(menu).to_have_attribute('aria-expanded', 'true')
+        expect(entry).to_be_visible()
+        assert entry.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
+        if home:
+            entry.click()
+            page.wait_for_url(BASE + '/topup/?lang=' + lang)
+        elif mobile:
+            menu.click()
+            expect(menu).to_have_attribute('aria-expanded', 'false')
+            expect(entry).to_be_hidden()
+    page.locator('footer.home-footer a[href="/#guide"]').click()
+    expect(page).to_have_url(BASE + '/#guide')
+    expect(page.locator('#guide')).to_be_in_viewport()
 
 # Unique, fictional markers. Inspect requests and storage without logging their contents.
 MARKER = 'qa-topup-review'
@@ -370,10 +432,13 @@ def review_target(page, lang, plan, width, exercise=False, capture=False):
         paste(field, TARGET)
         verify.click()
         confirm(TARGET)
-        page.locator('.locale').click()
-        expect(page.locator('html')).to_have_attribute('lang', 'en' if lang=='zh' else 'zh-CN')
+        other = 'en' if lang == 'zh' else 'zh'
+        checkout = BASE + '/topup/checkout/?lang='
+        switch_language(page, other, checkout + other + '&plan=' + IDS[plan])
+        expect(page.locator('.amount-total strong')).to_have_text(PRICES[other][plan])
         review_reset(page)
         page.go_back(wait_until='networkidle')
+        expect(page).to_have_url(checkout + lang + '&plan=' + IDS[plan])
         review_reset(page)
 
     paste(field, '  ' + TARGET + '\n')
@@ -429,6 +494,7 @@ def checkout_identity_states(page, lang, ident, quotes):
     page.route(profile, lambda route: route.fulfill(status=401, json={'code': 401}), times=1)
     page.reload(wait_until='networkidle')
     checkout_login(page, lang, ident)
+    expect(page.locator('.nav-actions .text-button')).to_have_text('登录 / 注册' if lang == 'zh' else 'Log in / Sign up')
     page.reload(wait_until='networkidle')
     review_reset(page)
     page.unroute(catalog, same_quotes)
@@ -639,11 +705,12 @@ def checkout_suite(browser, engine):
         expect(page.locator('[data-status=PENDING]')).to_be_visible()
         page.reload(wait_until='networkidle')
         assert page.locator('.order-ref b').inner_text()==order
-        page.locator('.locale').click()
+        other = 'zh' if lang == 'en' else 'en'
+        switch_language(page, other, original.replace('?lang=' + lang, '?lang=' + other))
         expect(page.locator('.order-ref b')).to_have_text(order)
+        expect(page.locator('.amount-total strong')).to_have_text(PRICES[lang][0])
         expect(page.locator('.order-receipt')).to_contain_text('Stripe' if lang=='en' else 'Alipay')
         # Another tab buying the same SKU in a different language must recover the original charge.
-        other='zh' if lang=='en' else 'en'
         visit(page, '/topup/checkout/?lang='+other+'&plan=plus')
         review_target(page, other, 0, width)
         page.locator('.email-consent input').check()

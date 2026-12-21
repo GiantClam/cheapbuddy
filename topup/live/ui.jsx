@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { subscriptionPayments } from '../../src/api.js';
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { SiteHeader, SiteFooter } from '../../src/SiteLayout.jsx';
+import { getAuthToken, getProfile, subscriptionPayments } from '../../src/api.js';
 import { customerDashboard, topupEnabled } from '../../src/main-customer.js';
 import { Dialog, Icon, ContactImage } from '../ui.jsx';
-import { canBuy, oneParam, orderQuery, pageURL, quotesFor } from './catalog.js';
+import { canBuy, oneParam, orderQuery, pageURL, quotesFor, validId } from './catalog.js';
 import { InboxProvider, useUnread } from './inbox.jsx';
 import '../selection.css';
 import './live.css';
@@ -24,7 +25,6 @@ if (view === 'orders') history.replaceState(null, '', location.pathname + '?' + 
 export const en = lang === 'en';
 export const t = (zh, english) => en ? english : zh;
 export const url = (page, query) => pageURL(lang, page, query);
-export const demo = '/topup/demo/';
 if (legacyPro) {
   const anchor = location.hash.slice(1);
   const tier = oneParam(input, 'plan');
@@ -84,53 +84,79 @@ function MyOrders() {
   </a>;
 }
 
-export function Page({ children, selectedPlan }) {
-  const isStore = view === 'intro';
-  const [hash, setHash] = useState(location.hash);
-  useEffect(() => {
-    if (!isStore) return;
-    const sync = () => setHash(location.hash);
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, [isStore]);
-  const section = ['#compare', '#steps', '#faq'].includes(hash) ? hash : '#plans';
-  const otherLang = new URLSearchParams({ lang: en ? 'zh' : 'en' });
+function changeLanguage(language, selectedPlan) {
+  if (language === lang) return;
+  const otherLang = new URLSearchParams({ lang: language });
   for (const k of ['plan', 'id', 'attempt', 'page']) {
     const v = oneParam(params, k);
     if (v && /^[a-z0-9]{1,32}$/.test(v)) otherLang.set(k, v);
   }
   if (selectedPlan) otherLang.set('plan', selectedPlan);
+  const hash = location.hash;
   const anchor = selectedPlan && canBuy(hash.slice(1)) ? '#' + selectedPlan : hash;
+  location.assign('?' + otherLang + anchor);
+}
+
+export function SubscriptionLinks() {
+  const store = view === 'intro';
+  return <nav className="subscription-links" aria-label={t('订阅代充', 'Subscriptions')}>
+    {store ? <>
+      <a href="#steps">{t('办理流程', 'How it works')}</a>
+      <a href="#faq">{t('常见问题', 'FAQ')}</a>
+    </> : <>
+      <a href={url() + '#plans'}>{t('全部套餐', 'Plans')}</a>
+      <a href={url() + '#compare'}>{t('权益对比', 'Compare')}</a>
+    </>}
+    {topupEnabled && <MyOrders />}
+    {customerDashboard && <a className="back-console" href={customerDashboard} referrerPolicy="no-referrer" aria-label={t('返回控制台', 'Back to console')}>
+      <Icon name="back" size={16} />{t('返回控制台', 'Back to console')}
+    </a>}
+  </nav>;
+}
+
+const Identity = createContext(null);
+export const useIdentity = () => useContext(Identity);
+
+function useProfile() {
+  const [state, set] = useState({ status: 'loading' });
+  useEffect(() => {
+    let alive = true;
+    let token;
+    try { token = getAuthToken(); }
+    catch { set({ status: 'guest' }); return; }
+    function refreshIdentity(event) {
+      if (event.persisted || token !== getAuthToken()) location.reload();
+    }
+    window.addEventListener('storage', refreshIdentity);
+    window.addEventListener('pageshow', refreshIdentity);
+    if (!token) set({ status: 'guest' });
+    else getProfile().then(user => {
+      if (!validId(user?.id)) throw new Error();
+      if (alive) set({ status: 'signed', id: user.id });
+    }).catch(error => {
+      if (alive) set({ status: error.status === 401 ? 'guest' : 'offline' });
+    });
+    return () => {
+      alive = false;
+      window.removeEventListener('storage', refreshIdentity);
+      window.removeEventListener('pageshow', refreshIdentity);
+    };
+  }, []);
+  return state;
+}
+
+export function Page({ children, selectedPlan }) {
+  const user = useProfile();
   const Container = topupEnabled ? InboxProvider : Fragment;
-  return <Container>
-    <header className="topbar live-head">
-      <div className="wrap head-inner">
-        <a href="/" className="brand" aria-label={t('CheapBuddy 首页', 'CheapBuddy home')}>
-          <span className="brand-mark"><i /><i /><i /></span>
-          <span>cheap<b>buddy</b><small>.cc</small></span>
-        </a>
-        <nav aria-label={t('订阅代充', 'Subscriptions')}>
-          <a href={isStore ? '#plans' : url() + '#plans'} aria-current={isStore && section === '#plans' ? 'page' : undefined}>{t('全部套餐', 'Plans')}</a>
-          <a href={isStore ? '#compare' : url() + '#compare'} aria-current={isStore && section === '#compare' ? 'page' : undefined}>{t('权益对比', 'Compare')}</a>
-          {isStore && <a href="#steps" aria-current={section === '#steps' ? 'page' : undefined}>{t('办理流程', 'How it works')}</a>}
-          {isStore && <a href="#faq" aria-current={section === '#faq' ? 'page' : undefined}>{t('常见问题', 'FAQ')}</a>}
-          {topupEnabled && <MyOrders />}
-        </nav>
-        <div className="head-actions">
-          {customerDashboard && <a className="back-console" href={customerDashboard} referrerPolicy="no-referrer" aria-label={t('返回控制台', 'Back to console')}>
-            <Icon name="back" size={16} /><span className="wide-label">{t('返回控制台', 'Back to console')}</span><span className="compact-label">{t('控制台', 'Console')}</span>
-          </a>}
-          <a className="locale" href={'?' + otherLang + anchor} lang={en ? 'zh-CN' : 'en'}>{t('EN', '中文')}</a>
-          <a className="home-link" href={demo} aria-label={t('模拟体验', 'Demo · 中文')}>
-            <span className="wide-label">{t('模拟体验', 'Demo · 中文')}</span><span className="compact-label">{t('演示', 'Demo')}</span><Icon name="external" size={15} />
-          </a>
-        </div>
-      </div>
-    </header>
-    {children}
-    <footer className="wrap">
-      <p>{t('CheapBuddy 是独立第三方平台，与 OpenAI 无隶属关系。订阅代充与 API 余额分开管理。', 'CheapBuddy is an independent provider unaffiliated with OpenAI. Subscription orders are separate from your API balance.')}</p>
-      <a href="/">{t('返回 CheapBuddy 首页', 'Back to CheapBuddy')}</a>
-    </footer>
-  </Container>;
+  function openAccount() {
+    const login = document.querySelector('main .login-btn');
+    location.assign(login?.href || '/#account');
+  }
+  return <Identity.Provider value={user}>
+    <SiteHeader language={lang} onLanguageChange={language => changeLanguage(language, selectedPlan)}
+      signedIn={user.status === 'signed'} openAccount={openAccount} />
+    <Container>{children}</Container>
+    <p className="subscription-note section-wrap">{t('CheapBuddy 是独立第三方平台，与 OpenAI 无隶属关系。订阅代充与 API 余额分开管理。', 'CheapBuddy is an independent provider unaffiliated with OpenAI. Subscription orders are separate from your API balance.')}</p>
+    <SiteFooter language={lang} />
+  </Identity.Provider>;
 }

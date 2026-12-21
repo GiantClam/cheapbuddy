@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { mainCustomer, topupEnabled } from '../../src/main-customer.js';
 import { ContactImage, Dialog, Faq, Icon, Steps, officialPro, useInitialAnchor } from '../ui.jsx';
 import heroArtwork from '../assets/four-passes.webp';
-import { Page, Support, demo, en, root, t, url, useQuotes } from './ui.jsx';
+import { Page, SubscriptionLinks, Support, en, root, t, url, useQuotes } from './ui.jsx';
 import { oneParam, quotePrice } from './catalog.js';
 import { proLabels } from '../tiers.js';
 import { PlanPass } from './plan-pass.jsx';
@@ -23,7 +23,7 @@ function QuoteNotice({ catalog }) {
   return <div className="quote-notice" role="status">
     <Icon name="shield" />
     <span>{catalog.status === 'loading' ? t('正在获取报价…', 'Checking prices…')
-      : catalog.status === 'empty' ? t('当前未开放收款。可以咨询客服，或先模拟体验。', 'Checkout is currently closed. Contact support or try the demo.')
+      : catalog.status === 'empty' ? t('当前未开放收款，如有疑问请咨询客服。', 'Checkout is currently closed. Contact support if you have questions.')
         : t('暂时无法获取报价，收款已暂停。', 'Prices are temporarily unavailable. Checkout is paused.')}</span>
     {topupEnabled && catalog.status !== 'loading' && <button onClick={catalog.reload}><Icon name="retry" size={15} />{t('刷新报价', 'Refresh prices')}</button>}
   </div>;
@@ -57,6 +57,7 @@ function Hero({ catalog }) {
         <a href="#plans" className="btn primary">{lowest ? t('立即下单', 'Order now') : t('选择套餐', 'View plans')} <Icon name="arrow" /></a>
         <a href="#compare" className="btn">{t('对比权益', 'Compare plans')} <Icon name="down" size={16} /></a>
       </div>
+      <SubscriptionLinks />
     </div>
   </section>;
 }
@@ -237,7 +238,6 @@ function Store() {
         <a href={url('orders')} className="btn">{t('查看代充订单', 'My orders')} <Icon name="arrow" /></a>
       </div>}
       <Faq title={t('常见问题', 'FAQ')} back="#plans" backLabel={t('返回选购', 'Back to plans')} questions={planQuestions} />
-      <p className="wrap demo-link"><a href={demo}>{t('仅想了解流程？进入模拟体验，不会扣款', 'Try the demo in Chinese. No payment will be taken.')} <Icon name="arrow" size={16} /></a></p>
     </main>
   </Page>;
 }

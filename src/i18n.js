@@ -700,6 +700,8 @@ Object.assign(messages.en, {
 
 Object.assign(messages.zh, {
   navMediaDocs: '图片 / 视频接入',
+  footerStart: '快速入门',
+  footerDevelopers: '开发者资源',
   footerMediaDocs: 'API 文档',
   apiDocsBackHome: '返回首页',
   apiDocsTitle: '接口协议，',
@@ -754,6 +756,8 @@ Object.assign(messages.zh, {
 
 Object.assign(messages.en, {
   navMediaDocs: 'API docs',
+  footerStart: 'Get started',
+  footerDevelopers: 'Developers',
   footerMediaDocs: 'API docs',
   apiDocsBackHome: 'Back to home',
   apiDocsTitle: 'The protocol,',

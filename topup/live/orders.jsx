@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listPaymentOrders, cancelPaymentOrder, subscriptionPayments as api } from '../../src/api.js';
 import { Dialog, Icon } from '../ui.jsx';
-import { Support, lang, params, t, url } from './ui.jsx';
+import { Support, lang, params, t, url, useIdentity } from './ui.jsx';
 import { channelFor, checkOrder, formatMoney, isClosed, oneParam, orderType, products, validId } from './catalog.js';
-import { Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry, Status, dateText, stageLabels, useIdentity } from './order-ui.jsx';
+import { Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry, Status, dateText, stageLabels } from './order-ui.jsx';
 import { Cashier } from './cashier.jsx';
 import { PlanEmblem } from './plan-emblem.jsx';
 import { useUpdates } from './inbox.jsx';

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Dialog, Icon } from './ui.jsx';
+import './demo/layout.css';
 export { Dialog, Icon };
 
 function OrderHelp() {
