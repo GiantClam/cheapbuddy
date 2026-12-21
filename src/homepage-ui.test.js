@@ -111,11 +111,24 @@ test('homepage links to the group invitation in both languages and keeps the sup
     assert.ok(html.includes(language === 'zh' ? '扫码加入微信群' : 'Join our WeChat group'));
     assert.match(html, /<a [^>]*href="\/wechat-group-qr\.png"[^>]*><img [^>]*src="\/wechat-group-qr\.png"/);
     assert.match(html, language === 'zh' ? /alt="[^"]*微信群[^"]*"/ : /alt="[^"]*WeChat group[^"]*"/);
-    assert.ok(html.includes('https://x.com/dennis_huangbei'));
   }
   assert.ok(source.includes('<FooterContact t={t} />'));
   assert.doesNotMatch(source, /wechat-contact-qr\.png/);
   const group = readFileSync(new URL('../public/wechat-group-qr.png', import.meta.url));
   assert.equal(group.readUInt32BE(16), group.readUInt32BE(20));
   assert.ok(!group.equals(readFileSync(new URL('../public/wechat-contact-qr.png', import.meta.url))));
+});
+
+test('the footer X action and handle are a single direct profile link in both languages', async () => {
+  const FooterContact = await loadSection('FooterContact');
+  for (const language of ['zh', 'en']) {
+    const t = (key) => translate(language, key);
+    const html = renderToStaticMarkup(React.createElement(FooterContact, { t }));
+    const links = html.match(/<a [^>]*href="https:\/\/x\.com\/dennis_huangbei"[^>]*>.*?<\/a>/g);
+    assert.equal(links?.length, 1);
+    assert.match(links[0], /target="_blank"/);
+    assert.match(links[0], /rel="noopener noreferrer"/);
+    assert.ok(links[0].includes(language === 'zh' ? '访问 X 主页' : 'View X profile'));
+    assert.match(links[0], />@dennis_huangbei</);
+  }
 });

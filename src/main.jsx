@@ -1071,14 +1071,10 @@ function UsageExamples({ models, t }) {
 function FooterContact({ t }) {
   const groupQr = '/wechat-group-qr.png';
   return <div className="footer-contact" aria-label={t('contact')}>
-    <div className="footer-contact-info">
-      <span className="footer-contact-label">{t('contact')}</span>
-      <a className="footer-x-link" href="https://x.com/dennis_huangbei" target="_blank" rel="noopener noreferrer" aria-label={t('contactOnX')}>
-        <span className="footer-x-mark" aria-hidden="true">X</span>
-        <span>@dennis_huangbei</span>
-        <Icon name="arrow" size={14} />
-      </a>
-    </div>
+    <a className="footer-x-link" href="https://x.com/dennis_huangbei" target="_blank" rel="noopener noreferrer">
+      <span>{t('viewXProfile')} <Icon name="arrow" size={16} /></span>
+      <span>@dennis_huangbei</span>
+    </a>
     <a className="footer-wechat" href={groupQr} target="_blank" rel="noopener noreferrer">
       <img className="footer-qr" src={groupQr} width="420" height="420" loading="lazy" decoding="async" alt={t('wechatQr')} />
       <span>{t('joinWechatGroup')}</span>

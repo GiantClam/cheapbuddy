@@ -111,7 +111,25 @@ a { color: inherit; text-decoration: none; }
 .usage-footer span { display: flex; align-items: center; gap: 7px; }.usage-dot { width: 7px; height: 7px; display: inline-block; border-radius: 50%; background: var(--green); }
 
 .guide-section { display: grid; grid-template-columns: .9fr 1.1fr; gap: 100px; align-items: center; }.guide-copy h2 { margin-top: 25px; }.guide-copy p { max-width: 400px; }.guide-downloads { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 24px; }.guide-downloads .button { min-height: 38px; padding: 10px 13px; font-size: 11px; }.text-link { display: inline-flex; align-items: center; gap: 8px; margin-top: 25px; color: var(--green); font: 12px 'DM Mono'; }.os-list { display: flex; flex-direction: column; gap: 9px; }.os-row { display: flex; align-items: center; gap: 17px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; color: #7f96a2; transition: all .2s; }.os-row:hover, .os-row.active { border-color: rgba(80, 227, 164, .35); color: var(--ink); background: rgba(80, 227, 164, .05); }.os-icon { width: 27px; height: 27px; display: flex; align-items: center; justify-content: center; border: 1px solid currentColor; border-radius: 7px; font-size: 14px; }.os-row div { display: flex; flex-direction: column; gap: 5px; }.os-row b { font-size: 13px; }.os-row small { color: #647b88; font: 10px 'DM Mono'; }.os-row .icon { margin-left: auto; }
-.footer { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1.35fr auto; gap: 25px; align-items: end; padding-top: 42px; padding-bottom: 42px; border-top: 1px solid var(--line); }.footer-note { color: #758994; font-size: 11px; line-height: 1.8; }.footer-note span, .footer-copy { color: #4c6876; font: 10px 'DM Mono'; }.footer-links { display: flex; gap: 18px; color: #718b96; font: 10px 'DM Mono'; }.footer-links a:hover { color: var(--green); }.footer-contact { display: flex; align-items: center; justify-content: flex-end; gap: 13px; min-width: max-content; }.footer-contact-info { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }.footer-contact-label { color: #9babb4; font: 10px 'DM Mono'; letter-spacing: .08em; }.footer-x-link { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: #c3d2d5; font: 10px 'DM Mono'; }.footer-x-link:hover { color: var(--green); }.footer-x-mark { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border: 1px solid rgba(180, 204, 220, .32); border-radius: 50%; color: var(--ink); font: 11px 'Manrope'; }.footer-x-link .icon { flex: 0 0 auto; }
+.footer { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1.35fr auto; gap: 25px; align-items: end; padding-top: 42px; padding-bottom: 42px; border-top: 1px solid var(--line); }.footer-note { color: #758994; font-size: 11px; line-height: 1.8; }.footer-note span, .footer-copy { color: #4c6876; font: 10px 'DM Mono'; }.footer-links { display: flex; gap: 18px; color: #718b96; font: 10px 'DM Mono'; }.footer-links a:hover { color: var(--green); }.footer-contact { display: flex; align-items: center; justify-content: flex-end; gap: 13px; min-width: max-content; }
+.footer-x-link {
+  display: grid;
+  flex: 0 0 142px;
+  justify-items: center;
+  gap: 4px;
+  padding: 11px 8px;
+  border: 1px solid rgba(80, 227, 164, .38);
+  border-radius: 9px;
+  background: rgba(80, 227, 164, .07);
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+}
+.footer-x-link span:first-child { display: flex; align-items: center; gap: 4px; }
+.footer-x-link .icon { transform: rotate(-45deg); }
+.footer-x-link span:last-child { color: #c3d2d5; font: 11px/1.4 'DM Mono', monospace; }
+.footer-x-link:hover { border-color: var(--green); background: rgba(80, 227, 164, .14); }
+.footer-x-link:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .home-footer .footer-links { flex-wrap: wrap; gap: 10px 18px; }
 .footer-wechat { display: grid; justify-items: center; gap: 8px; width: 160px; min-width: 0; color: var(--green); font-size: 12px; font-weight: 600; text-align: center; }
 .footer-wechat:hover span { text-decoration: underline; }
