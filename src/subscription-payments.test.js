@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { subscriptionPayments, listPaymentOrders, cancelPaymentOrder } from './api.js';
 import { subscriptionLogin } from './subscription-entry.js';
+import { mainCustomer, topupEnabled } from './main-customer.js';
 import { targetEmail } from '../topup/live/target-email.js';
 import {
   alipayEntry, canBuy, checkOrder, currencyFor, gatewayURL, isClosed, matchesCheckout, newAttempt, oneParam,
@@ -9,6 +10,10 @@ import {
 } from '../topup/live/catalog.js';
 
 const cn = { plan: 'plus', amount_minor: 12345, currency: 'CNY', payment_type: 'alipay' };
+test('the storefront stays read-only and console sign-in stays off without opt-in', () => {
+  assert.equal(topupEnabled, false);
+  assert.equal(mainCustomer, null);
+});
 const us = { plan: 'pro100', amount_minor: 10750, currency: 'USD', payment_type: 'stripe' };
 const row = {
   order_type: orderType, id: 11, user_id: 91, topup_plan: 'plus', status: 'PENDING',

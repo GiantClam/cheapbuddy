@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { mainCustomer } from '../../src/main-customer.js';
+import { mainCustomer, topupEnabled } from '../../src/main-customer.js';
 import { subscriptionPayments as api } from '../../src/api.js';
 import { Icon } from '../ui.jsx';
 import { Page, Support, demo, lang, params, root, t, url, useQuotes, view } from './ui.jsx';
@@ -179,6 +179,10 @@ function Checkout() {
   return <Purchase plan={plan} originalAttempt={attempt} />;
 }
 
-mainCustomer.start().then(() => createRoot(root).render(<Page>
-  <main className="live-orders"><div className="wrap order-content">{view === 'orders' ? <Orders /> : <Checkout />}</div></main>
+Promise.resolve(mainCustomer?.start()).then(() => createRoot(root).render(<Page>
+  <main className="live-orders"><div className="wrap order-content">
+    {!topupEnabled
+      ? <Message title={t('订阅代充暂未开放收款', 'Subscription checkout is currently closed')}><PlansLink /><Support /></Message>
+      : view === 'orders' ? <Orders /> : <Checkout />}
+  </div></main>
 </Page>));

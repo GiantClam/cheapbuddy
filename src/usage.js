@@ -79,18 +79,23 @@ export function getUsageReferenceCost(record, model) {
   const inputTokens = usageNumber(record.input_tokens);
   const outputTokens = usageNumber(record.output_tokens);
   const cacheReadTokens = usageNumber(record.cache_read_tokens);
-  const cacheCreation5mTokens = usageNumber(record.cache_creation_5m_tokens);
-  const cacheCreation1hTokens = usageNumber(record.cache_creation_1h_tokens);
-  const splitCacheTokens = cacheCreation5mTokens + cacheCreation1hTokens;
-  const unsplitCacheTokens = Math.max(0, usageNumber(record.cache_creation_tokens) - splitCacheTokens);
-  const referenceCost = (
-    inputTokens * Number(pricing.input || 0)
-    + outputTokens * Number(pricing.output || 0)
-    + cacheReadTokens * Number(pricing.cacheRead || 0)
-    + cacheCreation5mTokens * Number(pricing.cacheWrite5m || 0)
-    + cacheCreation1hTokens * Number(pricing.cacheWrite1h || 0)
-    + unsplitCacheTokens * Number(pricing.cacheWrite5m || 0)
-  ) / 1_000_000;
+  const openAICacheWrite = pricing.cacheWrite30m !== undefined;
+  const shortWrites = Math.max(0, usageNumber(openAICacheWrite ? record.cache_creation_30m_tokens : record.cache_creation_5m_tokens));
+  const longWrites = Math.max(0, usageNumber(openAICacheWrite ? record.cache_creation_12h_tokens : record.cache_creation_1h_tokens));
+  const splitWrites = shortWrites + longWrites;
+  const cacheWrites = Math.max(0, usageNumber(record.cache_creation_tokens)) || splitWrites;
+  // OpenAI bills an incomplete TTL split at the standard write rate. Anthropic
+  // assigns unsplit writes to 5m and caps contradictory details at the aggregate.
+  const billedLongWrites = openAICacheWrite ? (splitWrites === cacheWrites ? longWrites : 0)
+    : (splitWrites > cacheWrites ? cacheWrites - Math.round(cacheWrites * shortWrites / splitWrites) : longWrites);
+  const cacheWriteCost = (cacheWrites - billedLongWrites) * (pricing.cacheWrite30m ?? pricing.cacheWrite5m ?? 0)
+    + billedLongWrites * (pricing.cacheWrite12h ?? pricing.cacheWrite1h ?? 0);
+  const tier = model.longContextPricing;
+  const longContext = tier && inputTokens + cacheReadTokens + cacheWrites > tier.inputThreshold;
+  const inputCost = inputTokens * (pricing.input ?? 0) + cacheReadTokens * (pricing.cacheRead ?? 0) + cacheWriteCost;
+  const outputCost = outputTokens * (pricing.output ?? 0);
+  const referenceCost = (inputCost * (longContext ? tier.inputMultiplier : 1)
+    + outputCost * (longContext ? tier.outputMultiplier : 1)) / 1_000_000;
   return referenceCost > 0 ? referenceCost : directReference;
 }
 

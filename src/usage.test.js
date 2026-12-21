@@ -102,5 +102,30 @@ test('does not infer a discount when the official reference cost is unavailable'
 test('calculates a verified model reference cost from its official token rates', () => {
   const carbon = modelCatalog.find((model) => model.id === 'gemini-4-carbon');
   const reference = getUsageReferenceCost({ input_tokens: 1000, output_tokens: 500, cache_read_tokens: 2000 }, carbon);
-  assert.equal(reference, 0.0072);
+  assert.equal(reference, 0.0144);
+});
+
+test('GPT 6.2 reference pricing counts each cache write once and uses total input for the context tier', () => {
+  const model = modelCatalog.find(({ id }) => id === 'gpt-6.2-astra');
+  const request = {
+    input_tokens: 100000, output_tokens: 2000, cache_read_tokens: 170000,
+    cache_creation_tokens: 2000, cache_creation_30m_tokens: 600, cache_creation_12h_tokens: 1400,
+    cache_creation_5m_tokens: 600, cache_creation_1h_tokens: 1400,
+  };
+  const standardInput = 100000 * 8 + 170000 * 0.4 + 600 * 10 + 1400 * 20;
+  const standardOutput = 2000 * 40;
+  assert.ok(Math.abs(getUsageReferenceCost(request, model) - (standardInput + standardOutput) / 1e6) < 1e-12);
+  const [record] = mapUsageRecords([{ ...request, cache_read_tokens: 170001, id: 45, model: model.id, actual_cost: 1.2 }], [model]);
+  assert.ok(Math.abs(record.referenceCost - ((standardInput + 0.4) * 2 + standardOutput * 1.5) / 1e6) < 1e-12);
+  assert.equal(record.actualCost, 1.2);
+  const incomplete = getUsageReferenceCost({ ...request, cache_creation_30m_tokens: 400 }, model);
+  assert.ok(Math.abs(incomplete - (standardInput + standardOutput - 1400 * (20 - 10)) / 1e6) < 1e-12);
+});
+
+test('Haiku uses the long context price for the whole request above 100,000 input tokens', () => {
+  const model = modelCatalog.find(({ id }) => id === 'claude-haiku-5-5');
+  const request = { input_tokens: 50000, output_tokens: 200, cache_read_tokens: 49500, cache_creation_tokens: 500, cache_creation_1h_tokens: 500 };
+  const standard = 50000 * 0.1 + 200 * 0.5 + 49500 * 0.01 + 500 * 0.2;
+  assert.ok(Math.abs(getUsageReferenceCost(request, model) - standard / 1e6) < 1e-12);
+  assert.ok(Math.abs(getUsageReferenceCost({ ...request, input_tokens: 50001 }, model) - (standard + 0.1) * 5 / 1e6) < 1e-12);
 });

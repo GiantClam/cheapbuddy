@@ -1,4 +1,21 @@
 import { selectPaymentType } from './payment.js';
+import { GPT_PROMO_MODEL_IDS } from './key-groups.js';
+
+export const GPT_PROMOTION = Object.freeze({
+  id: 'gpt-one-tenth-2026-12',
+  modelIds: GPT_PROMO_MODEL_IDS,
+  startAt: '2026-12-10T00:00:00+08:00',
+  multiplier: 0.1,
+  savingsPercent: 90,
+});
+
+export function getGptPromotionState(now = new Date()) {
+  const timestamp = now instanceof Date ? now.getTime() : Date.parse(now);
+  return {
+    ...GPT_PROMOTION,
+    active: Number.isFinite(timestamp) && timestamp >= Date.parse(GPT_PROMOTION.startAt),
+  };
+}
 
 export const MODEL_CAMPAIGN = Object.freeze({
   id: 'claude-opus-5-5-three-tenths-2026-10',
@@ -31,11 +48,11 @@ export function getNextModelCampaignBoundaryDelay(now = new Date()) {
 }
 
 export const HOMEPAGE_PROMOTION = Object.freeze({
-  id: 'all-models-six-tenths-2026-11',
-  startAt: '2026-11-13T00:00:00+08:00',
+  id: 'gemini-helium-half-price-2026-12',
+  startAt: '2026-12-21T00:00:00+08:00',
   endAt: '2099-12-31T23:59:59+08:00',
-  multiplier: 0.6,
-  savingsPercent: 40,
+  multiplier: 0.5,
+  savingsPercent: 50,
 });
 
 export function getHomepagePromotionState(now = new Date()) {
@@ -58,9 +75,11 @@ function scaleMoneyText(value, multiplier) {
 }
 
 export function applyModelCampaign(model, now = new Date()) {
-  const campaign = getModelCampaignState(now);
-  const campaignModelIds = campaign.modelIds || [campaign.modelId];
-  if (!campaign.active || !campaignModelIds.includes(model?.id)) return model;
+  const gptPromotion = getGptPromotionState(now);
+  const campaign = gptPromotion.active && gptPromotion.modelIds.includes(model?.id)
+    ? gptPromotion
+    : getModelCampaignState(now);
+  if (!campaign.active || !campaign.modelIds.includes(model?.id)) return model;
   return {
     ...model,
     campaignActive: true,
@@ -68,7 +87,7 @@ export function applyModelCampaign(model, now = new Date()) {
     campaignMultiplier: campaign.multiplier,
     campaignSavingsPercent: campaign.savingsPercent,
     campaignStartAt: campaign.startAt,
-    campaignEndAt: campaign.endAt,
+    campaignEndAt: 'endAt' in campaign ? campaign.endAt : undefined,
     campaignInput: scaleMoneyText(model.input, campaign.multiplier),
     campaignOutput: scaleMoneyText(model.output, campaign.multiplier),
     campaignPriceUnit: scaleMoneyText(model.priceUnit, campaign.multiplier),
@@ -134,7 +153,6 @@ export const pricingPlans = [
 export const defaultPricingPlan = pricingPlans.find((plan) => plan.featured) || pricingPlans[0];
 
 export function getModelRetailPricing(model) {
-  if (model.pricingScope === 'sub2api-group') return null;
   if (model.modality !== 'text' || model.priceStatus !== 'verified' ||
       !Number.isFinite(model.priceMultiplier) || model.priceMultiplier <= 0) return null;
   return {

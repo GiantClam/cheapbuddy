@@ -2,6 +2,61 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatPublicationDate, getInitialLanguage, setStoredLanguage, translate } from './i18n.js';
 
+test('only the Sub2API text standard group gets the half-price offer in both languages', () => {
+  for (const language of ['zh', 'en']) {
+    const t = (key) => translate(language, key);
+    const zh = language === 'zh';
+    assert.match(t('heroTitle'), zh ? /一份余额/ : /one balance/i);
+    assert.match(t('launchLabel'), zh ? /新模型上架/ : /new model/i);
+    assert.match(t('launchExample'), zh ? /接入示例/ : /example/i);
+    assert.match(t('priceUpdateLabel'), zh ? /折扣更新/ : /pricing|rate/i);
+    assert.match(t('heliumGuideLink'), zh ? /介绍/ : /guide|about|overview/i);
+    for (const copy of [
+      t('homepagePromotionTitle') + ' ' + t('homepagePromotionDuration'),
+      t('pricingLead'), t('officialPriceBilling'), t('priceNote'), t('homeDescription'), t('homepagePromotionSalePrices'),
+    ]) {
+      assert.match(copy, zh ? /Sub2API 文本模型常规组/ : /Sub2API text models/i);
+      if (!zh) assert.match(copy, /standard group/i);
+      assert.match(copy, zh ? /官网参考价 5 折/ : /50% of official reference (?:prices|rates)/i);
+      assert.match(copy, zh ? /GPT 特价组/ : /GPT special group/i);
+      assert.match(copy, zh ? /图片.*视频.*不变/ : /image.*video.*unchanged/i);
+      assert.doesNotMatch(copy, /全(?:部)?模型|所有模型|all models|every model|6 折|60%|40%/i);
+    }
+    assert.match(t('homepagePromotionDuration'), zh ? /不变|沿用/ : /unchanged|keep/i);
+    assert.equal(t('homepagePromotionSavings'), '50%');
+    assert.equal(t('homepagePromotionSaleDiscount'), zh ? '5 折' : '50%');
+    assert.equal(t('gptPromotionDiscount'), zh ? '1 折' : '10%');
+    assert.doesNotMatch(t('pricingComparisonNote'), /不承诺统一折扣|no universal discount/i);
+    assert.match(t('inputOutput'), zh ? /百万 Token/ : /1M tokens/);
+    for (const key of ['usageExample', 'modelGroupShared', 'retailModelPrice', 'sharedGroupPrice']) {
+      assert.match(t(key), zh ? /Sub2API 文本/ : /Sub2API text/i);
+      assert.match(t(key), zh ? /常规组/ : /standard/i);
+      assert.match(t(key), zh ? /5 折/ : /50%/);
+    }
+    assert.doesNotMatch(t('allModelsShared'), /全部模型|所有模型|all models/i);
+    assert.match(t('pricingLead'), /\$0\.20/);
+    assert.match(t('claudePricePolicy'), zh ? /官网参考价 5 折/ : /50% of official reference rates/i);
+    assert.match(t('claudePricePolicy'), zh ? /缓存/ : /cache/i);
+    assert.match(t('claudePricePolicy'), zh ? /协议/ : /protocol/i);
+    assert.match(t('claudePricePolicy'), zh ? /Sub2API 文本模型常规组/ : /Sub2API text models/i);
+  }
+});
+
+test('GPT promotion copy scopes the discount and states its unstable availability', () => {
+  for (const language of ['zh', 'en']) {
+    for (const key of ['gptPromotionTitle', 'gptPromotionBadge', 'gptPromotionPrice', 'gptPromotionWarning', 'gptPromotionModels', 'gptPromotionAction', 'chooseModelGroup', 'modelGroupShared', 'modelGroupGptPromo', 'sharedGroupPrice']) {
+      assert.notEqual(translate(language, key), key);
+    }
+    const warning = translate(language, 'gptPromotionWarning');
+    assert.match(warning, /不稳定|unstable/i);
+    assert.match(warning, /便宜|cheap/i);
+    const scope = translate(language, 'gptPromotionModels');
+    for (const id of ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']) assert.ok(scope.includes(id));
+    assert.doesNotMatch(translate(language, 'gptPromotionTitle'), /全模型|all models/i);
+    assert.match(translate(language, 'officialPriceBilling'), /1 折|10%/);
+  }
+});
+
 test('publication dates preserve their calendar day independently of the browser timezone', () => {
   assert.equal(formatPublicationDate('2026-11-05', 'zh'), '2026年11月5日');
   assert.equal(formatPublicationDate('2026-11-05', 'en'), 'Nov 5, 2026');
@@ -92,16 +147,6 @@ test('Claude Opus 5.5 campaign copy is complete in both languages', () => {
       campaignDuration: 'Claude Opus 5.5 系列享受活动价 · 至 {end}（北京时间）',
       campaignModelBadge: '限时 3 折',
       campaignCustomerPrice: '活动价（官网价 3 折）',
-      homepagePromotionTitle: '全模型官网价 6 折',
-      homepagePromotionSavingsLabel: '立省',
-      homepagePromotionSavings: '40%',
-      homepagePromotionSaleRate: '全模型回馈价',
-      homepagePromotionSaleDiscount: '6 折',
-      homepagePromotionSalePrices: '全部模型按官网参考价计费',
-      homepagePromotionRegularRate: '计费方式',
-      homepagePromotionRegularDiscount: '按量',
-      homepagePromotionRegularPrices: '按实际 Token / 媒体用量结算',
-      homepagePromotionDuration: '感谢支持，全部模型按官网参考价 6 折计费。',
     },
     en: {
       campaignTitle: 'Claude Opus 5.5 · 15 days only',
@@ -116,16 +161,6 @@ test('Claude Opus 5.5 campaign copy is complete in both languages', () => {
       campaignDuration: 'Claude Opus 5.5 models receive this rate · Ends {end} China Standard Time',
       campaignModelBadge: '30% for 15 days',
       campaignCustomerPrice: 'Campaign rate (30% of official)',
-      homepagePromotionTitle: 'All models at 60% of official rates',
-      homepagePromotionSavingsLabel: 'SAVE',
-      homepagePromotionSavings: '40%',
-      homepagePromotionSaleRate: 'Appreciation rate',
-      homepagePromotionSaleDiscount: '60%',
-      homepagePromotionSalePrices: 'All models use official reference pricing',
-      homepagePromotionRegularRate: 'Billing method',
-      homepagePromotionRegularDiscount: 'Usage based',
-      homepagePromotionRegularPrices: 'Billed by actual token / media usage',
-      homepagePromotionDuration: 'Thank you for your support. All models are billed at 60% of official reference pricing.',
     },
   };
   for (const [language, messages] of Object.entries(expected)) {

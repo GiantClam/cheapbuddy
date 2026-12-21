@@ -2,22 +2,24 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
 import { createRoot } from 'react-dom/client';
 import { subscriptionLogin } from './subscription-entry';
-import { mainCustomer } from './main-customer';
+import { mainCustomer, topupEnabled } from './main-customer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './styles.css';
+import './home-offers.css';
 import './paywall.css';
-import { buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup, getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser, getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, listAnnouncements, listApiKeys, listPaymentOrders, loginUser, registerUser, saveSession, sendVerificationCode, transferAffiliateQuota, verifyAdminAccess } from './api';
+import { buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup, getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser, getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, listAnnouncements, listApiKeys, listPaymentOrders, loginUser, registerUser, saveSession, sendVerificationCode, transferAffiliateQuota, verifyAdminAccess } from './api';
 import { buildAffiliateInviteLink, getAffiliateCodeFromSearch, normalizeAffiliateDetail } from './affiliate';
-import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, MODEL_CAMPAIGN, pricingPlans } from './pricing';
+import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGptPromotionState, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, MODEL_CAMPAIGN, pricingPlans } from './pricing';
 import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, USD_TO_CNY_RATE } from './payment';
 import { formatPublicationDate, getInitialLanguage, languages, setStoredLanguage, translate } from './i18n';
 import { buildConnectionTestRequest, buildInstallPrompt, buildMediaMcpInstallPrompt, createPlatformArtifact, getModelsForPlatform, mediaMcpPlatformOptions, MEDIA_MCPB_DOWNLOAD_PATH, parseConnectionTestResponse, platformOptions } from './platform-config';
 import { localizedAnnouncementContent, localizedAnnouncementTitle } from './announcements';
+import { LaunchNotice } from './LaunchNotice';
 import { getUsageBilledTotal, hasTokenBreakdown, isUsageCostReported, mapUsageRecords, mergeUsageModels } from './usage';
-import { OPENAI_API_KEY_GROUP_ID } from './key-groups';
+import { getModelsForAccessMode, OPENAI_API_KEY_GROUP_ID } from './key-groups';
 
-import { getHomepageFeaturedModels, getHomepageModels, isModelRecentlyLaunched, localizeModels, modelCatalog as models } from './models';
+import { getHomepageModels, isModelRecentlyLaunched, localizeModels, modelCatalog as models } from './models';
 
 const baseUrl = String(import.meta.env.VITE_WORKBUDDY_BASE_URL || 'https://api.cheapbuddy.cc/v1').replace(/\/+$/, '');
 // The public API host can duplicate CORS headers. Browser access checks use
@@ -189,6 +191,8 @@ function Icon({ name, size = 18 }) {
     eyeOff: <><path d="m3 3 18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.9" /><path d="M6.6 6.6C3.7 8.2 2 12 2 12s3.6 7 10 7c1 0 1.9-.2 2.7-.5" /></>,
     download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>,
     bolt: <path d="m13 2-9 12h7l-1 8 9-12h-7z" />,
+    sparkle: <><path d="M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4Z" /><path d="M19 1v6M16 4h6" /></>,
+    tag: <><path d="M3 3h9l10 10-9 9L3 12Z" /><circle cx="8" cy="8" r="1.3" /></>,
     shield: <><path d="M12 3 20 6v5c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V6z" /><path d="m8.5 12 2.2 2.2 4.8-4.8" /></>,
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.2 2.4 3.3 5.4 3.3 9s-1.1 6.6-3.3 9c-2.2-2.4-3.3-5.4-3.3-9S9.8 5.4 12 3Z" /></>,
     menu: <><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></>,
@@ -453,6 +457,7 @@ function AdminConsolePicker({ onClose, t }) {
 function ConfigGeneratorModal({
   platformId, onPlatformChange, selectedModels, displayModels, selected, onToggleModel, onToggleAllModels,
   protocol, onProtocolChange,
+  accessMode, onAccessModeChange,
   apiKey, apiKeyLoading, apiKeyError, onCopyApiKey, onRetryApiKey, balance, onRecharge, paymentLoading, endpoint,
   testing, testState, testLatency, onTest, onCopyPrompt, onCopyMcpPrompt, onCopyConfig, onDownload,
   onCopyEndpoint, onClose, t,
@@ -465,7 +470,9 @@ function ConfigGeneratorModal({
   const displayedApiKey = hasApiKey
     ? apiKeyVisible ? apiKey : `${apiKey.slice(0, 8)}••••${apiKey.slice(-4)}`
     : t(apiKeyLoading ? 'syncingKey' : 'apiKeyNotLoaded');
-  const previewArtifact = selectedModels.length ? createPlatformArtifact(platformId, {
+  const mediaOnlyWorkBuddy = platformId === 'workbuddy' && selectedModels.length > 0
+    && selectedModels.every((model) => model.modality && model.modality !== 'text');
+  const previewArtifact = selectedModels.length && !mediaOnlyWorkBuddy ? createPlatformArtifact(platformId, {
     models: selectedModels,
     apiKey: apiKey || 'sk-cheapbuddy-••••••••',
     baseUrl: endpoint,
@@ -483,12 +490,19 @@ function ConfigGeneratorModal({
     <div className="generator-modal generator-modal-wide" role="dialog" aria-modal="true" aria-labelledby="generator-title" onClick={(event) => event.stopPropagation()}>
       <div className="modal-header"><div><span className="modal-kicker">CHEAPBUDDY CONFIG</span><h2 id="generator-title">{t('configCenter')}</h2></div><button className="modal-close" onClick={onClose} aria-label={t('close')}>×</button></div>
       <div className="modal-balance"><span>{t('currentBalance')}</span><strong>{balance === null ? t('loginToSync') : formatLedgerAmount(balance)}</strong><button onClick={onRecharge} disabled={paymentLoading}>{paymentLoading ? t('creatingOrder') : t('recharge')}</button></div>
-      <div className="generator-access-note"><p>{t('sharedModelAccess')}</p><p>{t('claudeProtocolSupport')}</p><small>{t('modelAccessRestrictions')}</small></div>
+      <div className="generator-access-note">{accessMode === 'gpt-promo' ? <><p>{t('gptPromotionModels')}</p><p>{t('gptPromotionWarning')}</p></> : <><p>{t('sharedModelAccess')}</p><p>{t('claudeProtocolSupport')}</p></>}<small>{t('modelAccessRestrictions')}</small></div>
+
+      <div className="modal-field">
+        <label>{t('chooseModelGroup')}</label>
+        <div className="access-protocol-selector" role="group" aria-label={t('chooseModelGroup')}>
+          {['shared', 'gpt-promo'].map((mode) => <button key={mode} type="button" className={accessMode === mode ? 'button button-primary' : 'button button-ghost'} aria-pressed={accessMode === mode} onClick={() => onAccessModeChange(mode)} disabled={apiKeyLoading || (mode === 'gpt-promo' && platformId === 'claude')}>{t(mode === 'gpt-promo' ? 'modelGroupGptPromo' : 'modelGroupShared')}</button>)}
+        </div>
+      </div>
 
       <div className="modal-field platform-field">
         <label>{t('choosePlatform')} <span>{platform.name}</span></label>
         <div className="platform-selector" role="tablist" aria-label={t('choosePlatform')}>
-          {platformOptions.map((option) => <button className={option.id === platformId ? 'platform-option active' : 'platform-option'} key={option.id} type="button" role="tab" aria-selected={option.id === platformId} onClick={() => onPlatformChange(option.id)}><span>{option.mark}</span><div><b>{option.name}</b><small>{t(`platform_${option.id}`)}</small></div><i>{option.id === platformId ? <Icon name="check" size={14} /> : ''}</i></button>)}
+          {platformOptions.map((option) => <button className={option.id === platformId ? 'platform-option active' : 'platform-option'} key={option.id} type="button" role="tab" aria-selected={option.id === platformId} disabled={apiKeyLoading} onClick={() => onPlatformChange(option.id)}><span>{option.mark}</span><div><b>{option.name}</b><small>{t(`platform_${option.id}`)}</small></div><i>{option.id === platformId ? <Icon name="check" size={14} /> : ''}</i></button>)}
         </div>
       </div>
 
@@ -500,7 +514,7 @@ function ConfigGeneratorModal({
         <p className="model-selection-hint">{t('openCodeCompatibilityNote')}</p>
       </div>}
 
-      <div className="modal-field"><div className="model-selection-heading"><label>{t('chooseModels')} <span>{t('selectedModels', { selected: selectedModels.length, total: displayModels.length })}</span></label><button className="model-selection-toggle" type="button" onClick={onToggleAllModels} disabled={displayModels.length === 0}>{allModelsSelected ? t('clearModelSelection') : t('selectAllModels')}</button></div><p className="model-selection-hint">{t(`platformModelSelection_${platform.modelMode}`)}</p><div className="modal-models">{displayModels.map((model) => <button className={selected.includes(model.id) ? 'modal-model selected' : 'modal-model'} key={model.id} onClick={() => onToggleModel(model.id)}><ModelMark model={model} /><span><b>{model.id}</b><small>{model.description}</small><em className={`model-modality model-modality-${model.modality}`}>{model.modality === 'image' ? t('imageModel') : model.modality === 'video' ? t('videoModel') : t('textModel')}</em></span><span className="modal-check">{selected.includes(model.id) ? <Icon name="check" size={14} /> : ''}</span></button>)}</div></div>
+      <div className="modal-field"><div className="model-selection-heading"><label>{t('chooseModels')} <span>{t('selectedModels', { selected: selectedModels.length, total: displayModels.length })}</span></label><button className="model-selection-toggle" type="button" onClick={onToggleAllModels} disabled={displayModels.length === 0}>{allModelsSelected ? t('clearModelSelection') : t('selectAllModels')}</button></div><p className="model-selection-hint">{t(`platformModelSelection_${platform.modelMode}`)}</p><div className="modal-models">{displayModels.map((model) => <button className={selected.includes(model.id) ? 'modal-model selected' : 'modal-model'} key={model.id} onClick={() => onToggleModel(model.id)}><ModelMark model={model} /><span><b>{model.id}</b><small>{model.description}</small>{accessMode === 'gpt-promo' && <small>{t('gptPromotionPrice')}: {model.campaignInput} / {model.campaignOutput} / M</small>}<em className={`model-modality model-modality-${model.modality}`}>{model.modality === 'image' ? t('imageModel') : model.modality === 'video' ? t('videoModel') : t('textModel')}</em></span><span className="modal-check">{selected.includes(model.id) ? <Icon name="check" size={14} /> : ''}</span></button>)}</div></div>
       <div className="modal-field">
         <label>{t('userApiKey')} <span>{apiKeyLoading ? t('syncingKey') : t('managedByCheapBuddy')}</span></label>
         <div className="key-field">
@@ -517,8 +531,9 @@ function ConfigGeneratorModal({
 
       {previewArtifact && <div className="modal-field"><label>{t('generatedConfig')} <span>{previewArtifact.filename}</span></label><div className="config-preview"><div><span>{t('targetPath')}</span><code>{previewArtifact.configPath}</code></div><div className="config-model-summary"><span>{t('includedModels')}</span><code title={selectedModelIds}>{selectedModelIds}</code></div><pre>{preview}</pre>{previewArtifact.credentialEnvKey && <div className="config-model-summary"><span>{t('credentialEnvInstruction', { env: previewArtifact.credentialEnvKey })}</span><code>{previewArtifact.credentialEnvKey}={previewArtifact.apiKey}</code></div>}</div></div>}
 
-      <div className="test-row"><button className="button button-ghost" onClick={onTest} disabled={testing}>{testing ? t('testing') : t('testConnection')} {testState === 'success' && <span className="success-mark">{t('latency', { latency: testLatency })}</span>}</button><span>{testState === 'success' ? t('connectionSuccess') : testState === 'error' ? t('connectionFailed') : t('testBeforeDownload')}</span></div>
-      <div className="config-methods"><div className="config-methods-head"><span>{t('methodTitle')}</span><small>{t('readyForPlatform', { platform: platform.name })}</small></div><div className="config-method-grid"><div className="config-method featured"><div className="config-method-title"><span className="config-method-mark">01</span><div><b>{t('generatedActions')}</b><small>{previewArtifact?.filename || t('selectModelFirst')}</small></div></div><p>{t('platformConfigDescription', { platform: platform.name })}</p><div className="config-method-actions"><button className="button button-primary" onClick={onCopyPrompt} disabled={apiKeyLoading}><Icon name="copy" size={15} /> {t('copySetupPrompt')}</button><button className="button button-ghost" onClick={onCopyConfig} disabled={apiKeyLoading}><Icon name="copy" size={15} /> {t('copyConfig')}</button><button className="button button-blue" onClick={onDownload} disabled={apiKeyLoading}><Icon name="download" size={15} /> {t('downloadConfig')}</button></div></div></div><ol className="config-instructions"><li>{t('pathInstruction', { path: previewArtifact?.configPath || '—' })}</li><li>{t('backupInstruction')}</li><li>{modelInstruction}</li><li>{t('restartInstruction', { platform: platform.name })}</li><li>{previewArtifact?.credentialEnvKey ? t('credentialEnvInstruction', { env: previewArtifact.credentialEnvKey }) : t('configSecurityInstruction')}</li></ol></div>
+      {mediaOnlyWorkBuddy && <p className="model-selection-hint">{t('workbuddyMediaSelectionHint')}<br /><code>{selectedModels.map((model) => `${model.id} → POST /v1${model.endpointPath}`).join(' · ')}</code></p>}
+      <div className="test-row"><button className="button button-ghost" onClick={onTest} disabled={testing || apiKeyLoading || !previewArtifact}>{testing ? t('testing') : t('testConnection')} {testState === 'success' && <span className="success-mark">{t('latency', { latency: testLatency })}</span>}</button><span>{testState === 'success' ? t('connectionSuccess') : testState === 'error' ? t('connectionFailed') : t('testBeforeDownload')}</span></div>
+      <div className="config-methods"><div className="config-methods-head"><span>{t('methodTitle')}</span><small>{t('readyForPlatform', { platform: platform.name })}</small></div><div className="config-method-grid"><div className="config-method featured"><div className="config-method-title"><span className="config-method-mark">01</span><div><b>{t('generatedActions')}</b><small>{previewArtifact?.filename || t('selectModelFirst')}</small></div></div><p>{t('platformConfigDescription', { platform: platform.name })}</p><div className="config-method-actions"><button className="button button-primary" onClick={onCopyPrompt} disabled={apiKeyLoading || !previewArtifact}><Icon name="copy" size={15} /> {t('copySetupPrompt')}</button><button className="button button-ghost" onClick={onCopyConfig} disabled={apiKeyLoading || !previewArtifact}><Icon name="copy" size={15} /> {t('copyConfig')}</button><button className="button button-blue" onClick={onDownload} disabled={apiKeyLoading || !previewArtifact}><Icon name="download" size={15} /> {t('downloadConfig')}</button></div></div></div>{previewArtifact && <ol className="config-instructions"><li>{t('pathInstruction', { path: previewArtifact?.configPath || '—' })}</li><li>{t('backupInstruction')}</li><li>{modelInstruction}</li><li>{t('restartInstruction', { platform: platform.name })}</li><li>{previewArtifact?.credentialEnvKey ? t('credentialEnvInstruction', { env: previewArtifact.credentialEnvKey }) : t('configSecurityInstruction')}</li></ol>}</div>
       <div className="mcp-install-panel"><div className="config-methods-head"><span>{t('mediaMcpInstallTitle')}</span><small>{t('mediaMcpInstallBadge')}</small></div><p className="mcp-install-description">{t('mediaMcpInstallDescription')}</p><div className="mcp-install-actions"><a className="button button-blue mcp-download-button" href={MEDIA_MCPB_DOWNLOAD_PATH} download><span className="mcp-install-mark">CD</span>{t('mediaMcpDownloadExtension')}</a>{mediaMcpPlatformOptions.map((target) => <button className="button button-ghost" key={target.id} type="button" onClick={() => onCopyMcpPrompt(target.id)}><span className="mcp-install-mark">{target.mark}</span>{t(`mediaMcpPlatform_${target.id}`)}</button>)}</div><small className="mcp-install-note">{t('mediaMcpInstallNote')}</small></div>
     </div>
   </div>;
@@ -981,8 +996,80 @@ curl ${baseUrl}/videos/{video_id}/content \\
   </section>;
 }
 
+function HeroCopy({ t, count, openGenerator }) {
+  return <div className="hero-copy reveal">
+    <div className="status-line"><span className="status-dot" />{t('heroStatus')}</div>
+    <h1>{t('heroTitle')}<br />{t('heroConnect')} <em>{t('heroTitleAccent', { count })}</em></h1>
+    <p className="hero-lead">{t('heroLead1')}</p>
+    <div className="hero-actions">
+      <button className="button button-primary" onClick={openGenerator}>{t('generateConfig')} <Icon name="arrow" /></button>
+      <a className="button button-ghost" href="#models">{t('browseModels')} <Icon name="arrow" size={16} /></a>
+    </div>
+  </div>;
+}
+
+function HomeOffers({ t, language, launchModel, homepagePromotion, gptPromotion, campaignModel, campaignEnd, openGptPromotion }) {
+  const discount = <em>{t('homepagePromotionSaleDiscount')}</em>;
+  return <div className="home-offers section-wrap">
+    {(launchModel || homepagePromotion.active) && <div className="offer-pair">
+      {launchModel && <a className="home-offer launch-offer" href="/blog/gemini-helium">
+        <div className="offer-label"><Icon name="sparkle" size={17} />{t('launchLabel')}<span>Google</span></div>
+        <h2>{launchModel.short}</h2>
+        <p>{t('launchUseCase')}</p>
+        <span className="offer-action">{t('launchExample')} <Icon name="arrow" size={16} /></span>
+      </a>}
+      {homepagePromotion.active && <a className="home-offer price-offer" href="#pricing">
+        <div className="offer-label"><Icon name="tag" size={17} />{t('priceUpdateLabel')}<span>{t('homepagePromotionSaleRate')}</span></div>
+        <h2>{language === 'en' ? <>{discount} {t('priceBasis')}</> : <>{t('priceBasis')} {discount}</>}</h2>
+        <p>{t('homepagePromotionDuration')}</p>
+        <span className="offer-action">{t('viewModelPrices')} <Icon name="arrow" size={16} /></span>
+      </a>}
+    </div>}
+    {!homepagePromotion.active && campaignModel && <aside className="campaign-banner" aria-label={t('campaignTitle')}>
+      <div className="campaign-banner-head"><strong>{t('campaignTitle')}</strong><span className="campaign-saving-badge"><small>{t('campaignSavingsLabel')}</small><b>{t('campaignSavings')}</b></span></div>
+      <div className="campaign-rates">
+        <div className="campaign-rate sale"><small>{t('campaignSaleRate')}</small><b>{t('campaignSaleDiscount')}</b><span>{t('campaignSalePrices', { input: campaignModel.campaignInput, output: campaignModel.campaignOutput })}</span></div>
+        <span className="campaign-rate-arrow" aria-hidden="true">←</span>
+        <div className="campaign-rate regular"><small>{t('campaignRegularRate')}</small><b>{t('campaignRegularDiscount')}</b><span>{t('campaignRegularPrices', { input: campaignModel.input, output: campaignModel.output })}</span></div>
+      </div>
+      <p>{t('campaignDuration', { end: campaignEnd })}</p>
+    </aside>}
+    {gptPromotion.active && <button className="gpt-promotion-banner" type="button" onClick={openGptPromotion}>
+      <strong><Icon name="bolt" size={20} />{t('gptPromotionTitle')}</strong>
+      <span className="gpt-warning">{t('gptPromotionWarning')}</span>
+      <span className="gpt-action">{t('gptPromotionAction')} <Icon name="arrow" size={16} /></span>
+    </button>}
+  </div>;
+}
+
+function UsageExamples({ models, t }) {
+  const priority = (model) => model.id === 'gemini-helium' ? 2 : model.showInUsageExample ? 1 : 0;
+  const examples = models
+    .filter((model) => model.modality === 'text' && model.showPricing !== false && model.retailInput && model.retailOutput)
+    .sort((a, b) => priority(b) - priority(a))
+    .slice(0, 7);
+  if (!examples.length) return null;
+
+  return <div className="usage-card">
+    <div className="usage-top"><span>{t('usageExample')}</span><span className="usage-range">{t('inputOutput')}</span></div>
+    <div className="usage-list">
+      {examples.map((model) => <div className="usage-row" key={model.id}>
+        <ModelMark model={model} />
+        <span>{model.priceSourceUrl
+          ? <a href={model.priceSourceUrl} target="_blank" rel="noopener noreferrer" aria-label={t('modelPriceSource', { model: model.id })}>{model.id} ↗</a>
+          : model.id}</span>
+        <b title={model.retailPriceUnit}>{model.retailInput} / {model.retailOutput}</b>
+      </div>)}
+    </div>
+    <div className="usage-footer">
+      <span><i className="usage-dot" /> {t('usageRealtime')}</span>
+      <span>{t('transparentBilling')}</span>
+    </div>
+  </div>;
+}
+
 function HomePage() {
-  const [entry, setEntry] = useState(() => isAdminPortalHost ? null : subscriptionLogin(window.location.hash));
+  const [entry, setEntry] = useState(() => topupEnabled && !isAdminPortalHost ? subscriptionLogin(window.location.hash) : null);
   const [language, setLanguage] = useState(() => entry?.lang || getInitialLanguage());
   const [campaignNow, setCampaignNow] = useState(() => new Date());
   const [selected, setSelected] = useState(() => models.map((model) => model.id));
@@ -990,6 +1077,7 @@ function HomePage() {
   const [toast, setToast] = useState('');
   const [showGenerator, setShowGenerator] = useState(false);
   const [platformId, setPlatformId] = useState('workbuddy');
+  const [accessMode, setAccessMode] = useState('shared');
   const [openCodeProtocol, setOpenCodeProtocol] = useState('openai-compatible');
   const [showAccount, setShowAccount] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
@@ -1024,6 +1112,7 @@ function HomePage() {
   const [balance, setBalance] = useState(null);
   const [apiKeyLoading, setApiKeyLoading] = useState(false);
   const [apiKeyError, setApiKeyError] = useState('');
+  const apiKeyRequestVersion = useRef(0);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [checkoutInfo, setCheckoutInfo] = useState(null);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -1051,6 +1140,7 @@ function HomePage() {
   const t = (key, variables) => translate(language, key, variables);
   const campaign = getModelCampaignState(campaignNow);
   const homepagePromotion = getHomepagePromotionState(campaignNow);
+  const gptPromotion = getGptPromotionState(campaignNow);
   const campaignEnd = formatCampaignEnd(MODEL_CAMPAIGN.endAt, language);
   const imageLaunchActive = isModelRecentlyLaunched(imageLaunchModel, campaignNow);
   const imageModelPath = language === 'en' ? imageLaunchModel.seoPathEn : imageLaunchModel.seoPath;
@@ -1064,8 +1154,8 @@ function HomePage() {
     if (entry) document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
     else setStoredLanguage(language);
     updateSeoMetadata({
-      title: language === 'en' ? 'CheapBuddy | WorkBuddy multi-model API access' : 'CheapBuddy｜WorkBuddy 多模型 API 接入',
-      description: language === 'en' ? 'Use multiple leading AI models in WorkBuddy with one shared balance, usage-based billing, and an OpenAI-compatible API.' : 'CheapBuddy：在 WorkBuddy 中使用多个主流 AI 模型，共享余额，按实际用量计费，并提供 OpenAI 兼容接口。',
+      title: `CheapBuddy | ${t('homeTitle')}`,
+      description: t('homeDescription'),
       path: '/',
     });
   }, [language, entry]);
@@ -1095,20 +1185,19 @@ function HomePage() {
   const campaignModel = campaign.active
     ? displayModels.find((model) => model.id === campaign.modelId && model.campaignActive)
     : null;
-  const platformDisplayModels = useMemo(() => getModelsForPlatform(platformId, displayModels), [platformId, displayModels]);
+  const platformDisplayModels = useMemo(() => getModelsForPlatform(platformId, getModelsForAccessMode(displayModels, accessMode)), [platformId, displayModels, accessMode]);
   const selectedModels = useMemo(() => platformDisplayModels.filter((model) => selected.includes(model.id)), [platformDisplayModels, selected]);
-  const activeApiKey = session.apiKey;
+  const activeApiKey = accessMode === 'gpt-promo' ? session.gptPromoApiKey || '' : session.apiKey;
   const accessProtocol = platformId === 'claude' ? 'anthropic' : platformId === 'opencode' && selectedModels.some(({ id }) => id.startsWith('claude-')) ? openCodeProtocol : 'openai-compatible';
   const configDisplayModels = [...platformDisplayModels.filter((model) => model.featured), ...platformDisplayModels.filter((model) => !model.featured)];
   const homepageModels = getHomepageModels(displayModels);
-  const heroModels = getHomepageFeaturedModels(displayModels);
-  const usageExampleModels = [...homepageModels.filter((model) => model.showInUsageExample), ...homepageModels.filter((model) => !model.showInUsageExample)].slice(0, 7);
+  const launchModel = homepageModels.find(({ id }) => id === 'gemini-helium');
   useEffect(() => {
     connectionTestVersion.current += 1;
     setTesting(false);
     setTestState('idle');
     setTestLatency(0);
-  }, [platformId, openCodeProtocol, selected, session.token]);
+  }, [platformId, openCodeProtocol, selected, accessMode, session.token]);
   const consoleModels = displayModels.slice(0, 2);
   const displayPricingPlans = useMemo(() => session.token
     ? getCheckoutRechargePlans(checkoutInfo, language)
@@ -1156,14 +1245,14 @@ function HomePage() {
         setBalance(profile?.balance ?? null);
       } catch (error) {
         if (!active || getAuthToken() !== session.token) return;
-        if (!isAdminPortalHost && mainCustomer.sites && ![401, 403].includes(error.status)) return;
+        if (!isAdminPortalHost && mainCustomer?.sites && ![401, 403].includes(error.status)) return;
         clearSession();
         setSession({ token: null, user: null, apiKey: '' });
       }
     };
     loadSession();
     return () => { active = false; };
-  }, [session.token]);
+  }, [session.token, entry]);
 
   useEffect(() => {
     if (referralCode && !session.token && !isAdminPortalHost) {
@@ -1181,57 +1270,100 @@ function HomePage() {
     window.setTimeout(() => setToast(''), 2600);
   };
 
+  const invalidateApiKeyRequest = () => {
+    apiKeyRequestVersion.current += 1;
+    setApiKeyLoading(false);
+    setApiKeyError('');
+  };
+
   const changePlatform = (nextPlatformId) => {
+    invalidateApiKeyRequest();
+    connectionTestVersion.current += 1;
+    if (nextPlatformId === 'claude') setAccessMode('shared');
     setPlatformId(nextPlatformId);
   };
 
-  const toggleModel = (id) => setSelected((current) => {
-    if (current.includes(id)) return current.filter((item) => item !== id);
-    if (!platformDisplayModels.some((model) => model.id === id)) return current;
-    return [...current, id];
-  });
-
-  const toggleAllModels = () => setSelected((current) => {
-    const modelIds = configDisplayModels.map(({ id }) => id);
-    if (modelIds.every((id) => current.includes(id))) {
-      return current.filter((id) => !modelIds.includes(id));
+  const changeAccessMode = async (mode) => {
+    invalidateApiKeyRequest();
+    connectionTestVersion.current += 1;
+    setAccessMode(mode);
+    setApiKeyError('');
+    setSelected((current) => [...new Set([...current, ...getModelsForAccessMode(models, mode).map(({ id }) => id)])]);
+    if (session.token) {
+      try {
+        await ensureApiKey({ validateModels: false, mode });
+      } catch (error) {
+        if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('apiKeyReadFailed'));
+      }
     }
-    return [...new Set([...current, ...modelIds])];
-  });
+  };
+
+  const toggleModel = (id) => {
+    invalidateApiKeyRequest();
+    setSelected((current) => {
+      if (current.includes(id)) return current.filter((item) => item !== id);
+      if (!platformDisplayModels.some((model) => model.id === id)) return current;
+      return [...current, id];
+    });
+  };
+
+  const toggleAllModels = () => {
+    invalidateApiKeyRequest();
+    setSelected((current) => {
+      const modelIds = configDisplayModels.map(({ id }) => id);
+      if (modelIds.every((id) => current.includes(id))) {
+        return current.filter((id) => !modelIds.includes(id));
+      }
+      return [...new Set([...current, ...modelIds])];
+    });
+  };
+
+  const changeAccessProtocol = (protocol) => {
+    invalidateApiKeyRequest();
+    setOpenCodeProtocol(protocol);
+  };
 
   useEffect(() => {
     setApiKeyError('');
     if (!session.token) setApiKeyLoading(false);
   }, [session.token]);
 
-  const ensureApiKey = async ({ validateModels = true } = {}) => {
-    if (!session.token) return '';
+  const ensureApiKey = async ({ validateModels = true, mode = accessMode, authSession = session } = {}) => {
+    if (!authSession.token) return '';
+    const requestVersion = ++apiKeyRequestVersion.current;
+    const requireCurrentRequest = () => {
+      if (requestVersion !== apiKeyRequestVersion.current || getAuthToken() !== authSession.token) {
+        const error = new Error(t('loginForConfig'));
+        error.code = 'STALE_API_KEY_REQUEST';
+        throw error;
+      }
+    };
     setApiKeyLoading(true);
     setApiKeyError('');
     try {
-      const apiKey = await getOrCreateSharedApiKey({ baseUrl: connectionBaseUrl, models: selectedModels, apiKey: session.apiKey, validateModels });
-      if (getAuthToken() !== session.token) throw new Error(t('loginForConfig'));
-      setSession((current) => current.token === session.token ? { ...current, apiKey } : current);
+      const keyField = mode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey';
+      const getKey = mode === 'gpt-promo' ? getOrCreateGptPromoApiKey : getOrCreateSharedApiKey;
+      const apiKey = await getKey({ baseUrl: connectionBaseUrl, models: validateModels ? selectedModels : [], apiKey: authSession[keyField], validateModels });
+      requireCurrentRequest();
+      setSession((current) => current.token === authSession.token ? { ...current, [keyField]: apiKey } : current);
       return apiKey;
     } catch (error) {
-      if (getAuthToken() === session.token) setApiKeyError(error.message || t('apiKeyReadFailed'));
+      requireCurrentRequest();
+      setApiKeyError(error.message || t('apiKeyReadFailed'));
       throw error;
     } finally {
-      setApiKeyLoading(false);
+      if (requestVersion === apiKeyRequestVersion.current) setApiKeyLoading(false);
     }
   };
 
   const copyUserApiKey = async () => {
-    setApiKeyLoading(true);
     try {
       const apiKey = await ensureApiKey({ validateModels: false });
       if (!apiKey) throw new Error(t('missingApiKey'));
       await writeClipboard(apiKey);
       notify(t('apiKeyCopied'));
     } catch (error) {
-      notify(error.message || t('copyFailed'));
-    } finally {
-      setApiKeyLoading(false);
+      if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('copyFailed'));
     }
   };
 
@@ -1422,8 +1554,15 @@ function HomePage() {
     try {
       await ensureApiKey({ validateModels: false });
     } catch (error) {
-      notify(error.message || t('apiKeyReadFailed'));
+      if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('apiKeyReadFailed'));
     }
+  };
+
+  const openGptPromotion = async () => {
+    if (platformId === 'claude') changePlatform('workbuddy');
+    await changeAccessMode('gpt-promo');
+    if (!session.token) setShowAuth(true);
+    else setShowGenerator(true);
   };
 
   const switchAuthMode = (mode) => {
@@ -1550,9 +1689,10 @@ function HomePage() {
         result = await loginUser(authForm.email.trim(), authForm.password, turnstileToken);
       }
       if (result.requires_2fa) throw new Error(t('twoFactorRequired'));
-      if (!isAdminPortalHost) result = await mainCustomer.login(result);
+      if (!isAdminPortalHost && mainCustomer) result = await mainCustomer.login(result);
+      invalidateApiKeyRequest();
       saveSession(result);
-      const nextSession = { token: result.access_token, user: result.user, apiKey: '' };
+      const nextSession = { token: result.access_token, user: result.user, apiKey: '', gptPromoApiKey: '' };
       if (isAdminPortalHost && action === 'login') {
         try {
           await verifyAdminAccess();
@@ -1572,19 +1712,13 @@ function HomePage() {
       setShowAuth(false);
       if (action === 'register') {
         try {
-          setApiKeyLoading(true);
-          const apiKey = await getOrCreateSharedApiKey({ validateModels: false });
-          if (getAuthToken() !== nextSession.token) return;
-          setSession((current) => current.token === nextSession.token ? { ...current, apiKey } : current);
+          await ensureApiKey({ validateModels: false, authSession: nextSession });
           setShowGenerator(true);
           notify(t('registerSuccess'));
         } catch (error) {
-          if (getAuthToken() !== nextSession.token) return;
-          setApiKeyError(error.message || t('apiKeyReadFailed'));
+          if (error.code === 'STALE_API_KEY_REQUEST') return;
           setShowGenerator(true);
           notify(t('registerKeyFailed', { message: error.message || t('apiKeyReadFailed') }));
-        } finally {
-          setApiKeyLoading(false);
         }
       } else {
         if (isAdminPortalHost) setShowAdminPicker(true);
@@ -1653,7 +1787,6 @@ function HomePage() {
       return;
     }
     if (!selectedModels.length) return notify(t('selectModelFirst'));
-    setApiKeyLoading(true);
     try {
       const apiKey = await ensureApiKey();
       if (!apiKey) throw new Error(t('missingApiKey'));
@@ -1661,9 +1794,7 @@ function HomePage() {
       downloadTextFile(artifact.filename, artifact.content, artifact.mimeType);
       notify(t('configDownloaded', { filename: artifact.filename, platform: activePlatform.name }));
     } catch (error) {
-      notify(error.message || t('apiKeyReadFailed'));
-    } finally {
-      setApiKeyLoading(false);
+      if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('apiKeyReadFailed'));
     }
   };
 
@@ -1675,7 +1806,6 @@ function HomePage() {
       return;
     }
     if (!selectedModels.length) return notify(t('selectModelFirst'));
-    setApiKeyLoading(true);
     try {
       const apiKey = await ensureApiKey();
       if (!apiKey) throw new Error(t('missingApiKey'));
@@ -1683,9 +1813,7 @@ function HomePage() {
       await writeClipboard(artifact.content);
       notify(t('configCopied', { platform: activePlatform.name }));
     } catch (error) {
-      notify(error.message || t('copyFailed'));
-    } finally {
-      setApiKeyLoading(false);
+      if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('copyFailed'));
     }
   };
 
@@ -1697,7 +1825,6 @@ function HomePage() {
       return;
     }
     if (!selectedModels.length) return notify(t('selectModelFirst'));
-    setApiKeyLoading(true);
     try {
       const apiKey = await ensureApiKey();
       if (!apiKey) throw new Error(t('missingApiKey'));
@@ -1705,9 +1832,7 @@ function HomePage() {
       await writeClipboard(buildInstallPrompt(artifact, language));
       notify(t('promptCopied', { platform: activePlatform.name }));
     } catch (error) {
-      notify(error.message || t('copyFailed'));
-    } finally {
-      setApiKeyLoading(false);
+      if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('copyFailed'));
     }
   };
 
@@ -1778,7 +1903,8 @@ function HomePage() {
   const closeNav = () => setMobileOpen(false);
 
   const logout = () => {
-    if (!isAdminPortalHost) void mainCustomer.logout();
+    invalidateApiKeyRequest();
+    if (!isAdminPortalHost) void mainCustomer?.logout();
     clearSession();
     setSession({ token: null, user: null, apiKey: '' });
     setBalance(null);
@@ -1798,6 +1924,7 @@ function HomePage() {
 
   return <div id="top" className="app-shell">
     <div className="noise" />
+    {!isAdminPortalHost && <LaunchNotice promotion={homepagePromotion} model={displayModels.find(({ id }) => id === 'gemini-helium')} language={language} t={t} />}
     <header className="topbar">
       <div className="nav-wrap">
         <Logo t={t} />
@@ -1837,48 +1964,21 @@ function HomePage() {
         </div>
       </aside>}
       <section className="hero section-wrap">
-        <div className="hero-copy reveal">
-          <div className="status-line"><span className="status-dot" />{t('channelOnline', { count: homepageModels.length })}</div>
-          {homepagePromotion.active ? <aside className="campaign-banner" aria-label={t('homepagePromotionTitle')}>
-            <div className="campaign-banner-head"><strong>{t('homepagePromotionTitle')}</strong><span className="campaign-saving-badge"><small>{t('homepagePromotionSavingsLabel')}</small><b>{t('homepagePromotionSavings')}</b></span></div>
-            <div className="campaign-rates">
-              <div className="campaign-rate sale"><small>{t('homepagePromotionSaleRate')}</small><b>{t('homepagePromotionSaleDiscount')}</b><span>{t('homepagePromotionSalePrices')}</span></div>
-              <span className="campaign-rate-arrow" aria-hidden="true">←</span>
-              <div className="campaign-rate regular"><small>{t('homepagePromotionRegularRate')}</small><b>{t('homepagePromotionRegularDiscount')}</b><span>{t('homepagePromotionRegularPrices')}</span></div>
-            </div>
-            <p>{t('homepagePromotionDuration')}</p>
-          </aside> : campaignModel && <aside className="campaign-banner" aria-label={t('campaignTitle')}>
-            <div className="campaign-banner-head"><strong>{t('campaignTitle')}</strong><span className="campaign-saving-badge"><small>{t('campaignSavingsLabel')}</small><b>{t('campaignSavings')}</b></span></div>
-            <div className="campaign-rates">
-              <div className="campaign-rate sale"><small>{t('campaignSaleRate')}</small><b>{t('campaignSaleDiscount')}</b><span>{t('campaignSalePrices', { input: campaignModel.campaignInput, output: campaignModel.campaignOutput })}</span></div>
-              <span className="campaign-rate-arrow" aria-hidden="true">←</span>
-              <div className="campaign-rate regular"><small>{t('campaignRegularRate')}</small><b>{t('campaignRegularDiscount')}</b><span>{t('campaignRegularPrices', { input: campaignModel.input, output: campaignModel.output })}</span></div>
-            </div>
-            <p>{t('campaignDuration', { end: campaignEnd })}</p>
-          </aside>}
-          <h1>{t('heroTitle')}<br /><em>{t('heroTitleAccent')}</em></h1>
-          <p className="hero-lead">{t('heroLead1')}<br className="hero-mobile-break" />{t('heroLead2')}<br className="hero-mobile-break" />{t('heroLead3')}</p>
-          <div className="hero-actions"><button className="button button-primary" onClick={openGenerator}>{t('generateConfig')} <Icon name="arrow" /></button><a className="button button-ghost" href="#models">{t('viewModels')} <Icon name="chevron" size={16} /></a></div>
-          <div className="hero-trust"><span><Icon name="check" size={15} /> {t('streaming')}</span><span><Icon name="check" size={15} /> {t('toolCalls')}</span><span><Icon name="check" size={15} /> {t('usageAvailable')}</span></div>
-        </div>
-        <div className="hero-visual reveal reveal-delay" aria-label={t('currentBalance')}>
-          <div className="routing-grid" />
-          <div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" />
-          <div className="visual-core"><span className="core-spark">✦</span><small>ONE BALANCE</small><strong>{t('balanceCore')}<br />{t('modelsCore', { count: models.length })}</strong><span className="core-url">cheapbuddy.cc / v1</span></div>
-          {heroModels.map((model, index) => <div className={`floating-card route-card route-${index + 1}`} key={model.id}><ModelMark model={model} /><div><small>{model.vendor}</small><strong>{model.short}</strong></div></div>)}
-          <div className="visual-caption"><span className="live-line" /> <span>ROUTING / READY</span><span className="caption-separator" /><span>OPENAI COMPATIBLE</span></div>
-        </div>
+        <HeroCopy t={t} count={homepageModels.length} openGenerator={openGenerator} />
       </section>
+      <HomeOffers t={t} language={language} launchModel={launchModel} homepagePromotion={homepagePromotion} gptPromotion={gptPromotion}
+        campaignModel={campaignModel} campaignEnd={campaignEnd} openGptPromotion={openGptPromotion} />
 
       <section id="models" className="models-section section-wrap">
-        <div className="section-heading"><span className="section-index">01</span><div><h2>{t('modelShelfTitle')}</h2><p>{t('modelShelfLead', { count: models.length })}</p></div><a href="#generator" className="heading-link" onClick={(event) => { event.preventDefault(); openGenerator(); }}>{t('startCombining')} <Icon name="arrow" size={15} /></a></div>
+        <div className="section-heading"><span className="section-index">01</span><div><h2>{t('modelShelfTitle')}</h2><p>{t('modelShelfLead', { count: homepageModels.length })}</p></div><a href="#generator" className="heading-link" onClick={(event) => { event.preventDefault(); openGenerator(); }}>{t('startCombining')} <Icon name="arrow" size={15} /></a></div>
         <p className="model-protocol-note">{t('claudeProtocolSupport')}</p>
         <div className="model-grid">{homepageModels.map((model) => <article className={`model-card model-card-${model.modality}${model.campaignActive ? ' model-card-campaign' : ''}${isModelRecentlyLaunched(model, campaignNow) ? ' model-card-new' : ''}`} key={model.id}>
-          <div className="model-card-top"><ModelMark model={model} /><div className="model-card-labels">{isModelRecentlyLaunched(model, campaignNow) && <span className="model-new-badge">NEW</span>}<span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t('campaignModelBadge') : t('available')}</span></div></div>
+          <div className="model-card-top"><ModelMark model={model} /><div className="model-card-labels">{isModelRecentlyLaunched(model, campaignNow) && <span className="model-new-badge">NEW</span>}<span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t(model.campaignId === gptPromotion.id ? 'gptPromotionBadge' : 'campaignModelBadge') : t('available')}</span></div></div>
           <div className="model-card-name"><small>{model.vendor} / {model.short}</small><h3>{model.seoPath ? <a href={language === 'en' ? model.seoPathEn || model.seoPath : model.seoPath}>{model.id}</a> : model.id}</h3></div><p>{model.description}</p>
           {model.showPricing === false ? <div className="model-api-summary"><span>OpenAI-compatible</span><code>POST /v1{model.endpointPath}</code></div> : <div className="model-prices" title={model.priceUnit}>{model.modality === 'text' ? <><strong>{t('officialModelPrice')}</strong><span>{t('input')} <b>{model.input}</b> / M</span><span>{t('output')} <b>{model.output}</b> / M</span></> : <><span>{model.billingUnit}</span><span><b>{model.input}</b> · <b>{model.output}</b></span></>}</div>}
-          {model.campaignActive && <div className="model-prices model-campaign-prices" title={model.campaignPriceUnit}><strong>{t('campaignCustomerPrice')}</strong><span>{t('input')} <b>{model.campaignInput}</b> / M</span><span>{t('output')} <b>{model.campaignOutput}</b> / M</span></div>}
-          {model.retailInput && <div className="model-prices model-retail-prices" title={model.retailPriceUnit}><strong>{t('retailModelPrice')}</strong><span>{t('input')} <b>{model.retailInput}</b> / M</span><span>{t('output')} <b>{model.retailOutput}</b> / M</span></div>}
+          {model.campaignActive && <div className="model-prices model-campaign-prices" title={model.campaignPriceUnit}><strong>{t(model.campaignId === gptPromotion.id ? 'gptPromotionPrice' : 'campaignCustomerPrice')}</strong><span>{t('input')} <b>{model.campaignInput}</b> / M</span><span>{t('output')} <b>{model.campaignOutput}</b> / M</span></div>}
+          {model.campaignId === gptPromotion.id && <p>{t('gptPromotionWarning')}</p>}
+          {model.modality === 'text' && model.showPricing !== false && model.retailInput && model.retailOutput && <div className="model-prices model-retail-prices" title={model.retailPriceUnit}><strong>{t(model.campaignId === gptPromotion.id ? 'sharedGroupPrice' : 'retailModelPrice')}</strong><span>{t('input')} <b>{model.retailInput}</b> / M</span><span>{t('output')} <b>{model.retailOutput}</b> / M</span></div>}
           {model.channelId === 'claude' && <div className="model-cache-prices"><span>{t('officialModelPrice')}: {model.priceUnit}</span>{model.campaignPriceUnit && <span>{t('campaignCustomerPrice')}: {model.campaignPriceUnit}</span>}{model.retailPriceUnit && <span>{t('retailModelPrice')}: {model.retailPriceUnit}</span>}<a href={model.priceSourceUrl} target="_blank" rel="noopener noreferrer">{t('officialPricingSource')} ↗ · {model.priceCheckedAt}</a><span>{t('claudePricePolicy')}</span></div>}
           <div className="model-card-meta"><span className={`model-modality model-modality-${model.modality}`}>{model.modality === 'image' ? t('imageModel') : model.modality === 'video' ? t('videoModel') : t('textModel')}</span>{model.seoPath ? <a className="model-detail-link" href={language === 'en' ? model.seoPathEn || model.seoPath : model.seoPath}>{language === 'zh' ? '查看模型页 ↗' : 'Model page ↗'}</a> : <b>{model.endpointPath}</b>}</div>
           {model.id === imageLaunchModel.id && <a className="model-docs-link" href="/api-docs#api-image">{t('imageLaunchDocs')} <Icon name="arrow" size={14} /></a>}
@@ -1894,10 +1994,24 @@ function HomePage() {
       </section>
 
       <section id="generator" className="generator-section section-wrap">
-        <div className="generator-panel"><div className="generator-copy"><span className="section-index">03</span><h2>{t('generatorTitle')}<br /><em>{t('generatorTitleAccent')}</em></h2><p>{t('generatorLead')}</p><div className="generator-perks"><span><Icon name="shield" size={17} /> {t('boundKey')}</span><span><Icon name="bolt" size={17} /> {t('readyNow')}</span></div><button className="button button-primary" onClick={openGenerator}>{t('openConfigCenter')} <Icon name="arrow" /></button></div><div className="mini-console"><div className="console-bar"><span><i /><i /><i /></span><small>cheapbuddy / models.json</small><span className="console-live">● {t('live')}</span></div><pre><code><span className="code-key">models</span>: [{consoleModels.map((model, index) => <span key={model.id}><br />  {'{'} <span className="code-key">id</span>: <span className="code-string">"{model.id}"</span>,<br />    <span className="code-key">name</span>: <span className="code-string">"{model.short}"</span>,<br />    <span className="code-key">url</span>: <span className="code-string">{JSON.stringify(baseUrl + '/chat/completions')}</span><br />  {'}'}{index < consoleModels.length - 1 ? ',' : ''}</span>)}<br />]</code></pre><div className="console-footer"><span><span className="mini-dot" /> {t('modelsReady', { count: models.length })}</span><span>JSON</span></div></div></div>
+        <div className="generator-panel"><div className="generator-copy"><span className="section-index">03</span><h2>{t('generatorTitle')}<br /><em>{t('generatorTitleAccent')}</em></h2><p>{t('generatorLead')}</p><div className="generator-perks"><span><Icon name="shield" size={17} /> {t('boundKey')}</span><span><Icon name="bolt" size={17} /> {t('readyNow')}</span></div><button className="button button-primary" onClick={openGenerator}>{t('openConfigCenter')} <Icon name="arrow" /></button></div><div className="mini-console"><div className="console-bar"><span><i /><i /><i /></span><small>cheapbuddy / models.json</small><span className="console-live">● {t('live')}</span></div><pre><code><span className="code-key">models</span>: [{consoleModels.map((model, index) => <span key={model.id}><br />  {'{'} <span className="code-key">id</span>: <span className="code-string">"{model.id}"</span>,<br />    <span className="code-key">name</span>: <span className="code-string">"{model.short}"</span>,<br />    <span className="code-key">url</span>: <span className="code-string">{JSON.stringify(baseUrl + '/chat/completions')}</span><br />  {'}'}{index < consoleModels.length - 1 ? ',' : ''}</span>)}<br />]</code></pre><div className="console-footer"><span><span className="mini-dot" /> {t('modelsReady', { count: homepageModels.length })}</span><span>JSON</span></div></div></div>
       </section>
 
-      <section id="pricing" className="pricing-section section-wrap"><div className="pricing-head"><div><span className="section-index">04</span><h2>{t('pricingTitle')}<br /><em>{t('pricingTitleAccent')}</em></h2></div><p>{t('pricingLead')}</p></div><RechargePlanCards checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} /><p className="pricing-footnote"><span className="pricing-footnote-dot" />{t('pricingFootnote')}</p><PricingComparison plan={selectedPricingPlan} language={language} t={t} /><div className="pricing-grid"><div className="balance-card"><div className="balance-label">{t('currentBalance')} <span>{t('allModelsShared')}</span></div><div className="balance-amount">{balance === null ? <strong className="balance-login">{t('loginToSync')}</strong> : <><strong>{formatLedgerAmount(balance)}</strong><span>{t('availableBalance')}</span></>}</div><div className="rate-highlight"><span>{t('actualBilling')}</span><strong>{t('perModelRates')}</strong><small>{t('officialPriceBilling')}</small></div><button className="button button-blue full-width" onClick={() => startRecharge(selectedPricingPlan)} disabled={paymentLoading || checkoutLoading || checkoutError || !selectedPricingPlan}>{paymentLoading ? t('creatingOrder') : selectedPricingPlan ? t(language === 'en' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(selectedPricingPlan.payAmount ?? getPlanPaymentAmount(selectedPricingPlan.amount, language)) }) : language === 'en' ? 'Recharge unavailable' : '暂不可充值'} <Icon name="arrow" size={16} /></button></div><div className="usage-card"><div className="usage-top"><span>{t('usageExample')}</span><span className="usage-range">{t('inputOutput')} <Icon name="chevron" size={14} /></span></div><div className="usage-list">{usageExampleModels.map((model) => <div className="usage-row" key={model.id}><ModelMark model={model} /><span>{model.id}</span><b title={model.priceUnit}>{model.input} / {model.output}{model.priceSourceUrl && <> · <a href={model.priceSourceUrl} target="_blank" rel="noopener noreferrer" aria-label={t('officialPricingSource')}>↗</a></>}</b><i><em style={{ width: `${Math.min(92, 18 + usageExampleModels.indexOf(model) * 15)}%` }} /></i></div>)}</div><div className="usage-footer"><span><i className="usage-dot" /> {t('usageRealtime')}</span><span>{t('transparentBilling')}</span></div></div></div></section>
+      <section id="pricing" className="pricing-section section-wrap">
+        <div className="pricing-head"><div><span className="section-index">04</span><h2>{t('pricingTitle')}<br /><em>{t('pricingTitleAccent')}</em></h2></div><p>{t('pricingLead')}</p></div>
+        <RechargePlanCards checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} />
+        <p className="pricing-footnote"><span className="pricing-footnote-dot" />{t('pricingFootnote')}</p>
+        <PricingComparison plan={selectedPricingPlan} language={language} t={t} />
+        <div className="pricing-grid">
+          <div className="balance-card">
+            <div className="balance-label">{t('currentBalance')} <span>{t('allModelsShared')}</span></div>
+            <div className="balance-amount">{balance === null ? <strong className="balance-login">{t('loginToSync')}</strong> : <><strong>{formatLedgerAmount(balance)}</strong><span>{t('availableBalance')}</span></>}</div>
+            <div className="rate-highlight"><span>{t('actualBilling')}</span><strong>{t('perModelRates')}</strong><small>{t('officialPriceBilling')}</small></div>
+            <button className="button button-blue full-width" onClick={() => startRecharge(selectedPricingPlan)} disabled={paymentLoading || checkoutLoading || checkoutError || !selectedPricingPlan}>{paymentLoading ? t('creatingOrder') : selectedPricingPlan ? t(language === 'en' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(selectedPricingPlan.payAmount ?? getPlanPaymentAmount(selectedPricingPlan.amount, language)) }) : language === 'en' ? 'Recharge unavailable' : '暂不可充值'} <Icon name="arrow" size={16} /></button>
+          </div>
+          <UsageExamples models={homepageModels} t={t} />
+        </div>
+      </section>
 
           <section id="guide" className="guide-section section-wrap"><div className="guide-copy"><span className="section-index">05</span><h2>{t('guideTitle')}<br />{t('guideTitleAccent')}</h2><p>{t('guideLead')}</p><button className="button button-primary guide-config-button" type="button" onClick={openGenerator}>{t('choosePlatformAndGenerate')} <Icon name="arrow" size={15} /></button><p className="guide-prompt-hint">{t('promptDescription')}</p><a className="text-link" href="/blog/deepseek-harness-cheapbuddy">{t('harnessGuideLink')} <Icon name="arrow" size={15} /></a></div><div className="guide-detail"><div className="guide-method"><span className="guide-method-mark">01</span><div><b>{t('guideStepDownload')}</b><p>{t('guideStepDownloadText')}</p></div></div><div className="guide-method"><span className="guide-method-mark">02</span><div><b>{t('guideStepRestart')}</b><p>{t('guideStepRestartText')}</p></div></div><div className="os-list platform-guide-list">{platformOptions.map((platform) => <button className={platform.id === platformId ? 'os-row active' : 'os-row'} key={platform.id} type="button" onClick={() => { changePlatform(platform.id); openGenerator(); }}><span className="os-icon">{platform.mark}</span><div><b>{platform.name}</b><small>{t(`platform_${platform.id}`)}</small></div><Icon name="arrow" size={17} /></button>)}</div></div></section>
     </main>
@@ -1912,7 +2026,7 @@ function HomePage() {
 
     {showAnnouncements && <AnnouncementsPanel announcements={announcements} loading={announcementLoading} error={announcementError} language={language} onClose={() => setShowAnnouncements(false)} onRefresh={loadAnnouncements} t={t} />}
 
-    {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={setOpenCodeProtocol} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
+    {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} onAccessModeChange={changeAccessMode} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
     {showAuth && <AuthModal
       authMode={authMode}
       authForm={authForm}
@@ -1964,7 +2078,7 @@ function App() {
 }
 
 async function mount() {
-  if (!isAdminPortalHost && window.location.pathname === '/') await mainCustomer.start();
+  if (!isAdminPortalHost && window.location.pathname === '/') await mainCustomer?.start();
   createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>);
 }
 

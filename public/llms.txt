@@ -6,7 +6,7 @@ Send the public model `id` (for example `deepseek-flash` or `claude-opus-5-5`), 
 
 CheapBuddy is an independent gateway. It is not operated by DeepSeek, Anthropic, OpenAI, or other model vendors.
 
-The Models list is generated from the site catalog and includes all 32 public ids. A key can call only the models its group authorizes. Check `GET https://api.cheapbuddy.cc/v1/models`.
+The Models list is generated from the site catalog and includes all 41 public ids. A key can call only the models its group authorizes. Check `GET https://api.cheapbuddy.cc/v1/models`.
 
 ## Docs
 
@@ -14,6 +14,7 @@ The Models list is generated from the site catalog and includes all 32 public id
 - [Homepage](https://cheapbuddy.cc/): Account, model shelf, and the config generator for WorkBuddy, Claude Code, OpenCode, and Codex.
 - [Model shelf](https://cheapbuddy.cc/#models): Live model cards. A card shows either a vendor reference rate or the CheapBuddy customer rate; use the card for current numbers.
 - [Blog](https://cheapbuddy.cc/blog): Client setup notes that point at the same base URL and model ids.
+- [Gemini Helium](https://cheapbuddy.cc/blog/gemini-helium): Call gemini-helium via Chat Completions and calculate regular-group token costs.
 - [DeepSeek Harness](https://cheapbuddy.cc/blog/deepseek-harness-cheapbuddy): Add an OpenAI-compatible provider in DeepSeek Harness Settings, with /v1 on the base URL. CheapBuddy is not DeepSeek Harness.
 - [CLI base URLs](https://cheapbuddy.cc/blog/cli-base-url-templates): Where Chat Completions, Responses, and Anthropic Messages base URLs should stop.
 - [Claude access](https://cheapbuddy.cc/blog/claude-stable-channel-guide): Authorized Claude ids over Anthropic Messages or the OpenAI-compatible API.
@@ -26,6 +27,10 @@ The Models list is generated from the site catalog and includes all 32 public id
 
 Text:
 
+- [gpt-6.3-astra](https://cheapbuddy.cc/#models): id `gpt-6.3-astra`; OpenAI; Complex coding, visual design, and research. OpenAI-compatible POST /v1/chat/completions.
+- [gpt-6.2-astra](https://cheapbuddy.cc/#models): id `gpt-6.2-astra`; OpenAI; Advanced reasoning, coding, and multistep workflows. OpenAI-compatible POST /v1/chat/completions.
+- [gpt-6.2-sol](https://cheapbuddy.cc/#models): id `gpt-6.2-sol`; OpenAI; Everyday reasoning, coding, and agent workflows. OpenAI-compatible POST /v1/chat/completions.
+- [gemini-helium](https://cheapbuddy.cc/#models): id `gemini-helium`; Google Gemini; Summarize documents, extract details, and rewrite drafts through Chat Completions. OpenAI-compatible POST /v1/chat/completions.
 - [glm-5.3](https://cheapbuddy.cc/#models): id `glm-5.3`; Zhipu; Coding, reasoning, and Agent workflows. OpenAI-compatible POST /v1/chat/completions.
 - [glm-5.3-flash](https://cheapbuddy.cc/#models): id `glm-5.3-flash`; Zhipu; Multimodal understanding, coding, and Agent workflows. OpenAI-compatible POST /v1/chat/completions.
 - [kimi-k3](https://cheapbuddy.cc/#models): id `kimi-k3`; Kimi; Knowledge work and software engineering. OpenAI-compatible POST /v1/chat/completions.
@@ -41,11 +46,14 @@ Text:
 - [deepseek-flash](https://cheapbuddy.cc/#models): id `deepseek-flash`; DeepSeek; Million-token context, multimodal understanding, and Agent tool calling. OpenAI-compatible POST /v1/chat/completions.
 - [deepseek-v4.1-flash-1017](https://cheapbuddy.cc/en/model/deepseek-v4-1-flash-1017/): id `deepseek-v4.1-flash-1017`; DeepSeek; Million-token context, multimodal understanding, and Agent tool calling. OpenAI-compatible POST /v1/chat/completions.
 - [qwen3.8-max](https://cheapbuddy.cc/#models): id `qwen3.8-max`; Qwen; Flagship reasoning, vision, and Agent tool use. OpenAI-compatible POST /v1/chat/completions.
+- [minimax-m4](https://cheapbuddy.cc/#models): id `minimax-m4`; MiniMax; Coding, visual understanding, and tool calling. OpenAI-compatible POST /v1/chat/completions.
 - [gemini-4-argon](https://cheapbuddy.cc/#models): id `gemini-4-argon`; Google Gemini; Gemini 4 Argon text generation via PPToken (base profile). OpenAI-compatible POST /v1/chat/completions. Not shown on the homepage shelf.
 - [gemini-4-argon-high](https://cheapbuddy.cc/#models): id `gemini-4-argon-high`; Google Gemini; Gemini 4 Argon text generation via PPToken (high profile). OpenAI-compatible POST /v1/chat/completions. Not shown on the homepage shelf.
 - [gemini-4-argon-low](https://cheapbuddy.cc/#models): id `gemini-4-argon-low`; Google Gemini; Gemini 4 Argon text generation via PPToken (low profile). OpenAI-compatible POST /v1/chat/completions. Not shown on the homepage shelf.
 - [gemini-4-argon-medium](https://cheapbuddy.cc/#models): id `gemini-4-argon-medium`; Google Gemini; Gemini 4 Argon text generation via PPToken (medium profile). OpenAI-compatible POST /v1/chat/completions. Not shown on the homepage shelf.
-- [gemini-4-carbon](https://cheapbuddy.cc/#models): id `gemini-4-carbon`; Google Gemini; Gemini 4 Carbon text generation via PPToken. OpenAI-compatible POST /v1/chat/completions. Not shown on the homepage shelf.
+- [gemini-4-hydrogen](https://cheapbuddy.cc/#models): id `gemini-4-hydrogen`; Google Gemini; PPToken text generation (preview); requests may time out or return an empty stream. OpenAI-compatible POST /v1/chat/completions.
+- [gemini-4-neon](https://cheapbuddy.cc/#models): id `gemini-4-neon`; Google Gemini; PPToken text generation (preview); requests may time out or return an empty stream. OpenAI-compatible POST /v1/chat/completions.
+- [gemini-4-carbon](https://cheapbuddy.cc/#models): id `gemini-4-carbon`; Google Gemini; Gemini 4 Carbon text generation via PPToken. OpenAI-compatible POST /v1/chat/completions.
 - [jev-latest](https://cheapbuddy.cc/#models): id `jev-latest`; TypeSafe; Structured decisions, classification, and scoring through the native System One API. TypeSafe System One POST /v1/systemone.
 - [claude-fable-5](https://cheapbuddy.cc/#models): id `claude-fable-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-fable-5-2](https://cheapbuddy.cc/#models): id `claude-fable-5-2`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
@@ -54,10 +62,12 @@ Text:
 - [claude-opus-5-5](https://cheapbuddy.cc/en/model/claude-opus-5-5/): id `claude-opus-5-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-sonnet-5](https://cheapbuddy.cc/#models): id `claude-sonnet-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-sonnet-5-5](https://cheapbuddy.cc/#models): id `claude-sonnet-5-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
+- [claude-haiku-5-5](https://cheapbuddy.cc/#models): id `claude-haiku-5-5`; Anthropic; Low latency for classification, extraction, and routing. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-opus-5-5-MAX](https://cheapbuddy.cc/#models): id `claude-opus-5-5-MAX`; Anthropic; Claude Opus 5.5 comparison route; uses multiple PPToken Anthropic accounts. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 
 Image:
 
+- [gemini-nano-banana-3](https://cheapbuddy.cc/api-docs): id `gemini-nano-banana-3`; Google Gemini; Image output via OpenAI-compatible Chat Completions. POST /v1/chat/completions.
 - [gpt-image-2.5](https://cheapbuddy.cc/api-docs): id `gpt-image-2.5`; OpenAI; Image generation and editing through the image API. POST /v1/images/generations.
 - [gpt-image-2.6](https://cheapbuddy.cc/en/model/gpt-image-2-6/): id `gpt-image-2.6`; OpenAI; Image generation and editing through the image API. POST /v1/images/generations.
 

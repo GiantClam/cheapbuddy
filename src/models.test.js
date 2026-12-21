@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { getHomepageFeaturedModels, getHomepageModels, isModelRecentlyLaunched, localizeModels, modelCatalog } from './models.js';
 import { CLAUDE_API_KEY_GROUP_ID, getModelApiKeyGroupId } from './key-groups.js';
 
+test('Nano Banana 3 publishes image output via Chat Completions without invented prices', () => {
+  const model = modelCatalog.find(({ id }) => id === 'gemini-nano-banana-3');
+  assert.ok(model);
+  assert.equal(model.modality, 'image');
+  assert.equal(model.endpointPath, '/chat/completions');
+  assert.equal(model.showPricing, false);
+  assert.equal(model.supportsImages, true);
+  assert.match(model.description.zh, /OpenAI 兼容 Chat Completions.*输出图片/);
+  assert.match(model.description.en, /image output via OpenAI-compatible Chat Completions/i);
+  for (const language of ['zh', 'en']) {
+    assert.ok(getHomepageModels(localizeModels(modelCatalog, language)).some(({ id }) => id === model.id));
+  }
+});
+
 test('model catalog contains unique ids and generator metadata', () => {
   const ids = modelCatalog.map((model) => model.id);
 
@@ -36,8 +50,8 @@ test('model catalog contains unique ids and generator metadata', () => {
   assert.equal(glm53.supportsToolCall, true);
   assert.equal(glm53.maxInputTokens, 1000000);
   const deepseek = modelCatalog.find(({ id }) => id === 'deepseek-v4.1-flash-1017');
-  assert.deepEqual([deepseek.input, deepseek.output], ['¥0.02–¥0.04 cached · ¥1.00–¥2.00 uncached', '¥4.00–¥8.00']);
-  assert.equal(deepseek.priceCheckedAt, '2026-11-24');
+  assert.deepEqual([deepseek.input, deepseek.output], ['$0.003–$0.006 cached · $0.15–$0.30 uncached', '$0.60–$1.20']);
+  assert.equal(deepseek.priceCheckedAt, '2026-12-21');
   assert.deepEqual(
     Object.fromEntries(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra'].map((id) => {
       const model = modelCatalog.find((item) => item.id === id);
@@ -46,7 +60,7 @@ test('model catalog contains unique ids and generator metadata', () => {
     {
       'gpt-6-astra': { input: '$10.00', output: '$50.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
       'gpt-6.1-sol': { input: '$2.00', output: '$10.00', maxInputTokens: 922000, maxOutputTokens: 128000 },
-      'gpt-5.6-sol': { input: '$4.00', output: '$20.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
+      'gpt-5.6-sol': { input: '$5.00', output: '$30.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
       'gpt-5.6-terra': { input: '$2.00', output: '$12.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
     },
   );
@@ -73,6 +87,9 @@ test('model catalog contains published text and media models', () => {
     'gpt-6-sol',
     'gpt-6.1-sol',
     'gpt-6.1-terra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
+    'gpt-6.3-astra',
     'gpt-6-luna',
     'kimi-k3.1-pro',
     'gpt-5.6-sol',
@@ -80,14 +97,19 @@ test('model catalog contains published text and media models', () => {
     'deepseek-flash',
     'deepseek-v4.1-flash-1017',
     'qwen3.8-max',
+    'minimax-m4',
     'jev-latest',
     'gemini-4-argon',
     'gemini-4-argon-high',
     'gemini-4-argon-low',
     'gemini-4-argon-medium',
+    'gemini-helium',
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
     'gemini-4-carbon',
     'gpt-image-2.5',
     'gpt-image-2.6',
+    'gemini-nano-banana-3',
     'MiniMax-H3',
     'claude-fable-5',
     'claude-fable-5-2',
@@ -96,8 +118,26 @@ test('model catalog contains published text and media models', () => {
     'claude-opus-5-5',
     'claude-sonnet-5',
     'claude-sonnet-5-5',
+    'claude-haiku-5-5',
     'claude-opus-5-5-MAX',
   ]));
+});
+
+test('GPT 6.2 and 6.3 publish standard rates and omit unsupported sampling settings', () => {
+  for (const [id, input, output, cacheRead, cacheWrite30m, cacheWrite12h] of [
+    ['gpt-6.2-astra', 8, 40, 0.4, 10, 20],
+    ['gpt-6.2-sol', 2, 10, 0.1, 2.5, 5],
+    ['gpt-6.3-astra', 8, 40, 0.4, 10, 20],
+  ]) {
+    const model = modelCatalog.find((item) => item.id === id);
+    assert.deepEqual(model.officialPricing, { input, output, cacheRead, cacheWrite30m, cacheWrite12h });
+    assert.equal(model.priceMultiplier, 0.5);
+    assert.deepEqual([model.maxInputTokens, model.maxOutputTokens], [922000, 128000]);
+    assert.equal(model.temperature, undefined);
+    assert.equal(model.supportsToolCall, id === 'gpt-6.3-astra');
+    assert.equal(model.reasoning.canDisableThinking, false);
+    assert.deepEqual(model.reasoning.supportedEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  }
 });
 
 test('publishes PPToken Gemini Argon variants as OpenAI-compatible text models', () => {
@@ -121,23 +161,42 @@ test('publishes PPToken Gemini Argon variants as OpenAI-compatible text models',
   }
 });
 
-test('publishes PPToken Gemini Carbon as an OpenAI-compatible text model', () => {
-  const model = modelCatalog.find(({ id }) => id === 'gemini-4-carbon');
-  assert.ok(model);
-  assert.deepEqual(model.vendor, { zh: 'Google Gemini', en: 'Google Gemini' });
-  assert.equal(model.modality, 'text');
-  assert.equal(model.endpointPath, '/chat/completions');
-  assert.equal(model.priceStatus, 'verified');
-  assert.equal(model.input, '$2.00');
-  assert.equal(model.output, '$10.00');
-  assert.equal(model.priceMultiplier, 0.6);
-  assert.equal(model.supportsImages, false);
+test('publishes PPToken Gemini 4 text models with separate Google reference rates', () => {
+  const cases = [
+    ['gemini-4-hydrogen', '$1.50', '$7.50', 0.075],
+    ['gemini-4-neon', '$3.00', '$15.00', 0.15],
+    ['gemini-4-carbon', '$4.00', '$20.00', 0.2],
+  ];
+  const homepage = getHomepageModels(modelCatalog);
+  for (const [id, input, output, cacheRead] of cases) {
+    const model = homepage.find((entry) => entry.id === id);
+    assert.ok(model, id);
+    assert.deepEqual(model.vendor, { zh: 'Google Gemini', en: 'Google Gemini' });
+    assert.equal(model.modality, 'text');
+    assert.equal(model.endpointPath, '/chat/completions');
+    assert.equal(model.priceStatus, 'verified');
+    assert.equal(model.pricingScope, 'sub2api-group');
+    assert.deepEqual([model.input, model.output, model.officialPricing.cacheRead], [input, output, cacheRead]);
+    assert.equal(model.supportsImages, false);
+    const [localized] = localizeModels([model], 'en');
+    assert.equal(Number(localized.retailInput.slice(1)), Number(input.slice(1)) / 2);
+    assert.match(localized.priceUnit, /Google AI Studio Standard/);
+    for (const language of ['zh', 'en']) {
+      const [card] = localizeModels([model], language);
+      assert.doesNotMatch(card.retailPriceUnit, /Google AI Studio Standard|参考价|reference/);
+      assert.match(card.retailPriceUnit, /常规组|Standard group/);
+      assert.ok(card.retailPriceUnit.includes('$' + cacheRead / 2));
+    }
+  }
 });
 
 test('homepage model shelf only includes configurable public models', () => {
   const homepage = getHomepageModels(modelCatalog);
   assert.ok(homepage.some(({ id }) => id === 'gemini-4-carbon'));
   assert.ok(!homepage.some(({ id }) => id === 'jev-latest'));
+  for (const id of ['gemini-4-argon', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-4-argon-medium']) {
+    assert.ok(!homepage.some((model) => model.id === id), id);
+  }
 });
 
 test('DeepSeek V4.1 Flash 1017 keeps its canonical ID and plain localized descriptions', () => {
@@ -164,17 +223,26 @@ test('DeepSeek Flash uses its stable public name in both languages', () => {
   }
 });
 
-test('homepage includes configurable models and excludes native System One models', () => {
+test('homepage includes enabled public models and excludes hidden or non-configurable models', () => {
   const homepageModels = getHomepageModels(modelCatalog);
   const homepageIds = homepageModels.map(({ id }) => id);
   const heroIds = getHomepageFeaturedModels(modelCatalog).map(({ id }) => id);
 
   assert.ok(homepageIds.includes('deepseek-v4.1-flash-1017'));
-  assert.ok(homepageIds.includes('grok-4.7'));
+  assert.ok(!homepageIds.includes('grok-4.7'));
+  assert.ok(modelCatalog.some(({ id, showOnHomepage }) => id === 'grok-4.7' && showOnHomepage === false));
   assert.ok(homepageIds.includes('gemini-4-carbon'));
   assert.ok(!homepageIds.includes('jev-latest'));
   assert.ok(heroIds.includes('deepseek-v4.1-flash-1017'));
   assert.ok(modelCatalog.some(({ id }) => id === 'grok-4.7'));
+});
+
+test('the four homepage hero cards recommend MiniMax M4 while its video sibling remains on the model shelf', () => {
+  const heroIds = getHomepageFeaturedModels().map(({ id }) => id);
+  assert.equal(heroIds.length, 4);
+  assert.ok(heroIds.includes('minimax-m4'));
+  assert.ok(!heroIds.includes('MiniMax-H3'));
+  assert.ok(getHomepageModels().some(({ id }) => id === 'MiniMax-H3'));
 });
 
 test('model SEO page links have localized alternates', () => {
@@ -196,8 +264,8 @@ test('verified token rates use official values and unavailable rates stay explic
     'gpt-6.1-sol': ['$2.00', '$10.00'],
     'gpt-6.1-terra': ['$1.00', '$5.00'],
     'gpt-6-luna': ['$0.10', '$0.50'],
-    'glm-5.3': ['¥8.00', '¥28.00'],
-    'glm-5.3-flash': ['¥0.80', '¥2.80'],
+    'glm-5.3': ['$1.40', '$4.40'],
+    'glm-5.3-flash': ['$0.15', '$0.50'],
     'kimi-k3.1-pro': ['$2.00', '$10.00'],
     'qwen3.8-max': ['¥12.00', '¥36.00'],
   };
@@ -220,7 +288,7 @@ test('verified token rates use official values and unavailable rates stay explic
   for (const id of ['glm-5.3', 'glm-5.3-flash']) {
     const model = modelCatalog.find((item) => item.id === id);
     assert.equal(model.priceStatus, 'verified');
-    assert.equal(model.priceMultiplier, 0.6);
+    assert.equal(model.priceMultiplier, 0.5);
     assert.notEqual(model.input, '待核验');
     assert.notEqual(model.output, '待核验');
   }
@@ -234,7 +302,7 @@ test('Kimi K3.1 Pro publishes verified official pricing and capability metadata'
   assert.equal(kimi.priceStatus, 'verified');
   assert.equal(kimi.priceSourceUrl, 'https://platform.kimi.ai/docs/pricing/chat');
   assert.equal(kimi.priceCheckedAt, '2026-10-29');
-  assert.equal(kimi.priceMultiplier, 0.6);
+  assert.equal(kimi.priceMultiplier, 0.5);
   assert.equal(kimi.endpointPath, '/chat/completions');
   assert.deepEqual([kimi.maxInputTokens, kimi.maxOutputTokens], [1000000, 131072]);
   assert.deepEqual(
@@ -256,12 +324,12 @@ test('Kimi K3.1 Pro localizes official and calculated customer rates separately'
   const [en] = localizeModels([kimi], 'en');
   const [zh] = localizeModels([kimi], 'zh');
 
-  assert.deepEqual([en.input, en.output, en.retailInput, en.retailOutput], ['$2.00', '$10.00', '$1.20', '$6.00']);
+  assert.deepEqual([en.input, en.output, en.retailInput, en.retailOutput], ['$2.00', '$10.00', '$1.00', '$5.00']);
   assert.match(en.priceUnit, /cache write \$2\.00/);
-  assert.match(en.retailPriceUnit, /cache write \$1\.20/);
-  assert.deepEqual([zh.input, zh.output, zh.retailInput, zh.retailOutput], ['$2.00', '$10.00', '$1.20', '$6.00']);
+  assert.match(en.retailPriceUnit, /cache write \$1\.00/);
+  assert.deepEqual([zh.input, zh.output, zh.retailInput, zh.retailOutput], ['$2.00', '$10.00', '$1.00', '$5.00']);
   assert.match(zh.priceUnit, /缓存写入 \$2\.00/);
-  assert.match(zh.retailPriceUnit, /缓存写入 \$1\.20/);
+  assert.match(zh.retailPriceUnit, /缓存写入 \$1\.00/);
 });
 
 test('GPT-6.1 Terra publishes verified pricing, vision and reasoning metadata', () => {
@@ -270,7 +338,7 @@ test('GPT-6.1 Terra publishes verified pricing, vision and reasoning metadata', 
   assert.equal(terra.short, 'GPT-6.1 Terra');
   assert.equal(terra.priceSourceUrl, 'https://developers.openai.com/api/docs/models/gpt-6.1-terra');
   assert.equal(terra.priceCheckedAt, '2026-10-29');
-  assert.equal(terra.priceMultiplier, 0.6);
+  assert.equal(terra.priceMultiplier, 0.5);
   assert.deepEqual([terra.maxInputTokens, terra.maxOutputTokens], [1050000, 128000]);
   assert.deepEqual(
     [terra.supportsToolCall, terra.supportsImages, terra.supportsReasoning, terra.onlyReasoning],
@@ -301,13 +369,13 @@ test('GPT-6.1 Terra localizes official and inherited customer rates separately',
   const [en] = localizeModels([terra], 'en');
   const [zh] = localizeModels([terra], 'zh');
 
-  assert.deepEqual([en.input, en.output, en.retailInput, en.retailOutput], ['$1.00', '$5.00', '$0.60', '$3.00']);
+  assert.deepEqual([en.input, en.output, en.retailInput, en.retailOutput], ['$1.00', '$5.00', '$0.50', '$2.50']);
   assert.match(en.priceUnit, /cache read \$0\.05, 30m cache write \$1\.25, 12h cache write \$2\.50/);
-  assert.match(en.retailPriceUnit, /cache read \$0\.03, 30m cache write \$0\.75, 12h cache write \$1\.50/);
+  assert.match(en.retailPriceUnit, /cache read \$0\.025, 30m cache write \$0\.625, 12h cache write \$1\.25/);
   assert.match(en.retailPriceUnit, /above 272K input tokens: input\/cache 2x, output 1\.5x/);
-  assert.deepEqual([zh.input, zh.output, zh.retailInput, zh.retailOutput], ['$1.00', '$5.00', '$0.60', '$3.00']);
+  assert.deepEqual([zh.input, zh.output, zh.retailInput, zh.retailOutput], ['$1.00', '$5.00', '$0.50', '$2.50']);
   assert.match(zh.priceUnit, /缓存读取 \$0\.05，30m 缓存写入 \$1\.25，12h 缓存写入 \$2\.50/);
-  assert.match(zh.retailPriceUnit, /缓存读取 \$0\.03，30m 缓存写入 \$0\.75，12h 缓存写入 \$1\.50/);
+  assert.match(zh.retailPriceUnit, /缓存读取 \$0\.025，30m 缓存写入 \$0\.625，12h 缓存写入 \$1\.25/);
   assert.deepEqual([terra.input, terra.output], ['$1.00', '$5.00']);
 });
 
@@ -399,6 +467,21 @@ test('converts verified USD prices to CNY in Chinese without mutating the catalo
   assert.equal(grok.input, '$2.00–$4.00');
 });
 
+test('lists minimax-m4 with official and half-price rates in both locales', () => {
+  const model = modelCatalog.find(({ id }) => id === 'minimax-m4');
+  assert.ok(model, 'MiniMax M4 must be listed using the exact PPToken ID');
+  assert.ok(getHomepageModels().includes(model));
+  assert.equal(model.endpointPath, '/chat/completions');
+  assert.deepEqual([model.input, model.output, model.priceMultiplier], ['¥5.00', '¥20.00', 0.5]);
+  for (const locale of ['zh', 'en']) {
+    const [localized] = localizeModels([model], locale);
+    assert.deepEqual([localized.input, localized.output], ['$0.7692', '$3.0769']);
+    assert.deepEqual([localized.retailInput, localized.retailOutput], ['$0.3846', '$1.5385']);
+    assert.match(localized.priceUnit, /\$0\.0462/);
+    assert.match(localized.retailPriceUnit, /\$0\.0231/);
+  }
+});
+
 test('formats official USD prices and small price ranges in English', () => {
   const qwen = modelCatalog.find((model) => model.id === 'qwen3.8-max');
   const deepseek = modelCatalog.find((model) => model.id === 'deepseek-flash');
@@ -407,16 +490,16 @@ test('formats official USD prices and small price ranges in English', () => {
 
   assert.equal(qwenEn.input, '$1.8462');
   assert.equal(qwenEn.output, '$5.5385');
-  assert.equal(qwenEn.retailInput, '$1.1077');
-  assert.equal(qwenEn.retailOutput, '$3.3231');
+  assert.equal(qwenEn.retailInput, '$0.9231');
+  assert.equal(qwenEn.retailOutput, '$2.7692');
   assert.match(qwenEn.priceUnit, /USD \/ MTok/);
   assert.match(qwenEn.priceUnit, /\$0.2308/);
   assert.match(qwenEn.priceUnit, /1 USD = 6.5 CNY/);
-  assert.equal(deepseekEn.input, '$0.0031–$0.0062 cached · $0.1538–$0.3077 uncached');
-  assert.equal(deepseekEn.output, '$0.6154–$1.2308');
-  assert.equal(deepseekEn.retailInput, '$0.0019–$0.0037 cached · $0.0923–$0.1846 uncached');
-  assert.equal(deepseekEn.retailOutput, '$0.3692–$0.7385');
-  assert.equal(deepseek.input, '¥0.02–¥0.04 cached · ¥1.00–¥2.00 uncached');
+  assert.equal(deepseekEn.input, '$0.003–$0.006 cached · $0.15–$0.30 uncached');
+  assert.equal(deepseekEn.output, '$0.60–$1.20');
+  assert.equal(deepseekEn.retailInput, '$0.0015–$0.003 cached · $0.075–$0.15 uncached');
+  assert.equal(deepseekEn.retailOutput, '$0.30–$0.60');
+  assert.equal(deepseek.input, '$0.003–$0.006 cached · $0.15–$0.30 uncached');
 });
 
 test('converts native CNY model prices to USD in Chinese', () => {
@@ -434,11 +517,11 @@ test('quotes both public DeepSeek Flash IDs in USD with localized cache wording'
   const localizedModels = localizeModels(models, 'zh');
   assert.equal(localizedModels.length, 2);
   for (const localized of localizedModels) {
-    assert.equal(localized.input, '$0.0031–$0.0062 缓存 · $0.1538–$0.3077 未缓存');
-    assert.equal(localized.output, '$0.6154–$1.2308');
+    assert.equal(localized.input, '$0.003–$0.006 缓存 · $0.15–$0.30 未缓存');
+    assert.equal(localized.output, '$0.60–$1.20');
     assert.match(localized.priceUnit, /美元/);
-    assert.match(localized.priceUnit, /\$0\.0031\/\$0\.0062/);
-    assert.match(localized.priceUnit, /参考汇率/);
+    assert.match(localized.priceUnit, /\$0\.003\/\$0\.006/);
+    assert.doesNotMatch(localized.priceUnit, /参考汇率/);
   }
 });
 
@@ -476,6 +559,7 @@ test('publishes Claude stable models and the PPToken comparison route with offic
     'claude-opus-5-5': [4, 20, 5, 8, 0.2],
     'claude-sonnet-5': [2, 10, 2.5, 4, 0.2],
     'claude-sonnet-5-5': [2, 10, 2.5, 4, 0.1],
+    'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.2, 0.01],
     'claude-opus-5-5-MAX': [4, 20, 5, 8, 0.2],
   };
   const claudeModels = modelCatalog.filter(({ id }) => id.startsWith('claude-'));
@@ -485,7 +569,7 @@ test('publishes Claude stable models and the PPToken comparison route with offic
     assert.deepEqual([rates.input, rates.output, rates.cacheWrite5m, rates.cacheWrite1h, rates.cacheRead], expected[model.id]);
     assert.equal(model.pricingScope, 'sub2api-group');
     assert.equal(model.priceStatus, 'verified');
-    assert.equal(model.priceCheckedAt, model.id === 'claude-fable-5-2' ? '2026-11-10' : '2026-10-13');
+    assert.equal(model.priceCheckedAt, ({ 'claude-fable-5-2': '2026-11-10', 'claude-haiku-5-5': '2026-12-02' })[model.id] ?? '2026-10-13');
     assert.equal(model.priceSourceUrl, 'https://platform.claude.com/docs/en/about-claude/pricing');
     assert.equal(model.channelId, 'claude');
     assert.equal(model.modality, 'text');
@@ -496,7 +580,7 @@ test('publishes Claude stable models and the PPToken comparison route with offic
 
 test('Claude models advertise two alternative protocols and resolve to their configured key groups', () => {
   const claude = modelCatalog.filter(({ id }) => id.startsWith('claude-'));
-  assert.equal(claude.length, 8);
+  assert.equal(claude.length, 9);
   for (const model of claude) {
     assert.deepEqual(model.protocols, ['anthropic', 'openai-compatible']);
     if (model.id === 'claude-opus-5-5-MAX') {
@@ -508,32 +592,46 @@ test('Claude models advertise two alternative protocols and resolve to their con
     }
   }
   const openai = modelCatalog.find(({ id }) => id === 'gpt-6-sol');
-  assert.equal(openai.priceMultiplier, 0.6);
+  assert.equal(openai.priceMultiplier, 0.5);
 });
 
-test('Claude cache prices remain official reference values without a global retail overlay', () => {
+test('Claude retains reference rates alongside standard-group cache pricing', () => {
   const sonnet = modelCatalog.find(({ id }) => id === 'claude-sonnet-5-5');
   assert.ok(sonnet);
   const [zh, en] = [localizeModels([sonnet], 'zh')[0], localizeModels([sonnet], 'en')[0]];
   assert.equal(en.input, '$2.00');
-  assert.equal(en.retailInput, undefined);
-  assert.equal(en.retailOutput, undefined);
+  assert.equal(en.retailInput, '$1.00');
+  assert.equal(en.retailOutput, '$5.00');
   assert.match(en.priceUnit, /5m.*\$2.50.*1h.*\$4.00.*read.*\$0.10/);
-  assert.equal(en.retailPriceUnit, undefined);
-  assert.equal(zh.retailInput, undefined);
-  assert.equal(zh.retailPriceUnit, undefined);
+  assert.match(en.retailPriceUnit, /5m.*\$1.25.*1h.*\$2.00.*read.*\$0.05/);
+  assert.equal(zh.retailInput, '$1.00');
+  assert.match(zh.retailPriceUnit, /读取 \$0\.05/);
   assert.equal(sonnet.officialPricing.cacheRead, 0.1);
 });
 
-test('Claude catalog does not publish a global customer multiplier', () => {
+test('Claude catalog shows regular group half pricing on each official rate', () => {
   for (const model of modelCatalog.filter(({ id }) => id.startsWith('claude-'))) {
     const localized = localizeModels([model], 'en')[0];
     const numbers = (text) => [...text.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((match) => Number(match[1]));
     const rates = Object.values(model.officialPricing);
     assert.deepEqual(numbers(`${localized.input} ${localized.output} ${localized.priceUnit}`), rates);
-    assert.equal(localized.retailInput, undefined);
-    assert.equal(localized.retailOutput, undefined);
-    assert.equal(model.priceMultiplier, undefined);
+    assert.deepEqual(numbers([localized.retailInput, localized.retailOutput, localized.retailPriceUnit].join(' ')), rates.map(rate => rate * 0.5));
+    assert.equal(model.priceMultiplier, 0.5);
     assert.equal(model.pricingScope, 'sub2api-group');
+  }
+});
+
+test('Gemini Helium is featured with verified text, output and cache pricing', () => {
+  const helium = getHomepageFeaturedModels().find(({ id }) => id === 'gemini-helium');
+  assert.ok(helium);
+  assert.equal(helium.endpointPath, '/chat/completions');
+  assert.deepEqual(helium.officialPricing, { input: 1.5, output: 7.5, cacheRead: 0.075 });
+  for (const locale of ['zh', 'en']) {
+    const [model] = localizeModels([helium], locale);
+    assert.deepEqual([model.retailInput, model.retailOutput], ['$0.75', '$3.75']);
+    assert.ok(model.retailPriceUnit.includes('$0.0375'));
+  }
+  for (const model of modelCatalog.filter(m => m.modality === 'text' && m.priceStatus === 'verified')) {
+    assert.equal(model.priceMultiplier, 0.5, model.id);
   }
 });

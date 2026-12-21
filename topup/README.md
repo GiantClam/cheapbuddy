@@ -14,6 +14,10 @@
 
 ## 接入方式
 
+生产构建默认仅展示套餐、咨询和演示。此时结账与订单链接展示未开放提示，前端不会请求代充报价或创建订单。后端就绪后，需在构建时设置 `VITE_CHEAPBUDDY_TOPUP_ENABLED=true` 才能启用订单页面和报价，实际收款仍由服务端开关控制。开发服务器保留本地联调流程。
+
+控制台单点登录单独使用 `VITE_CHEAPBUDDY_CONSOLE_SSO_ENABLED=true`，默认沿用官网原有登录。
+
 - 四档共用一个选购页。旧 `/topup/pro/` 地址在原标签页定位至选购页，保留语言和可识别的锚点。独立演示保留原 Pro 专区。对比表的模型和设备条件见 [Astra 发布说明](https://openai.com/index/introducing-gpt-6-3-astra/)、[Skydive 帮助](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) 与 [Pro 档位说明](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers)。
 
 - 前端 `live/` 负责双语选购、核对订单、收银和本人订单。复用主站 `src/api.js` 的请求、身份与查单能力，登录回跳只接受白名单内页。支付方式由服务器报价决定，已创建订单的币种、渠道、金额、单号和期限保持不变。改界面语言仅改变文案。

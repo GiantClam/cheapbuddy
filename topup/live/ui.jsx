@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { subscriptionPayments } from '../../src/api.js';
-import { customerDashboard } from '../../src/main-customer.js';
+import { customerDashboard, topupEnabled } from '../../src/main-customer.js';
 import { Dialog, Icon, ContactImage } from '../ui.jsx';
 import { canBuy, oneParam, orderQuery, pageURL, quotesFor } from './catalog.js';
 import { InboxProvider, useUnread } from './inbox.jsx';
@@ -44,7 +44,7 @@ export function useQuotes(enabled = true) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion(v => v + 1), []);
   useEffect(() => {
-    if (!enabled) return;
+    if (!topupEnabled || !enabled) return;
     let disposed = false;
     setResult({ quotes: {}, status: 'loading' });
     subscriptionPayments.quotes().then(response => {
@@ -56,7 +56,7 @@ export function useQuotes(enabled = true) {
     });
     return () => { disposed = true; };
   }, [enabled, version]);
-  return { ...result, reload };
+  return topupEnabled ? { ...result, reload } : { quotes: {}, status: 'empty' };
 }
 
 export function Support({ label = t('咨询客服', 'Contact us'), title = t('联系 CheapBuddy 客服', 'CheapBuddy support'), onOpen, orderNo }) {
@@ -101,7 +101,8 @@ export function Page({ children, selectedPlan }) {
   }
   if (selectedPlan) otherLang.set('plan', selectedPlan);
   const anchor = selectedPlan && canBuy(hash.slice(1)) ? '#' + selectedPlan : hash;
-  return <InboxProvider>
+  const Container = topupEnabled ? InboxProvider : Fragment;
+  return <Container>
     <header className="topbar live-head">
       <div className="wrap head-inner">
         <a href="/" className="brand" aria-label={t('CheapBuddy 首页', 'CheapBuddy home')}>
@@ -113,7 +114,7 @@ export function Page({ children, selectedPlan }) {
           <a href={isStore ? '#compare' : url() + '#compare'} aria-current={isStore && section === '#compare' ? 'page' : undefined}>{t('权益对比', 'Compare')}</a>
           {isStore && <a href="#steps" aria-current={section === '#steps' ? 'page' : undefined}>{t('办理流程', 'How it works')}</a>}
           {isStore && <a href="#faq" aria-current={section === '#faq' ? 'page' : undefined}>{t('常见问题', 'FAQ')}</a>}
-          <MyOrders />
+          {topupEnabled && <MyOrders />}
         </nav>
         <div className="head-actions">
           {customerDashboard && <a className="back-console" href={customerDashboard} referrerPolicy="no-referrer" aria-label={t('返回控制台', 'Back to console')}>
@@ -131,5 +132,5 @@ export function Page({ children, selectedPlan }) {
       <p>{t('CheapBuddy 是独立第三方平台，与 OpenAI 无隶属关系。订阅代充与 API 余额分开管理。', 'CheapBuddy is an independent provider unaffiliated with OpenAI. Subscription orders are separate from your API balance.')}</p>
       <a href="/">{t('返回 CheapBuddy 首页', 'Back to CheapBuddy')}</a>
     </footer>
-  </InboxProvider>;
+  </Container>;
 }

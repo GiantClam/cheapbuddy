@@ -11,7 +11,49 @@ import {
   pricingPlans,
 } from './pricing.js';
 import * as pricingHelpers from './pricing.js';
-import { modelCatalog } from './models.js';
+import { localizeModels, modelCatalog } from './models.js';
+
+test('GPT promotion displays 10% of standard prices for the listed models', () => {
+  const now = new Date('2026-12-10T12:00:00+08:00');
+  assert.equal(typeof pricingHelpers.getGptPromotionState, 'function');
+  const promotion = pricingHelpers.getGptPromotionState(now);
+  assert.equal(promotion.active, true);
+  assert.equal(promotion.multiplier, 0.1);
+  assert.equal(promotion.savingsPercent, 90);
+  assert.deepEqual([...promotion.modelIds].sort(), ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'].sort());
+  const prices = {
+    'gpt-6-astra': ['$1.00', '$5.00'],
+    'gpt-6.2-astra': ['$0.80', '$4.00'],
+    'gpt-6.2-sol': ['$0.20', '$1.00'],
+    'gpt-6.3-astra': ['$0.80', '$4.00'],
+  };
+  for (const model of modelCatalog) {
+    const promoted = applyModelCampaign(model, now);
+    if (!prices[model.id]) {
+      assert.equal(promoted, model);
+      continue;
+    }
+    assert.equal(promoted.campaignActive, true);
+    assert.equal(promoted.campaignId, promotion.id);
+    assert.equal(promoted.campaignMultiplier, 0.1);
+    assert.deepEqual([promoted.campaignInput, promoted.campaignOutput], prices[model.id]);
+    assert.equal(model.campaignActive, undefined);
+  }
+  const astra = modelCatalog.find(({ id }) => id === 'gpt-6.3-astra');
+  for (const language of ['zh', 'en']) {
+    const [localized] = localizeModels([astra], language);
+    assert.match(applyModelCampaign(localized, now).campaignPriceUnit, /\$0\.04/);
+    assert.match(applyModelCampaign(localized, now).campaignPriceUnit, /\$1\.00/);
+    assert.deepEqual([localized.retailInput, localized.retailOutput], ['$4.00', '$20.00']);
+  }
+});
+
+test('GPT promotion starts in China time and ignores invalid dates', () => {
+  assert.equal(typeof pricingHelpers.getGptPromotionState, 'function');
+  assert.equal(pricingHelpers.getGptPromotionState('2026-12-09T23:59:59+08:00').active, false);
+  assert.equal(pricingHelpers.getGptPromotionState('2026-12-10T00:00:00+08:00').active, true);
+  assert.equal(pricingHelpers.getGptPromotionState('invalid').active, false);
+});
 
 test('runs the Claude Opus 5.5 campaign for exactly 15 days', () => {
   assert.equal(
@@ -24,12 +66,16 @@ test('runs the Claude Opus 5.5 campaign for exactly 15 days', () => {
   assert.equal(getModelCampaignState(new Date(MODEL_CAMPAIGN.endAt)).active, false);
 });
 
-test('activates the existing homepage promotion for all-model six-tenths messaging', () => {
-  assert.equal(getHomepagePromotionState(new Date('2026-11-12T23:59:59+08:00')).active, false);
-  const active = getHomepagePromotionState(new Date('2026-11-13T00:00:00+08:00'));
+test('activates half pricing on the homepage and keeps GPT promotional rates separate', () => {
+  assert.equal(getHomepagePromotionState(new Date('2026-12-20T23:59:59+08:00')).active, false);
+  const active = getHomepagePromotionState(new Date('2026-12-21T00:00:00+08:00'));
   assert.equal(active.active, true);
-  assert.equal(active.multiplier, 0.6);
-  assert.equal(active.savingsPercent, 40);
+  assert.equal(active.multiplier, 0.5);
+  assert.equal(active.savingsPercent, 50);
+  const [shared] = localizeModels(modelCatalog.filter(({ id }) => id === 'gpt-6-astra'));
+  const promo = applyModelCampaign(shared, new Date('2026-12-21T00:00:00+08:00'));
+  assert.deepEqual([promo.retailInput, promo.retailOutput], ['$5.00', '$25.00']);
+  assert.deepEqual([promo.campaignInput, promo.campaignOutput], ['$1.00', '$5.00']);
 });
 
 test('schedules each campaign boundary without a stale render window', () => {
@@ -204,5 +250,5 @@ test('retail prices do not invent rates for media, unverified prices or invalid 
     { modality: 'text', priceStatus: 'verified', priceMultiplier: NaN },
     { modality: 'text', priceStatus: 'verified', priceMultiplier: -1 },
   ]) assert.equal(pricingHelpers.getModelRetailPricing(model), null);
-  assert.equal(pricingHelpers.getModelRetailPricing({ modality: 'text', priceStatus: 'verified', pricingScope: 'sub2api-group', priceMultiplier: 1.1 }), null);
+  assert.equal(pricingHelpers.getModelRetailPricing({ modality: 'text', priceStatus: 'verified', pricingScope: 'sub2api-group' }), null);
 });

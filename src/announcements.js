@@ -16,3 +16,7 @@ export function localizedAnnouncementTitle(announcement, language) {
 export function localizedAnnouncementContent(announcement, language) {
   return localizedAnnouncementField(announcement, 'content', language);
 }
+
+export function shouldShowLaunchNotice(launch, location, dismissedId) {
+  return launch.active && !location.hash && !location.search && dismissedId !== launch.id;
+}

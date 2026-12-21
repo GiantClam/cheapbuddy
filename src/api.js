@@ -1,7 +1,7 @@
 // Keep user-facing account and announcement requests on the CheapBuddy origin.
 // Deployments can override this for a separate console, but the default remains same-origin.
 import { normalizeAffiliateCode } from './affiliate.js';
-import { CLAUDE_API_KEY_GROUP_ID, OPENAI_API_KEY_GROUP_ID } from './key-groups.js';
+import { CLAUDE_API_KEY_GROUP_ID, GPT_PROMO_MODEL_IDS, OPENAI_API_KEY_GROUP_ID } from './key-groups.js';
 
 const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
 const STRIPE_PAYMENT_BASE_URL = String(import.meta.env?.VITE_SUB2API_STRIPE_PAYMENT_URL || '').trim().replace(/\/+$/, '');
@@ -10,6 +10,7 @@ const MEDIA_USAGE_API_BASE_URL = String(import.meta.env?.VITE_MEDIA_USAGE_API_BA
   .replace(/\/v1$/, '');
 export const API_REQUEST_TIMEOUT_MS = 20_000;
 const pendingSharedApiKeys = new Map();
+const pendingGptPromoApiKeys = new Map();
 
 export class ApiRequestError extends Error {
   constructor(message, details = {}) {
@@ -263,6 +264,18 @@ function requireUsableSharedKey(key) {
   return key.key;
 }
 
+function isGptPromoGroup(group) {
+  const configuredGroupId = Number(import.meta.env?.VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID);
+  return (Number.isSafeInteger(configuredGroupId) && configuredGroupId > 0 && Number(group?.id) === configuredGroupId)
+    || (Number(group?.rate_multiplier) === 0.1 && /gpt/i.test(String(group?.name || '')));
+}
+
+function hasGroupPricingMetadata(group) {
+  const multiplier = String(group?.rate_multiplier ?? '').trim();
+  return multiplier !== '' && Number.isFinite(Number(multiplier))
+    && (Number(multiplier) !== 0.1 || String(group?.name || '').trim() !== '');
+}
+
 async function resolveSharedApiKey(authToken) {
   const configured = String(import.meta.env?.VITE_CHEAPBUDDY_SHARED_GROUP_ID || '').trim();
   const configuredGroupId = configured ? Number(configured) : null;
@@ -271,13 +284,28 @@ async function resolveSharedApiKey(authToken) {
   }
   const keys = await listAllApiKeys(authToken);
   const compositeKeys = keys.filter((item) => item?.group?.platform === 'composite'
+    && !isGptPromoGroup(item.group)
+    && !isGptPromoGroup({ id: item.group_id })
     && (!configuredGroupId || Number(item.group_id) === configuredGroupId));
   const existing = compositeKeys.find((item) => item.status === 'active') || compositeKeys[0];
-  if (existing) return requireUsableSharedKey(existing);
+  if (existing && compositeKeys.every((item) => hasGroupPricingMetadata(item.group))) return requireUsableSharedKey(existing);
 
   const groups = await request('/groups/available', { authToken });
   const available = Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];
+  const resolvedKeys = compositeKeys.flatMap((item) => {
+    if (hasGroupPricingMetadata(item.group)) return [item];
+    const group = available.find((candidate) => Number(candidate?.id) === Number(item.group_id));
+    if (group?.platform !== 'composite' || !hasGroupPricingMetadata(group) || isGptPromoGroup(group)) return [];
+    return [{ ...item, group: {
+      ...group, ...item.group,
+      status: group.status !== 'active' ? group.status : item.group.status ?? group.status,
+    } }];
+  });
+  const resolvedExisting = resolvedKeys.find((item) => item.status === 'active') || resolvedKeys[0];
+  if (resolvedExisting) return requireUsableSharedKey(resolvedExisting);
+
   const group = available.find((item) => item?.platform === 'composite' && item.status === 'active'
+    && hasGroupPricingMetadata(item) && !isGptPromoGroup(item)
     && Number.isSafeInteger(Number(item.id)) && Number(item.id) > 0
     && (!configuredGroupId || Number(item.id) === configuredGroupId));
   if (!group) {
@@ -339,6 +367,90 @@ export async function getOrCreateSharedApiKey({ baseUrl, models = [], apiKey, va
         if (pendingSharedApiKeys.get(authToken) === pending) pendingSharedApiKeys.delete(authToken);
       });
       pendingSharedApiKeys.set(authToken, pending);
+    }
+    key = await pending;
+  }
+  if (validateModels !== false) await verifyApiKeyModels(key, baseUrl, models);
+  return key;
+}
+
+async function resolveGptPromoGroup(authToken) {
+  const configured = String(import.meta.env?.VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID || '').trim();
+  const configuredGroupId = configured ? Number(configured) : null;
+  if (configured && (!Number.isSafeInteger(configuredGroupId) || configuredGroupId <= 0)) {
+    throw new ApiRequestError('GPT 活动分组配置无效', { code: 'INVALID_GPT_PROMO_API_KEY_GROUP' });
+  }
+  const groups = await request('/groups/available', { authToken });
+  const available = Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];
+  const matching = available.filter((group) => group?.status === 'active'
+    && ['openai', 'composite'].includes(group.platform) && Number(group.rate_multiplier) === 0.1
+    && Number.isSafeInteger(Number(group.id)) && Number(group.id) > 0
+    && (configuredGroupId ? Number(group.id) === configuredGroupId : /gpt/i.test(String(group.name || ''))));
+  if (matching.length === 0) {
+    throw new ApiRequestError('当前账户没有可用的 GPT 0.1 活动分组，请联系管理员确认活动权限', {
+      code: 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE',
+    });
+  }
+  if (matching.length > 1) {
+    throw new ApiRequestError('存在多个 GPT 0.1 活动分组，请配置 VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID 明确选择', {
+      code: 'GPT_PROMO_API_KEY_GROUP_AMBIGUOUS',
+    });
+  }
+  return matching[0];
+}
+
+async function resolveGptPromoApiKey(authToken, apiKey) {
+  const group = await resolveGptPromoGroup(authToken);
+  const keys = await listAllApiKeys(authToken);
+  const matching = keys.filter((key) => Number(key?.group_id) === Number(group.id));
+  const withGroup = (key) => {
+    const keyGroup = { ...group, ...key.group };
+    if (Number(keyGroup.id) !== Number(group.id) || keyGroup.status !== 'active'
+      || keyGroup.platform !== group.platform || Number(keyGroup.rate_multiplier) !== 0.1) {
+      throw new ApiRequestError('GPT 0.1 活动 API Key 分组信息不一致或已停用', { code: 'API_KEY_UNAVAILABLE' });
+    }
+    return { ...key, group: keyGroup };
+  };
+  if (apiKey) {
+    const supplied = matching.find((key) => key.key === apiKey);
+    if (!supplied) {
+      throw new ApiRequestError('当前 API Key 不属于已授权的 GPT 0.1 活动分组，请使用活动专属 Key', {
+        code: 'GPT_PROMO_API_KEY_GROUP_MISMATCH',
+      });
+    }
+    return requireUsableSharedKey(withGroup(supplied));
+  }
+  for (const key of matching) {
+    try {
+      return requireUsableSharedKey(withGroup(key));
+    } catch (error) {
+      if (error.code !== 'API_KEY_UNAVAILABLE') throw error;
+    }
+  }
+  // Do not replace an exhausted or disabled credential to bypass its limits.
+  if (matching.length) return requireUsableSharedKey(withGroup(matching[0]));
+  const created = await createApiKey('CheapBuddy GPT Promo', group.id, authToken);
+  return requireUsableSharedKey({ status: 'active', group_id: group.id, ...created, group });
+}
+
+export async function getOrCreateGptPromoApiKey({ baseUrl, models = [], apiKey, validateModels = true } = {}) {
+  const selectedIds = Array.isArray(models) ? models.map((model) => String(model?.id || '').trim()) : [];
+  const invalidModels = selectedIds.filter((id) => !GPT_PROMO_MODEL_IDS.includes(id));
+  if (!Array.isArray(models) || invalidModels.length || (validateModels !== false && !selectedIds.length)) {
+    throw new ApiRequestError(`GPT 0.1 活动仅支持 ${GPT_PROMO_MODEL_IDS.join('、')}，请选择活动模型`, {
+      code: 'GPT_PROMO_MODELS_UNAVAILABLE', metadata: { invalidModels: [...new Set(invalidModels)] },
+    });
+  }
+  const authToken = getAuthToken();
+  let key = String(apiKey || '').trim();
+  if (key) key = await resolveGptPromoApiKey(authToken, key);
+  else {
+    let pending = pendingGptPromoApiKeys.get(authToken);
+    if (!pending) {
+      pending = resolveGptPromoApiKey(authToken).finally(() => {
+        if (pendingGptPromoApiKeys.get(authToken) === pending) pendingGptPromoApiKeys.delete(authToken);
+      });
+      pendingGptPromoApiKeys.set(authToken, pending);
     }
     key = await pending;
   }

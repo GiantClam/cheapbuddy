@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import * as api from './api.js';
 import { CLAUDE_API_KEY_GROUP_ID, OPENAI_API_KEY_GROUP_ID } from './key-groups.js';
 import { modelCatalog } from './models.js';
@@ -81,7 +82,7 @@ test('does not create alternate credentials after an authorization failure', asy
 
 const sharedBaseUrl = 'https://api.example.test/v1';
 const sharedModels = [{ id: 'gpt-6-sol' }, { id: 'claude-sonnet-5-5', channelId: 'claude' }];
-const sharedGroup = { id: 9, platform: 'composite', status: 'active' };
+const sharedGroup = { id: 9, name: 'Shared', platform: 'composite', status: 'active', rate_multiplier: 0.6 };
 
 function mockSharedKeyApi(t, { keys = [], groups = [sharedGroup], modelIds = sharedModels.map(({ id }) => id), respond } = {}) {
   const calls = [];
@@ -540,5 +541,313 @@ test('rejects malformed group metadata and null catalogs with actionable errors'
       (error) => error.code === 'INVALID_MODEL_CATALOG',
     );
     assert.equal(calls.length, 1);
+  });
+});
+
+const promoGroup = { id: 137, name: 'GPT 0.1 promotion', platform: 'openai', status: 'active', rate_multiplier: 0.1 };
+const promoModels = ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'].map((id) => ({ id }));
+const promoOptions = { baseUrl: sharedBaseUrl, models: promoModels };
+const promoKey = { key: 'promo-key', group_id: promoGroup.id, status: 'active' };
+const promoCall = (options = {}) => api.getOrCreateGptPromoApiKey({ ...promoOptions, ...options });
+
+function mockPromoKeyApi(t, { groups = [promoGroup], modelIds = promoModels.map(({ id }) => id), respond, ...options } = {}) {
+  return mockSharedKeyApi(t, { ...options, groups, modelIds, respond: async (url, request) => {
+    const override = await respond?.(url, request);
+    if (override) return override;
+    if (request.method !== 'POST') return undefined;
+    const { group_id } = JSON.parse(request.body);
+    const key = group_id === sharedGroup.id ? 'created-composite-key' : 'created-promo-key';
+    return new Response(JSON.stringify({ data: { key, group_id, status: 'active' } }));
+  } });
+}
+
+async function apiWithPromoGroupId(groupId) {
+  let source = await readFile(new URL('./api.js', import.meta.url), 'utf8');
+  for (const dependency of ['./affiliate.js', './key-groups.js']) {
+    source = source.replaceAll(`'${dependency}'`, JSON.stringify(new URL(dependency, import.meta.url).href));
+  }
+  source = source.replaceAll('import.meta.env', `(${JSON.stringify({ VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID: groupId })})`);
+  return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+}
+
+test('excludes the configured promotion group from shared discovery without relying on nested pricing metadata', async (t) => {
+  const configuredApi = await apiWithPromoGroupId(String(promoGroup.id));
+  for (const fields of [{}, { rate_multiplier: 0.6 }, { id: undefined }]) {
+    await t.test(JSON.stringify(fields), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, { keys: [
+        { ...promoKey, group: { id: promoGroup.id, platform: 'composite', status: 'active', ...fields } },
+        { key: 'shared-key', group_id: sharedGroup.id, status: 'active', group: sharedGroup },
+      ] });
+      assert.equal(await configuredApi.getOrCreateSharedApiKey({
+        baseUrl: sharedBaseUrl, models: sharedModels,
+      }), 'shared-key');
+      assert.equal(calls.at(-1).options.headers.Authorization, 'Bearer shared-key');
+      assert.ok(calls.every(({ options }) => !options.method || options.method === 'GET'));
+    });
+  }
+});
+
+test('resolves lean composite key groups against authoritative groups before choosing shared credentials', async (t) => {
+  const promotion = { ...promoGroup, platform: 'composite' };
+  for (const fields of [{}, { name: promoGroup.name }, { rate_multiplier: 0.1 }]) {
+    await t.test(JSON.stringify(fields), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, {
+        keys: [
+          { ...promoKey, group: { id: promotion.id, platform: 'composite', status: 'active', ...fields } },
+          { key: 'shared-key', group_id: sharedGroup.id, status: 'active', group: { id: sharedGroup.id, platform: 'composite', status: 'active' } },
+        ],
+        groups: { items: [promotion, sharedGroup] },
+      });
+      assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels }), 'shared-key');
+      assert.deepEqual(calls.map(({ url }) => url), [
+        '/api/v1/keys?page=1&page_size=20', '/api/v1/groups/available', `${sharedBaseUrl}/models`,
+      ]);
+      assert.equal(calls.at(-1).options.headers.Authorization, 'Bearer shared-key');
+      assert.ok(calls.every(({ options }) => !options.method || options.method === 'GET'));
+    });
+  }
+});
+
+test('refuses ambiguous lean composite credentials when authoritative pricing cannot identify the group', async (t) => {
+  const leanGroup = { id: promoGroup.id, platform: 'composite', status: 'active' };
+  for (const groups of [[], [leanGroup], [{ ...leanGroup, rate_multiplier: 0.1 }], [{ ...leanGroup, rate_multiplier: '' }]]) {
+    await t.test(JSON.stringify(groups), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, { groups, keys: [{ ...promoKey, group: leanGroup }] });
+      await assert.rejects(api.getOrCreateSharedApiKey({ validateModels: false }),
+        (error) => error.code === 'SHARED_API_KEY_GROUP_UNAVAILABLE');
+      assert.deepEqual(calls.map(({ url }) => url), ['/api/v1/keys?page=1&page_size=20', '/api/v1/groups/available']);
+      assert.ok(calls.every(({ options }) => !options.method || options.method === 'GET'));
+    });
+  }
+});
+
+test('preserves authorization failures while resolving lean shared group metadata', async (t) => {
+  for (const status of [401, 403]) await t.test(String(status), async (subtest) => {
+    const calls = mockSharedKeyApi(subtest, {
+      keys: [{ key: 'shared-key', group_id: sharedGroup.id, status: 'active', group: { id: sharedGroup.id, platform: 'composite', status: 'active' } }],
+      respond: (url) => url.includes('/groups/available') ? new Response('{}', { status }) : undefined,
+    });
+    await assert.rejects(api.getOrCreateSharedApiKey({ validateModels: false }), (error) => error.status === status);
+    assert.deepEqual(calls.map(({ url }) => url), ['/api/v1/keys?page=1&page_size=20', '/api/v1/groups/available']);
+  });
+});
+
+test('does not bypass lean shared key limits after authoritative group classification', async (t) => {
+  const leanGroup = { id: sharedGroup.id, platform: 'composite', status: 'active' };
+  const otherGroup = { ...sharedGroup, id: 10 };
+  for (const fields of [{ status: 'disabled' }, { expires_at: '2020-01-01T00:00:00Z' }, { quota: 1, quota_used: 1 }, { group: { ...leanGroup, status: 'disabled' } }, { group: { ...leanGroup, id: 10 } }]) {
+    await t.test(JSON.stringify(fields), async (subtest) => {
+      const calls = mockSharedKeyApi(subtest, {
+        groups: [sharedGroup, otherGroup],
+        keys: [
+          { key: 'limited-key', group_id: sharedGroup.id, group: leanGroup, status: 'active', ...fields },
+          ...(fields.status === 'disabled' ? [] : [{ key: 'other-key', group_id: otherGroup.id, group: otherGroup, status: 'active' }]),
+        ],
+      });
+      await assert.rejects(api.getOrCreateSharedApiKey({ validateModels: false }), (error) => error.code === 'API_KEY_UNAVAILABLE');
+      assert.equal(calls.filter(({ url }) => url.includes('/groups/available')).length, 1);
+      assert.ok(calls.every(({ options }) => !options.method || options.method === 'GET'));
+    });
+  }
+});
+
+test('discovers an authorized GPT 0.1 group and creates only its dedicated key', async (t) => {
+  for (const platform of ['openai', 'composite']) await t.test(platform, async (subtest) => {
+    const groups = [{ ...promoGroup, id: 31, rate_multiplier: 0.6 }, { ...promoGroup, platform, rate_multiplier: '0.1' }];
+    const calls = mockPromoKeyApi(subtest, { groups: platform === 'composite' ? { items: groups } : groups });
+    assert.equal(await promoCall(), 'created-promo-key');
+    assert.deepEqual(JSON.parse(calls.find(({ options }) => options.method === 'POST').options.body), {
+      name: 'CheapBuddy GPT Promo', group_id: promoGroup.id,
+    });
+    assert.equal(calls.filter(({ options }) => options.method === 'POST').length, 1);
+    assert.equal(calls[0].url, '/api/v1/groups/available');
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer account-token');
+    assert.equal(calls.at(-1).options.headers.Authorization, 'Bearer created-promo-key');
+  });
+});
+
+test('reads every key page and prefers an unexpired, unexhausted active promotion key', async (t) => {
+  const keys = [
+    { ...promoKey, key: 'shared-key', group_id: 9 }, { ...promoKey, status: 'disabled' },
+    { ...promoKey, expires_at: '2020-01-01T00:00:00Z' }, { ...promoKey, quota: 1, quota_used: 1 },
+    { ...promoKey, quota: 10, quota_used: 2, expires_at: '2099-01-01T00:00:00Z', allowed_models: ['gpt-6-astra'] },
+  ];
+  const original = structuredClone(keys);
+  const calls = mockPromoKeyApi(t, { respond: (url) => {
+    if (!url.includes('/keys?')) return undefined;
+    const page = Number(new URL(url, 'https://console.example.test').searchParams.get('page'));
+    return new Response(JSON.stringify({ data: { items: page === 1 ? keys.slice(0, 4) : keys.slice(4), total: 5 } }));
+  } });
+  assert.equal(await promoCall({ models: [promoModels[0]] }), 'promo-key');
+  assert.deepEqual(keys, original);
+  assert.equal(calls.filter(({ url }) => url.includes('/keys?')).length, 2);
+  assert.ok(calls.every(({ options }) => !options.method));
+});
+
+test('validates supplied keys against the authorized promotion group even when only displaying them', async (t) => {
+  for (const [key, fields, expected] of [
+    [' promo-key ', {}, 'promo-key'], ['shared-key', { key: 'shared-key', group_id: 9 }, 'GPT_PROMO_API_KEY_GROUP_MISMATCH'],
+    ['unknown-key', {}, 'GPT_PROMO_API_KEY_GROUP_MISMATCH'], ['promo-key', { status: 'disabled' }, 'API_KEY_UNAVAILABLE'],
+    ['promo-key', { group: { ...promoGroup, id: 9 } }, 'API_KEY_UNAVAILABLE'],
+  ]) await t.test(key + expected, async (subtest) => {
+    const calls = mockPromoKeyApi(subtest, { keys: [{ ...promoKey, ...fields }] });
+    const pending = promoCall({ apiKey: key, validateModels: false, models: [] });
+    if (expected === 'promo-key') assert.equal(await pending, expected);
+    else await assert.rejects(pending, (error) => error.code === expected);
+    assert.ok(calls.every(({ url, options }) => url !== `${sharedBaseUrl}/models` && !options.method));
+  });
+});
+
+test('fails closed for unavailable, invalid, or ambiguous promotion groups', async (t) => {
+  const unavailable = 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE';
+  for (const [groups, code] of [
+    [[], unavailable], [{ items: 'invalid' }, unavailable], [[{ ...promoGroup, rate_multiplier: 0.6 }], unavailable],
+    [[{ ...promoGroup, platform: 'anthropic' }], unavailable], [[{ ...promoGroup, status: 'disabled' }], unavailable],
+    [[{ ...promoGroup, name: 'General 0.1' }], unavailable], [[{ ...promoGroup, id: 0 }], unavailable],
+    [[promoGroup, { ...promoGroup, id: 138 }], 'GPT_PROMO_API_KEY_GROUP_AMBIGUOUS'],
+  ]) await t.test(JSON.stringify(groups), async (subtest) => {
+    const calls = mockPromoKeyApi(subtest, { groups });
+    await assert.rejects(promoCall({ validateModels: false }), (error) => error.code === code);
+    assert.equal(calls.length, 1);
+  });
+});
+
+test('supports an explicit authorized promotion group without accepting invalid rate, status, or platform', async (t) => {
+  for (const [configured, groups, expected] of [
+    ['137', [promoGroup, { ...promoGroup, id: 138 }], 'created-promo-key'],
+    ['137', [{ ...promoGroup, name: 'Explicit activity group' }], 'created-promo-key'],
+    ['bad', [promoGroup], 'INVALID_GPT_PROMO_API_KEY_GROUP'], ['0', [promoGroup], 'INVALID_GPT_PROMO_API_KEY_GROUP'],
+    ['1.1', [promoGroup], 'INVALID_GPT_PROMO_API_KEY_GROUP'], ['138', [promoGroup], 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE'],
+    ...[{ rate_multiplier: 0.6 }, { status: 'disabled' }, { platform: 'anthropic' }]
+      .map((fields) => ['137', [{ ...promoGroup, ...fields }], 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE']),
+  ]) await t.test(configured + JSON.stringify(groups), async (subtest) => {
+    const configuredApi = await apiWithPromoGroupId(configured);
+    const calls = mockPromoKeyApi(subtest, { groups });
+    const pending = configuredApi.getOrCreateGptPromoApiKey(promoOptions);
+    if (expected === 'created-promo-key') assert.equal(await pending, expected);
+    else await assert.rejects(pending, (error) => error.code === expected);
+    assert.equal(calls.filter(({ options }) => options.method === 'POST').length, expected === 'created-promo-key' ? 1 : 0);
+  });
+});
+
+test('rejects every non-promotion model before reading keys or checking model permissions', async (t) => {
+  for (const models of [
+    [{ id: 'claude-opus-5' }], [{ id: 'gemini-nano-banana-3' }], [{ id: 'gpt-6-sol' }],
+    [...promoModels, { id: 'gpt-6.1-sol', providerModelId: 'gpt-6-astra' }], [{ id: '' }], null, 'gpt-6-astra',
+  ]) for (const validateModels of [true, false]) await t.test(JSON.stringify({ models, validateModels }), async (subtest) => {
+    const calls = mockPromoKeyApi(subtest);
+    await assert.rejects(promoCall({ models, validateModels, apiKey: 'promo-key' }), (error) => error.code === 'GPT_PROMO_MODELS_UNAVAILABLE');
+    assert.equal(calls.length, 0);
+  });
+  const calls = mockPromoKeyApi(t, { keys: [promoKey] });
+  await assert.rejects(promoCall({ models: [] }), (error) => error.code === 'GPT_PROMO_MODELS_UNAVAILABLE');
+  assert.equal(calls.length, 0);
+  assert.equal(await api.getOrCreateGptPromoApiKey({ validateModels: false }), 'promo-key');
+  assert.ok(calls.every(({ url }) => url !== `${sharedBaseUrl}/models`));
+});
+
+test('never widens restrictions, switches keys, or creates replacements after a promotion model denial', async (t) => {
+  for (const existing of [true, false]) await t.test(String(existing), async (subtest) => {
+    const keys = existing ? [{ ...promoKey, allowed_models: ['gpt-6-astra'] }, { ...promoKey, key: 'alternate-key' }] : [];
+    const original = structuredClone(keys);
+    const calls = mockPromoKeyApi(subtest, { keys, modelIds: ['gpt-6-astra'] });
+    await assert.rejects(promoCall(), (error) => error.code === 'API_KEY_MODELS_UNAVAILABLE'
+      && error.metadata.missingModels.includes('gpt-6.2-sol'));
+    assert.deepEqual(keys, original);
+    assert.equal(calls.filter(({ options }) => options.method === 'POST').length, existing ? 0 : 1);
+    assert.equal(calls.at(-1).options.headers.Authorization, existing ? 'Bearer promo-key' : 'Bearer created-promo-key');
+    assert.ok(calls.every(({ options }) => !['PATCH', 'PUT', 'DELETE'].includes(options.method)));
+  });
+});
+
+test('preserves authorization and catalog failures without issuing alternate promotion credentials', async (t) => {
+  for (const [path, response, code] of [
+    ['/groups/available', () => new Response('{}', { status: 403 }), 403],
+    ['/keys?', () => new Response('{}', { status: 401 }), 401],
+    ['/models', () => new Response('{}', { status: 403 }), 403],
+    ['/models', () => new Response('null'), 'INVALID_MODEL_CATALOG'],
+    ['/models', () => { throw new TypeError('network unavailable'); }, 'network unavailable'],
+  ]) await t.test(path + code, async (subtest) => {
+    const calls = mockPromoKeyApi(subtest, { keys: [promoKey], respond: (url) => url.includes(path) ? response() : undefined });
+    await assert.rejects(promoCall(), (error) => error.code === code || error.status === code || error.message === code);
+    assert.ok(calls.every(({ options }) => !options.method));
+  });
+});
+
+test('does not bypass exhausted, expired, disabled, or inconsistent promotion key limits', async (t) => {
+  for (const fields of [{ quota: 1, quota_used: 1 }, { expires_at: '2020-01-01T00:00:00Z' },
+    { status: 'disabled' }, { group: { ...promoGroup, status: 'disabled' } },
+    { group: { ...promoGroup, platform: 'anthropic' } }, { group: { ...promoGroup, rate_multiplier: 0.6 } },
+    { group: { ...promoGroup, id: promoGroup.id + 1 } },
+  ]) await t.test(JSON.stringify(fields), async (subtest) => {
+    const calls = mockPromoKeyApi(subtest, { keys: [{ ...promoKey, ...fields }] });
+    await assert.rejects(promoCall(), (error) => error.code === 'API_KEY_UNAVAILABLE');
+    assert.equal(calls.length, 2);
+  });
+});
+
+test('shares promotion creation while independently validating each concurrent model selection', async (t) => {
+  const calls = mockPromoKeyApi(t, { modelIds: ['gpt-6-astra'] });
+  const results = await Promise.allSettled([
+    promoCall({ models: [promoModels[0]] }), promoCall(), promoCall({ models: [], validateModels: false }),
+  ]);
+  assert.equal(results[0].value, 'created-promo-key');
+  assert.equal(results[1].reason.code, 'API_KEY_MODELS_UNAVAILABLE');
+  assert.equal(results[2].value, 'created-promo-key');
+  for (const path of ['/groups/available', '/keys?', '/api/v1/keys']) {
+    assert.equal(calls.filter(({ url }) => path === '/api/v1/keys' ? url === path : url.includes(path)).length, 1);
+  }
+  assert.equal(calls.filter(({ url }) => url === `${sharedBaseUrl}/models`).length, 2);
+});
+
+test('clears failed and successful promotion discovery so later calls recheck authorization', async (t) => {
+  let forbidden = true;
+  const calls = mockPromoKeyApi(t, { keys: [promoKey], respond: (url) => url.includes('/groups/available') && forbidden
+    ? new Response('{}', { status: 403 }) : undefined });
+  const failures = await Promise.allSettled([promoCall(), promoCall()]);
+  assert.ok(failures.every(({ reason }) => reason.status === 403));
+  forbidden = false;
+  assert.equal(await promoCall(), 'promo-key');
+  assert.equal(await promoCall(), 'promo-key');
+  assert.equal(calls.filter(({ url }) => url.includes('/groups/available')).length, 3);
+});
+
+test('isolates concurrent shared 0.6 and GPT 0.1 credentials for both existing and new keys', async (t) => {
+  for (const existing of [true, false]) await t.test(String(existing), async (subtest) => {
+    const promotion = { ...promoGroup, platform: 'composite' };
+    const shared = { ...sharedGroup, name: 'Shared', rate_multiplier: 0.6 };
+    const keys = existing ? [{ ...promoKey, group: promotion }, { key: 'shared-key', group_id: shared.id, status: 'active', group: shared }] : [];
+    const calls = mockPromoKeyApi(subtest, { keys, groups: [promotion, shared], modelIds: [...promoModels, ...sharedModels].map(({ id }) => id) });
+    const result = await Promise.all([promoCall(), api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels })]);
+    assert.deepEqual(result, existing ? ['promo-key', 'shared-key'] : ['created-promo-key', 'created-composite-key']);
+    assert.equal(calls.filter(({ options }) => options.method === 'POST').length, existing ? 0 : 2);
+  });
+});
+
+test('isolates promotion discovery by account and captures the account token through creation', async (t) => {
+  const calls = mockPromoKeyApi(t, { respond: (url, options) => options.method === 'POST'
+    ? new Response(JSON.stringify({ data: { key: options.headers.Authorization, group_id: promoGroup.id } })) : undefined });
+  let token = 'account-a';
+  globalThis.window.localStorage.getItem = () => token;
+  const first = promoCall({ validateModels: false });
+  token = 'account-b';
+  const second = promoCall({ validateModels: false });
+  assert.deepEqual(await Promise.all([first, second]), ['Bearer account-a', 'Bearer account-b']);
+  for (const account of ['account-a', 'account-b']) {
+    assert.equal(calls.filter(({ options }) => options.headers.Authorization === `Bearer ${account}`).length, 3);
+  }
+});
+
+test('accepts partial key group metadata and rejects credentials created for the wrong group', async (t) => {
+  await t.test('partial metadata', async (subtest) => {
+    mockPromoKeyApi(subtest, { keys: [{ ...promoKey, group: { id: promoGroup.id, status: 'active' } }] });
+    assert.equal(await promoCall(), 'promo-key');
+  });
+  await t.test('wrong creation group', async (subtest) => {
+    const calls = mockPromoKeyApi(subtest, { respond: (url, options) => options.method === 'POST'
+      ? new Response(JSON.stringify({ data: { key: 'wrong-key', group_id: 9, status: 'active' } })) : undefined });
+    await assert.rejects(promoCall(), (error) => error.code === 'API_KEY_UNAVAILABLE');
+    assert.equal(calls.filter(({ options }) => options.method === 'POST').length, 1);
+    assert.ok(calls.every(({ url }) => url !== `${sharedBaseUrl}/models`));
   });
 });

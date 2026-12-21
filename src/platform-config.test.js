@@ -50,6 +50,21 @@ const options = {
   baseUrl: 'https://api.cheapbuddy.cc/v1/',
   models: selectedModels,
 };
+
+test('generates Nano Banana 3 image metadata with the Chat Completions endpoint', () => {
+  const image = modelCatalog.find(({ id }) => id === 'gemini-nano-banana-3');
+  assert.ok(image);
+  for (const platformId of ['workbuddy', 'opencode', 'codex']) {
+    assert.ok(platformHelpers.getModelsForPlatform(platformId, modelCatalog).includes(image));
+    const artifact = createPlatformArtifact(platformId, { ...options, models: [selectedModels[0], image] });
+    assert.deepEqual(artifact.mediaModels, [{ id: image.id, modality: 'image', endpointPath: '/chat/completions' }]);
+    assert.match(buildInstallPrompt(artifact, 'zh'), /gemini-nano-banana-3.*\/chat\/completions/);
+    assert.match(buildInstallPrompt(artifact, 'en'), /gemini-nano-banana-3.*\/chat\/completions/);
+    const request = platformHelpers.buildConnectionTestRequest(platformId, { baseUrl: options.baseUrl, model: image });
+    assert.equal(request.method, 'GET');
+    assert.equal(request.isValid({ data: [{ id: image.id }] }), true);
+  }
+});
 const singleModelOptions = { ...options, models: [selectedModels[0]] };
 const grokModel = {
   id: 'grok-4.7',
@@ -248,6 +263,26 @@ test('keeps GPT-6 Astra in every generated platform configuration', () => {
   assert.match(codex, /^model = "gpt-6-astra"/m);
 });
 
+test('exports GPT-6.3 Astra with its public ID and token limits', () => {
+  const id = 'gpt-6.3-astra';
+  const model = modelCatalog.find((entry) => entry.id === id);
+  const astraOptions = { ...options, models: [model] };
+
+  const workbuddy = JSON.parse(createPlatformArtifact('workbuddy', astraOptions).content);
+  const opencode = JSON.parse(createPlatformArtifact('opencode', astraOptions).content);
+  const codex = createPlatformArtifact('codex', astraOptions).content;
+
+  assert.deepEqual(workbuddy.availableModels, [id]);
+  assert.equal(workbuddy.models[0].id, id);
+  assert.equal(workbuddy.models[0].maxInputTokens, 922000);
+  assert.equal(workbuddy.models[0].maxOutputTokens, 128000);
+  assert.equal(opencode.model, `cheapbuddy/${id}`);
+  assert.deepEqual(opencode.provider.cheapbuddy.models[id].limit, { context: 922000, output: 128000 });
+  assert.match(codex, /^model = "gpt-6\.3-astra"$/m);
+  assert.match(codex, /^wire_api = "responses"$/m);
+  assert.deepEqual(platformHelpers.getModelsForPlatform('claude', [model]), []);
+});
+
 test('keeps GPT-6.1 Sol in every generated platform configuration', () => {
   const sol61Model = modelCatalog.find(({ id }) => id === 'gpt-6.1-sol');
   const sol61Options = { ...options, models: [sol61Model] };
@@ -321,6 +356,44 @@ test('Kimi K3.1 Pro exports its public ID and native capability limits', () => {
   for (const platformId of ['workbuddy', 'opencode', 'codex']) {
     const request = platformHelpers.buildConnectionTestRequest(platformId, { baseUrl: options.baseUrl, model: kimi });
     assert.equal(request.body.model, 'kimi-k3.1-pro');
+  }
+});
+
+test('exports MiniMax M4 and probes its exact public ID on compatible clients', () => {
+  const id = 'minimax-m4';
+  const model = modelCatalog.find((entry) => entry.id === id);
+  assert.ok(model);
+  const modelOptions = { ...options, models: [model] };
+  const baseUrl = 'https://api.cheapbuddy.cc/v1';
+  const workBuddy = JSON.parse(createPlatformArtifact('workbuddy', modelOptions).content);
+  assert.deepEqual(workBuddy.availableModels, [id]);
+  assert.equal(workBuddy.models[0].id, id);
+  assert.equal(workBuddy.models[0].url, `${baseUrl}/chat/completions`);
+  assert.deepEqual([workBuddy.models[0].maxInputTokens, workBuddy.models[0].maxOutputTokens], [1000000, 32768]);
+
+  const openCode = JSON.parse(createPlatformArtifact('opencode', modelOptions).content);
+  const provider = openCode.provider.cheapbuddy;
+  assert.equal(openCode.model, `cheapbuddy/${id}`);
+  assert.equal(provider.npm, '@ai-sdk/openai-compatible');
+  assert.equal(provider.models[id].id, id);
+  assert.deepEqual(provider.models[id].limit, { context: 1000000, output: 32768 });
+  assert.deepEqual(provider.models[id].modalities, { input: ['text', 'image'], output: ['text'] });
+
+  const codex = createPlatformArtifact('codex', modelOptions).content;
+  assert.match(codex, /^model = "minimax-m4"$/m);
+  assert.match(codex, /^model_context_window = 1000000$/m);
+  assert.match(codex, /^wire_api = "responses"$/m);
+  const codexModels = platformHelpers.getModelsForPlatform('codex', modelCatalog);
+  const codexWithAllModels = createPlatformArtifact('codex', { ...options, models: codexModels });
+  assert.equal(codexWithAllModels.defaultModelId, codexModels[0].id);
+  assert.match(codexWithAllModels.content, /^# Selected CheapBuddy models .*"minimax-m4"/m);
+
+  for (const platformId of ['workbuddy', 'opencode', 'codex']) {
+    assert.ok(platformHelpers.getModelsForPlatform(platformId, modelCatalog).includes(model));
+    const request = platformHelpers.buildConnectionTestRequest(platformId, { model, baseUrl });
+    assert.equal(request.body.model, id);
+    assert.equal(request.body.stream, true);
+    assert.equal(request.url, `${baseUrl}${platformId === 'codex' ? '/responses' : '/chat/completions'}`);
   }
 });
 
@@ -494,6 +567,13 @@ test('a Fable-only Claude config does not invent Opus, Sonnet or Haiku role alia
   assert.equal(config.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, undefined);
 });
 
+test('selecting Haiku assigns its public ID to the Claude Code Haiku role', () => {
+  const haiku = modelCatalog.find(({ id }) => id === 'claude-haiku-5-5');
+  const config = JSON.parse(createPlatformArtifact('claude', { ...claudeOptions, models: [claudeModels[0], haiku] }).content);
+  assert.equal(config.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'claude-haiku-5-5');
+  assert.equal(config.env.ANTHROPIC_MODEL, 'claude-opus-5-5');
+});
+
 test('generates mixed Claude and OpenAI selections with one shared key for every client', () => {
   const mixedModels = [modelCatalog.find(({ id }) => id === 'gpt-6.1-sol'), claudeModels[0]];
   for (const { id } of platformOptions) {
@@ -600,6 +680,22 @@ test('Claude Code only offers Claude models that use Anthropic Messages', () => 
   assert.throws(() => platformHelpers.getModelsForPlatform('unknown', modelCatalog), /platform/i);
 });
 
+test('keeps MiniMax M4 on the compatible adapter when OpenCode uses native Claude', () => {
+  const id = 'minimax-m4';
+  const model = modelCatalog.find((entry) => entry.id === id);
+  assert.ok(model);
+  const mixedOptions = { ...options, models: [claudeModels[0], model], protocol: 'anthropic' };
+  const { provider } = JSON.parse(createPlatformArtifact('opencode', mixedOptions).content);
+  assert.equal(provider.cheapbuddy.models[id].id, id);
+  assert.deepEqual(Object.keys(provider['cheapbuddy-anthropic'].models), [claudeModels[0].id]);
+  const request = platformHelpers.buildConnectionTestRequest('opencode', { ...mixedOptions, model });
+  assert.equal(request.url, 'https://api.cheapbuddy.cc/v1/chat/completions');
+
+  assert.ok(!platformHelpers.getModelsForPlatform('claude', modelCatalog).includes(model));
+  assert.throws(() => createPlatformArtifact('claude', { ...options, models: [model] }), /Anthropic Messages/);
+  assert.throws(() => platformHelpers.buildConnectionTestRequest('claude', { ...options, model }), /Anthropic Messages/);
+});
+
 test('native connection probes keep non-Claude mixed-selection models on compatible OpenCode', () => {
   const request = platformHelpers.buildConnectionTestRequest('opencode', { baseUrl: options.baseUrl, model: selectedModels[0], protocol: 'anthropic' });
   assert.equal(request.url, 'https://api.cheapbuddy.cc/v1/chat/completions');
@@ -668,7 +764,7 @@ test('generated install prompts explain streaming behavior for every client', ()
 
 test('each Claude public ID is preserved by all four generators', () => {
   const claude = modelCatalog.filter(({ id }) => id.startsWith('claude-'));
-  assert.equal(claude.length, 8);
+  assert.equal(claude.length, 9);
   for (const model of claude) {
     for (const { id } of platformOptions) {
       const artifact = createPlatformArtifact(id, { ...claudeOptions, models: [model] });
@@ -692,13 +788,15 @@ test('each Gemini Argon public ID is preserved by compatible config generators',
   }
 });
 
-test('Gemini Carbon is preserved by compatible config generators', () => {
-  const model = modelCatalog.find(({ id }) => id === 'gemini-4-carbon');
-  assert.ok(model);
-  for (const platformId of ['workbuddy', 'opencode', 'codex']) {
-    const artifact = createPlatformArtifact(platformId, { ...options, models: [model] });
-    assert.equal(artifact.defaultModelId, model.id);
-    assert.ok(artifact.content.includes(model.id));
-    assert.deepEqual(artifact.mediaModels, []);
+test('preserves each new PPToken Gemini 4 ID in compatible config generators', () => {
+  for (const id of ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']) {
+    const model = modelCatalog.find((entry) => entry.id === id);
+    assert.ok(model, id);
+    for (const platformId of ['workbuddy', 'opencode', 'codex']) {
+      const artifact = createPlatformArtifact(platformId, { ...options, models: [model] });
+      assert.equal(artifact.defaultModelId, id);
+      assert.ok(artifact.content.includes(id));
+      assert.deepEqual(artifact.mediaModels, []);
+    }
   }
 });

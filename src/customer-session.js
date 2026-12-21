@@ -257,6 +257,7 @@ export function customerSession(site) {
     started = true
     // Avoid a blank page on a slow connection without mounting order views
     // before an account conflict has been resolved.
+    /** @type {HTMLDivElement | undefined} */
     let notice
     const timer = setTimeout(() => {
       if (document.querySelector('[data-customer-conflict]')) return

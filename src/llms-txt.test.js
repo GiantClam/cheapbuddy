@@ -40,6 +40,12 @@ test('llms.txt is generated from modelCatalog and matches the committed file', a
   const sitemap = await readFile(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
   const blogUrls = [...sitemap.matchAll(/<loc>(https:\/\/cheapbuddy\.cc\/blog\/[^<]+)<\/loc>/g)].map((match) => match[1]);
   assert.ok(blogUrls.some((url) => url.endsWith('/blog/deepseek-harness-cheapbuddy')));
+  assert.ok(blogUrls.includes('https://cheapbuddy.cc/blog/gemini-helium'));
+  const guide = await readFile(new URL('../content/blog/gemini-helium.md', import.meta.url), 'utf8');
+  for (const language of guide.split('<!-- en -->')) {
+    assert.ok(language.includes('"model": "gemini-helium"'));
+    assert.ok(language.includes('$0.75') && language.includes('$3.75'));
+  }
   for (const url of blogUrls) assert.ok(text.includes(url), url);
 
   const committed = await readFile(llmsTxtPath, 'utf8');

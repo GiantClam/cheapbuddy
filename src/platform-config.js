@@ -199,7 +199,7 @@ function makeWorkBuddyConfig(models, apiKey, apiBaseUrl) {
 
 function makeClaudeConfig(models, apiKey, apiBaseUrl) {
   const defaultModel = models[0];
-  const familyRoles = Object.fromEntries(['fable', 'opus', 'sonnet'].flatMap((family) => {
+  const familyRoles = Object.fromEntries(['fable', 'opus', 'sonnet', 'haiku'].flatMap((family) => {
     const selected = models.find(({ id }) => id.startsWith(`claude-${family}-`));
     return selected ? [[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, modelWireId(selected)]] : [];
   }));

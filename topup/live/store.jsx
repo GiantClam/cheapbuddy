@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { mainCustomer } from '../../src/main-customer.js';
+import { mainCustomer, topupEnabled } from '../../src/main-customer.js';
 import { ContactImage, Dialog, Faq, Icon, Steps, officialPro, useInitialAnchor } from '../ui.jsx';
 import heroArtwork from '../assets/four-passes.webp';
 import { Page, Support, demo, en, root, t, url, useQuotes } from './ui.jsx';
@@ -25,7 +25,7 @@ function QuoteNotice({ catalog }) {
     <span>{catalog.status === 'loading' ? t('正在获取报价…', 'Checking prices…')
       : catalog.status === 'empty' ? t('当前未开放收款。可以咨询客服，或先模拟体验。', 'Checkout is currently closed. Contact support or try the demo.')
         : t('暂时无法获取报价，收款已暂停。', 'Prices are temporarily unavailable. Checkout is paused.')}</span>
-    {catalog.status !== 'loading' && <button onClick={catalog.reload}><Icon name="retry" size={15} />{t('刷新报价', 'Refresh prices')}</button>}
+    {topupEnabled && catalog.status !== 'loading' && <button onClick={catalog.reload}><Icon name="retry" size={15} />{t('刷新报价', 'Refresh prices')}</button>}
   </div>;
 }
 
@@ -230,16 +230,16 @@ function Store() {
         <div className="alternative-grid">{alternatives.map(item => <Alternative key={item[0]} item={item} />)}</div>
       </section>
       <Steps items={steps} title={t('办理流程', 'How it works')} />
-      <div className="order-guide wrap">
+      {topupEnabled && <div className="order-guide wrap">
         <Icon name="bill" size={24} />
         <div><h3>{t('已下单？查看办理状态', 'Already ordered?')}</h3>
           <p>{t('登录原 CheapBuddy 账号查看本单。网络异常请先查原单，避免重复付款。', 'Sign in with the account you used to order. Check the original order before retrying.')}</p></div>
         <a href={url('orders')} className="btn">{t('查看代充订单', 'My orders')} <Icon name="arrow" /></a>
-      </div>
+      </div>}
       <Faq title={t('常见问题', 'FAQ')} back="#plans" backLabel={t('返回选购', 'Back to plans')} questions={planQuestions} />
       <p className="wrap demo-link"><a href={demo}>{t('仅想了解流程？进入模拟体验，不会扣款', 'Try the demo in Chinese. No payment will be taken.')} <Icon name="arrow" size={16} /></a></p>
     </main>
   </Page>;
 }
 
-mainCustomer.start().then(() => createRoot(root).render(<Store />));
+Promise.resolve(mainCustomer?.start()).then(() => createRoot(root).render(<Store />));
