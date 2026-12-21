@@ -23,6 +23,7 @@ All values below are Railway secrets/configuration, never frontend variables:
 | `RELAY_MODEL_ALIASES_FILE` | JSON file mapping public/catalog model IDs to downstream routing IDs. The target can be an internal Sub2API ID rather than a provider-native ID. The production image includes `config/model-aliases.json` at `/etc/cheapbuddy/config/model-aliases.json`. |
 | `RELAY_MODEL_ALIASES` | Optional JSON object override for the aliases file. When set, it takes precedence over `RELAY_MODEL_ALIASES_FILE`; set to `{}` to disable all aliases. |
 | `RELAY_MODEL_CATALOG_ALLOWLIST` | Optional comma-separated exact model IDs returned by `/v1/models`. This filters discovery only; request routing and media capability configuration remain unchanged. |
+| `RELAY_ENFORCE_MEDIA_MODEL_PERMISSIONS` | Optional boolean, default `false`. When `true`, Relay checks the customer's Sub2API group allowlist through the private CheapBuddy permission endpoint before exposing media discovery, detail, submission or pricing. |
 | `RELAY_PUBLIC_URL` | Optional public origin used for short-lived media URLs; when omitted, Relay derives the origin from the request and trusted proxy headers. |
 | `RELAY_VERIFIED_MODELS` | Comma-separated media models allowed by Relay. |
 | `RELAY_VISIBLE_MEDIA_MODELS` | Optional subset of verified media models shown by `/v1/models`; omitted means all verified models are shown. Hidden verified models remain callable by ID. |
@@ -48,8 +49,25 @@ authenticated `/v1/models/{id}` detail lookup. Optional settings include route a
 CORS, rate limits (including `RELAY_AUTH_RATE_LIMIT`), and cache TTLs. Identity
 cache defaults to `180s`; mapping cache defaults to `30m`.
 Relay reuses a cached identity only after Sub2API has authenticated the same
-request through model discovery. All other media paths
+request through model discovery or media permissions. All other media paths
 validate the key with Sub2API so rotation takes effect before the cache expires.
+
+Before setting `RELAY_ENFORCE_MEDIA_MODEL_PERMISSIONS=true`, configure each
+Sub2API group's exact media model allowlist while preserving its other
+permissions. Relay checks the group allowlist through the authenticated private
+`/api/internal/cheapbuddy/media-model-permissions` endpoint, independently of
+the public text catalog and provider mappings. Global Relay verification and
+billing maps still apply; they do not grant customer access. A media model
+absent from the customer's group is excluded from discovery and rejected with
+`403` for detail, submission (including `/v1/chat/completions`) and pricing
+before shadow identity creation, NewAPI requests or wallet holds. Permission
+lookup `401`, `403` and `429` responses retain their public error semantics;
+all other failures fail closed with `502`. No authorized media IDs means model
+discovery skips the NewAPI shadow catalog and preserves the existing text rows.
+Hidden verified models still require an exact group allowlist ID to remain
+callable.
+The switch does not change task ownership checks, polling, downloads or media
+uploads. Leave it unset or `false` to preserve legacy media access.
 
 `RELAY_MEDIA_CAPABILITIES_BY_MODEL` maps verified model IDs to explicit media
 capabilities, for example
@@ -57,6 +75,36 @@ capabilities, for example
 Capabilities from text, media, model-detail, and override metadata are merged
 so a model exposed through more than one API surface remains available in each
 compatible ComfyUI node.
+
+For `gemini-nano-banana-3`, append that exact NewAPI model ID to the existing
+`RELAY_VERIFIED_MODELS`, reservation, multiplier, and billing maps. The
+`.env.example` reservation of `100000` is an illustrative hold, not a confirmed
+provider price; use the deployment's verified reservation and media multiplier.
+If `RELAY_VISIBLE_MEDIA_MODELS` or `RELAY_MODEL_CATALOG_ALLOWLIST` is set, append
+the same exact ID to those existing lists to make it discoverable. Preserve
+their other entries. Generic upstream rows for this ID are classified as
+`image` with `text_to_image`; provider capabilities and parameter schemas are
+preserved. Classification does not enable an unverified or disabled model.
+
+The 2026-12-10 production channel advertises `openai` and accepts
+`/v1/chat/completions` for Nano image output. Do not advertise
+`/v1/images/generations` for that channel. Production reserves `15000` quota
+units (USD 0.03 at the default `500000` quota/USD) as an operational hold, not a
+per-image price. The native baseline
+pre-consume of `18750` only covers 500 input tokens at ratio 37.5; it does not
+cover image output at completion ratio 4. Final settlement uses actual native
+quota. The hold is not an output limit: unusually large requests can still
+exceed it and require reconciliation. Review it alongside native pricing and
+observed usage before changing the request defaults.
+
+`gpt-6-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, and `gpt-6.3-astra` use the existing
+Sub2API text routes, including `/v1/chat/completions` and `/v1/responses`.
+Keep them out of the verified media registry and media billing maps. A custom
+`RELAY_TEXT_PATHS` must include the text endpoints clients need. If a catalog
+allowlist is configured, include these exact IDs alongside the
+existing permitted models. The GPT `0.1` group ratio and its model
+restriction belong to the configured Sub2API group; Relay forwards the
+customer key and model unchanged and does not select or invent a group ID.
 
 ## Public behavior
 

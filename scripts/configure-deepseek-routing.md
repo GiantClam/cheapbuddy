@@ -14,7 +14,7 @@ Confirm the deployed `RELAY_MODEL_ALIASES_FILE` loads this file. A nonempty `REL
 
 ## Publishing the public model catalog
 
-`cheapbuddy.cc` and `www.cheapbuddy.cc` serve Cloudflare Pages project `cheapbuddy`. The Railway `cheapbuddy` service is a separate frontend origin; deploying it alone does not publish the homepage used by these domains. Build the intended source snapshot with `npm run build`, then publish its `dist` directory with `wrangler pages deploy dist --project-name cheapbuddy --branch main`. Record the source commit when publishing.
+As verified on 2026-12-10, `cheapbuddy.cc` and `www.cheapbuddy.cc` serve the Railway `cheapbuddy` frontend in `production`. Cloudflare Pages project `cheapbuddy` currently lists only `cheapbuddy.pages.dev`; publishing Pages alone does not update these public domains. Deploy the intended frontend source snapshot to Railway and verify the public HTML references its new asset hash. If maintaining the Pages copy, also build with `npm run build` and publish `dist` using `wrangler pages deploy dist --project-name cheapbuddy --branch main`. Record the source commit and any uncommitted source snapshot when publishing.
 
 Deploy the relay configuration separately to Railway service `relay-prod` in `production`. Verify the public domains display `deepseek-flash` / DeepSeek Flash and that the authenticated `/v1/models` catalog authorizes it. Keep the separate canonical 1017 catalog entry selectable; accept the old namespace only for compatibility. Deployment success or a healthy alternate origin alone does not establish that the public model selector was updated.
 

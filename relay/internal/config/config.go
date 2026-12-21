@@ -55,6 +55,8 @@ type Config struct {
 	NewAPIUserPath           string
 	NewAPILoginPath          string
 	NewAPILogPath            string
+
+	EnforceMediaModelPermissions bool
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -78,6 +80,13 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	mediaEnabled := len(verifiedModels) > 0
+	enforceMediaModelPermissions := false
+	if value := strings.TrimSpace(getenv("RELAY_ENFORCE_MEDIA_MODEL_PERMISSIONS")); value != "" {
+		enforceMediaModelPermissions, err = strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("RELAY_ENFORCE_MEDIA_MODEL_PERMISSIONS must be a boolean")
+		}
+	}
 	mediaCapabilities, err := mediaCapabilitiesMap(getenv("RELAY_MEDIA_CAPABILITIES_BY_MODEL"), verifiedModels)
 	if err != nil {
 		return Config{}, err
@@ -166,6 +175,8 @@ func Load(getenv func(string) string) (Config, error) {
 		NewAPIUserPath:           fallback(getenv("NEWAPI_USER_PATH"), "/api/user/"),
 		NewAPILoginPath:          fallback(getenv("NEWAPI_LOGIN_PATH"), "/api/user/login"),
 		NewAPILogPath:            "/api/log/",
+
+		EnforceMediaModelPermissions: enforceMediaModelPermissions,
 	}
 	return c, nil
 }

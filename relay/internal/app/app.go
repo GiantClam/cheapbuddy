@@ -311,13 +311,17 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		s.proxy(w, r, s.Config.Sub2APIURL, apiKey, requestID, nil)
 		return
 	}
+	checkModel := route == routeMediaSubmission && r.Method == http.MethodPost
+	if checkModel && !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
+		return
+	}
 	if !s.allowAnonymousRate(r.Context(), r) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded")
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, false)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, checkModel && s.Config.EnforceMediaModelPermissions)
 	if err != nil {
 		s.log("identity_failed", requestID, "error", err.Error())
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
@@ -531,13 +535,16 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 		writeError(w, http.StatusNotFound, "model_not_found", "Pricing is not available for this model")
 		return
 	}
+	if !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
+		return
+	}
 	metadata, err := mediaPricingMetadata(s.Config, model, r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, false)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, s.Config.EnforceMediaModelPermissions)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
@@ -987,13 +994,44 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 	}
 	textPayload, status, err := s.fetchModelsPayload(r, s.Config.Sub2APIURL, apiKey, requestID)
 	if err != nil {
-		writeModelCatalogError(w, status)
+		if s.Config.EnforceMediaModelPermissions {
+			writeMediaModelCatalogError(w, status)
+		} else {
+			writeModelCatalogError(w, status)
+		}
 		return
 	}
 	textRows, ok := modelRows(textPayload)
 	if !ok {
 		writeError(w, http.StatusBadGateway, "upstream_error", "Invalid model list response")
 		return
+	}
+	sourceModelIDs := map[string]struct{}{}
+	fetchMedia := s.Config.MediaEnabled
+	if s.Config.EnforceMediaModelPermissions {
+		if s.Config.MediaEnabled {
+			var permissionStatus int
+			sourceModelIDs, permissionStatus, err = s.customerMediaPermissions(r, apiKey, requestID, sortedModels(s.Config.VerifiedMediaModels))
+			if err != nil {
+				writeMediaModelCatalogError(w, permissionStatus)
+				return
+			}
+		}
+		if _, media := s.Config.VerifiedMediaModels[modelID]; media {
+			if _, allowed := sourceModelIDs[modelID]; !allowed {
+				writeError(w, http.StatusForbidden, "permission_error", "This API key cannot access this media model")
+				return
+			}
+		}
+		fetchMedia = false
+		if s.Config.MediaEnabled {
+			for id := range sourceModelIDs {
+				if mediaModelConfigured(s.Config, id) {
+					fetchMedia = true
+					break
+				}
+			}
+		}
 	}
 	rows := make([]any, 0, len(textRows))
 	seen := map[string]bool{}
@@ -1013,7 +1051,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 	mediaRows := []any{}
 	mediaToken := ""
 	mediaSeen := map[string]bool{}
-	if s.Config.MediaEnabled {
+	if fetchMedia {
 		identity, identityErr := s.resolveIdentity(r.Context(), apiKey, requestID, true)
 		if identityErr != nil {
 			writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
@@ -1039,6 +1077,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		if !ok {
 			writeError(w, http.StatusBadGateway, "upstream_error", "Invalid media model list response")
 			return
+		}
+		if s.Config.EnforceMediaModelPermissions {
+			mediaRows = filterCatalogRows(mediaRows, sourceModelIDs)
 		}
 	}
 	mediaCatalogModels := make(map[string]struct{})
@@ -1142,6 +1183,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		}
 		rows = append(rows, applyConfiguredMediaCapabilities(item, s.Config.MediaCapabilitiesByModel))
 		seen[id] = true
+	}
+	if s.Config.EnforceMediaModelPermissions {
+		rows = s.filterUnauthorizedMediaModels(rows, sourceModelIDs)
 	}
 	if modelID != "" {
 		if !catalogModelAllowed(s.Config, modelID) {
@@ -1384,6 +1428,12 @@ func classifySub2APITextModel(item map[string]any, mediaCatalogModels, unclassif
 // published as a generic OpenAI-compatible object without its actual modality.
 func applyKnownModelMetadata(item map[string]any) map[string]any {
 	id, _ := item["id"].(string)
+	if id == "gemini-nano-banana-3" {
+		classified := cloneJSONMap(item)
+		classified["type"] = "image"
+		classified["capabilities"] = mergeMetadataValues(classified["capabilities"], []any{"text_to_image"})
+		return classified
+	}
 	if id == "MiniMax-H3" {
 		classified := cloneJSONMap(item)
 		upstreamSchema, _ := item["parameter_schema"].(map[string]any)
@@ -1446,7 +1496,8 @@ func hasKnownModelMetadata(item map[string]any) bool {
 }
 
 func isKnownMediaModelID(id string) bool {
-	return strings.HasPrefix(id, "gpt-image-") ||
+	return id == "gemini-nano-banana-3" ||
+		strings.HasPrefix(id, "gpt-image-") ||
 		strings.HasPrefix(id, "grok-imagine-image") ||
 		strings.HasPrefix(id, "grok-video-") ||
 		id == "grok-image-video"

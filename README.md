@@ -6,6 +6,8 @@
 
 ## 快速访问
 
+配置中心提供「统一分组」与「GPT 活动分组」。GPT 活动分组按官网参考价 0.1 倍计费，仅允许 `gpt-6-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.3-astra`，通道不稳定但便宜，适合允许重试的任务。配置中心从 `/groups/available` 匹配已启用的 GPT 0.1 倍分组，复用或创建该组专属 Key，并在导出前校验模型权限；部署可用 `VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID` 明确指定该组 ID。Claude Code 使用统一分组。`gemini-nano-banana-3` 已列入图片模型目录，通过 OpenAI 兼容 Chat Completions `/v1/chat/completions` 接口输出图片，WorkBuddy 配置会附带该媒体接口说明。
+
 - [CheapBuddy 官网](https://cheapbuddy.cc/)
 - [注册 / 登录](https://cheapbuddy.cc/#account)
 - [文本 / 图片 / 视频 API 文档](https://cheapbuddy.cc/api-docs/)
@@ -182,11 +184,13 @@ Linux：打开或创建 `~/.workbuddy`，按相同方式合并 `models.json`。
 
 下载或复制的文本配置使用同一把已验证的 composite 分组 Key 和全部选中模型。旧单平台 Key 仍按原授权使用；媒体模型继续要求对应媒体授权，不会因为文本模型混选而自动开放。
 
-配置文件包含当前用户的 API Key，只应在自己的电脑上使用，不要转发给他人。OpenAI 通道文本模型使用 `https://api.cheapbuddy.cc/v1/chat/completions`；Claude 稳定通道可用原生 `/v1/messages` 或经服务端转换的 `/v1/chat/completions`、`/v1/responses`；图片模型 `gpt-image-2.6` 和 `gpt-image-2.5` 使用 `/v1/images/generations`，视频模型 `MiniMax-H3` 使用 `/v1/videos`，视频任务完成后通过 `/v1/videos/{video_id}/content` 下载。生产环境由 Railway API 服务承载，Cloudflare Worker 不是业务链路必需组件；部署到其他环境时通过 `VITE_WORKBUDDY_BASE_URL` 覆盖。
+配置文件包含当前用户的 API Key，只应在自己的电脑上使用，不要转发给他人。OpenAI 通道文本模型使用 `https://api.cheapbuddy.cc/v1/chat/completions`；Claude 稳定通道可用原生 `/v1/messages` 或经服务端转换的 `/v1/chat/completions`、`/v1/responses`；图片模型 `gemini-nano-banana-3` 通过 OpenAI 兼容 `/v1/chat/completions` 输出图片，`gpt-image-2.6` 和 `gpt-image-2.5` 使用 `/v1/images/generations`，视频模型 `MiniMax-H3` 使用 `/v1/videos`，视频任务完成后通过 `/v1/videos/{video_id}/content` 下载。生产环境由 Railway API 服务承载，Cloudflare Worker 不是业务链路必需组件；部署到其他环境时通过 `VITE_WORKBUDDY_BASE_URL` 覆盖。
 
 ## Media API quick reference
 
-官网的“图片 / 视频接入”文档与配置中心共用 `src/models.js` 的媒体模型目录。媒体请求继续使用具备媒体权限的现有 CheapBuddy 用户 API Key；Claude 统一接入不新增媒体权限，也不改变下面的媒体请求路径，不要发送到 `/chat/completions`：
+官网的“图片 / 视频接入”文档与配置中心共用 `src/models.js` 的媒体模型目录。媒体请求继续使用具备媒体权限的现有 CheapBuddy 用户 API Key；Claude 统一接入不新增媒体权限。`gemini-nano-banana-3` 通过 OpenAI 兼容 Chat Completions `/v1/chat/completions` 接口输出图片；下面的 GPT Image 和 MiniMax-H3 示例分别使用图片和视频接口。
+
+For `gemini-nano-banana-3`, request image output via the OpenAI-compatible `/v1/chat/completions` endpoint. GPT Image models use `/v1/images/generations`; MiniMax-H3 uses `/v1/videos`.
 
 ```bash
 curl https://api.cheapbuddy.cc/v1/images/generations \
