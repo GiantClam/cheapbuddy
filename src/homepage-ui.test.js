@@ -102,3 +102,20 @@ test('localized Helium examples show the actual standard prices with their sourc
     assert.ok(first.includes(helium.retailPriceUnit));
   }
 });
+
+test('homepage links to the group invitation in both languages and keeps the support QR separate', async () => {
+  const FooterContact = await loadSection('FooterContact');
+  for (const language of ['zh', 'en']) {
+    const t = (key) => translate(language, key);
+    const html = renderToStaticMarkup(React.createElement(FooterContact, { t }));
+    assert.ok(html.includes(language === 'zh' ? '扫码加入微信群' : 'Join our WeChat group'));
+    assert.match(html, /<a [^>]*href="\/wechat-group-qr\.png"[^>]*><img [^>]*src="\/wechat-group-qr\.png"/);
+    assert.match(html, language === 'zh' ? /alt="[^"]*微信群[^"]*"/ : /alt="[^"]*WeChat group[^"]*"/);
+    assert.ok(html.includes('https://x.com/dennis_huangbei'));
+  }
+  assert.ok(source.includes('<FooterContact t={t} />'));
+  assert.doesNotMatch(source, /wechat-contact-qr\.png/);
+  const group = readFileSync(new URL('../public/wechat-group-qr.png', import.meta.url));
+  assert.equal(group.readUInt32BE(16), group.readUInt32BE(20));
+  assert.ok(!group.equals(readFileSync(new URL('../public/wechat-contact-qr.png', import.meta.url))));
+});
