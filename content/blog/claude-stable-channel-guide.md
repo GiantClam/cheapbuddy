@@ -12,7 +12,7 @@ excerpt_en: Keep your CheapBuddy endpoint and API key for Claude models in an au
 
 <!-- zh -->
 
-[Claude Opus 5.6 和 Sonnet 5.6 试用指南](/blog/claude-5-6)包含新模型的 ID、计费示例和连接测试。
+[Claude Opus 5.6 和 Sonnet 5.6 接入指南](/blog/claude-5-6)包含新模型的 ID、计费示例和连接测试。
 ## 保留入口，使用匹配的分组 Key
 
 继续使用 `https://api.cheapbuddy.cc` 和同一个 USD 钱包，但普通 CheapBuddy API Key 只绑定一个分组。Claude 必须使用已授权的 Claude 分组 Key；配置中心会优先复用已有匹配 Key，没有时创建一把 Claude 分组 Key。OpenAI/媒体继续使用对应分组 Key。Anthropic 与 OpenAI-compatible 是同一 Claude 分组的两种协议，不需要为协议各建一把 Key；模型权限与最终扣费由请求所属分组决定。
@@ -100,7 +100,7 @@ curl https://api.cheapbuddy.cc/v1/messages \
 
 <!-- en -->
 
-See the [Claude Opus 5.6 and Sonnet 5.6 preview guide](/blog/claude-5-6) for IDs, costs, and a connection test.
+See the [Claude Opus 5.6 and Sonnet 5.6 setup guide](/blog/claude-5-6) for IDs, costs, and a connection test.
 ## Keep the endpoint and use a matching group key
 
 Keep using `https://api.cheapbuddy.cc` and the same USD wallet, but each ordinary CheapBuddy API key is bound to one group. Claude requests require an authorized Claude-group key. The config center reuses one when available or creates it when needed; OpenAI and media requests keep their corresponding group key. Native Anthropic and OpenAI-compatible are two protocols for the same Claude group, so they do not require separate protocol-specific keys. Explicit model restrictions, quota, expiry, disabled status, and balance checks remain effective.

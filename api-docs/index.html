@@ -45,7 +45,7 @@
           <h2>认证</h2>
           <p>使用 <code>Authorization: Bearer $CHEAPBUDDY_API_KEY</code> 发送 API 请求。</p>
           <h2>Claude：同一个入口与现有 Key，两种协议任选其一</h2>
-          <p>公共根地址为 <code>https://api.cheapbuddy.cc</code>。使用已授权的 Key 试用 Claude Opus 5.6（<code>claude-opus-5-6</code>）和 Claude Sonnet 5.6（<code>claude-sonnet-5-6</code>）。可用模型以该 Key 的 <code>GET /v1/models</code> 返回为准。权限、额度、到期、封禁、余额检查和分组计费以当前账户和分组配置为准。</p>
+          <p>公共根地址为 <code>https://api.cheapbuddy.cc</code>。使用已授权的 Key 调用 Claude Opus 5.6（<code>claude-opus-5-6</code>）和 Claude Sonnet 5.6（<code>claude-sonnet-5-6</code>）。可用模型以该 Key 的 <code>GET /v1/models</code> 返回为准。权限、额度、到期、封禁、余额检查和分组计费以当前账户和分组配置为准。</p>
           <p>按客户端能力选择 Anthropic 原生或 OpenAI-compatible。Chat Completions 和 Responses 属于兼容协议类别，不是第三种协议，也不需要同一次推理同时调用。现有根地址或 <code>/v1</code> Base URL 都可保留，无需 strip-v1 或更换 URL。不同 SDK 追加 <code>/v1/messages</code> 或 <code>/messages</code>；Relay 兼容安全 SDK 路径别名与重复 <code>/v1</code> 形式（如 <code>/v1/v1/messages</code>）。下文使用规范 HTTP 路径，不是要求修改客户端入口。Claude Code 原生示例使用根 Base URL 与 <code>ANTHROPIC_AUTH_TOKEN</code>，值为同一把现有 Key；配置生成器保留用户提供的 URL。</p>
           <h3>Anthropic 原生 API</h3>
           <p>使用 <code>x-api-key: $CHEAPBUDDY_API_KEY</code> 或同一 Key 的 Bearer 认证，任选一种；原生请求携带 <code>anthropic-version: 2023-06-01</code>。</p>

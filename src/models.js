@@ -11,11 +11,10 @@ const claude56Launch = {
   priceCheckedAt: '2026-12-22',
   featured: true,
   onlyReasoning: true,
-  availability: { zh: '试用', en: 'Preview' },
   guidePath: '/blog/claude-5-6',
   description: {
-    zh: '试用期间请求可能超时。建议先用一条简短消息测试连接。',
-    en: 'Preview requests may time out. Test with a short message first',
+    zh: '支持 Claude Code 2.1.290 及以上版本，使用 Messages 接口。',
+    en: 'Use Claude Code 2.1.290 or later with the Messages API',
   },
 };
 

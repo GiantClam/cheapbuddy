@@ -49,6 +49,8 @@ test('llms.txt is generated from modelCatalog and matches the committed file', a
     for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) assert.ok(copy.includes(id));
     assert.ok(copy.includes('/v1/models') && copy.includes('/v1/messages'));
     assert.match(copy, /超时|time out/i);
+    assert.match(copy, /Claude Code.*2\.1\.290/);
+    assert.doesNotMatch(copy, /试用|in preview/i);
   }
   const guide = await readFile(new URL('../content/blog/gemini-helium.md', import.meta.url), 'utf8');
   for (const language of guide.split('<!-- en -->')) {

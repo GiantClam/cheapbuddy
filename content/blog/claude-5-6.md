@@ -4,8 +4,8 @@ category: MODEL GUIDE
 date: 2026-12-22
 readTime: 3
 accent: orange
-title: Claude Opus 5.6 和 Sonnet 5.6 开放试用，怎么选、怎么接入？
-title_en: Claude Opus 5.6 and Claude Sonnet 5.6 in preview
+title: Claude Opus 5.6 和 Sonnet 5.6 已上线，怎么选、怎么接入？
+title_en: Choosing and using Claude Opus 5.6 and Claude Sonnet 5.6
 excerpt: 以代码审查为例，对比两款模型的常规组价格，检查 Key 权限，再用一条 Messages 请求测试连接。
 excerpt_en: Compare the cost of a code review, check model access with your key, and try a short Messages request before switching clients.
 ---
@@ -13,7 +13,7 @@ excerpt_en: Compare the cost of a code review, check model access with your key,
 <!-- zh -->
 ## 先用同一段代码比较
 
-Claude Opus 5.6 和 Claude Sonnet 5.6 已加入 CheapBuddy 的模型列表。两款模型都在试用中，请求可能超时或失败。建议先在一个项目里验证能收到完整回复，再更改日常使用的默认模型。
+Claude Opus 5.6 和 Claude Sonnet 5.6 已在 CheapBuddy 上线。两款模型都已通过 Claude Code 的流式回复测试。请使用 Claude Code 2.1.290 或更高版本，运行 `claude --version` 可以查看当前版本。
 
 如果你每天要审查很多小改动，可以先试 **Sonnet 5.6**。它的输入和输出单价都是 Opus 的一半。遇到需要跨文件追踪的故障，可以把相同的代码和测试交给 **Opus 5.6** 再看一遍，比较两份回答能否指出触发条件、给出可复现的测试。
 
@@ -56,13 +56,13 @@ curl -sS https://api.cheapbuddy.cc/v1/messages \
 打开[官网配置中心](/#guide)，选择常规组和客户端，清空原有勾选后再选择要用的版本。
 
 - **Claude Code** 使用 Messages。只选这两个新模型时，Opus 和 Sonnet 角色会分别对应 5.6。全选时会保留原有默认角色。
-- **WorkBuddy** 使用 Chat Completions。**OpenCode** 可选 Anthropic 原生协议或 OpenAI 兼容协议。
+- **WorkBuddy** 使用 Chat Completions。如果请求返回 503 或超时，可先用 Claude Code 的 Messages 接口。**OpenCode** 可选 Anthropic 原生协议或 OpenAI 兼容协议。
 - **Codex** 使用 Responses。只选一个模型即可将它设为默认模型。
 
 <!-- en -->
 ## Compare the same code change
 
-Claude Opus 5.6 and Claude Sonnet 5.6 are now in the CheapBuddy catalog. Both are in preview. Requests may time out or fail. Check that a short request returns a complete answer before changing your default model.
+Claude Opus 5.6 and Claude Sonnet 5.6 are live on CheapBuddy. Both returned complete streaming replies in our Claude Code tests. Use Claude Code 2.1.290 or later. Run `claude --version` to check your installed version.
 
 For frequent reviews of small changes, start with **Sonnet 5.6**. Its input and output rates are half those of Opus. For a bug that spans several files, give **Opus 5.6** the same code and tests for a second review. Compare the steps each model identifies and run the proposed tests.
 
@@ -105,5 +105,5 @@ If an ID is missing, check the group assigned to the key. If a request times out
 Open the [configuration center](/#guide), choose the standard group and your client, clear the current selection, and select the versions you want.
 
 - **Claude Code** uses Messages. Selecting only these two models assigns the Opus and Sonnet roles to 5.6. Selecting every model keeps the existing family defaults.
-- **WorkBuddy** uses Chat Completions. **OpenCode** supports native Anthropic and OpenAI-compatible requests.
+- **WorkBuddy** uses Chat Completions. If requests time out or return 503, try Claude Code with the Messages API. **OpenCode** supports native Anthropic and OpenAI-compatible requests.
 - **Codex** uses Responses. Select a single model to make it the default.

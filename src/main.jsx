@@ -977,7 +977,7 @@ function HomeOffers({ t, language, launchModel, claudeLaunchActive, homepageProm
     {claudeLaunchActive && <a className="claude-launch" href="/blog/claude-5-6">
       <span className="claude-launch-symbol" aria-hidden="true">✳</span>
       <div>
-        <span className="claude-launch-label">Anthropic · {t('claudePreview')}</span>
+        <span className="claude-launch-label">Anthropic · {t('claudeLaunchLabel')}</span>
         <h2><span>Claude Opus 5.6</span> <span>Claude Sonnet 5.6</span></h2>
       </div>
       <span className="offer-action">{t('claudeGuideLink')} <Icon name="arrow" size={16} /></span>
@@ -1923,8 +1923,7 @@ function HomePage() {
         <div className="model-grid">{homepageModels.map((model) => <article className={`model-card model-card-${model.modality}${model.campaignActive ? ' model-card-campaign' : ''}${isModelRecentlyLaunched(model, campaignNow) ? ' model-card-new' : ''}`} key={model.id}>
           <div className="model-card-top"><ModelMark model={model} /><div className="model-card-labels">
             {isModelRecentlyLaunched(model, campaignNow) && <span className="model-new-badge">NEW</span>}
-            {model.availability ? <span className="model-state">{model.availability[language]}</span>
-              : <span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t(model.campaignId === gptPromotion.id ? 'gptPromotionBadge' : 'campaignModelBadge') : t('available')}</span>}
+            <span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t(model.campaignId === gptPromotion.id ? 'gptPromotionBadge' : 'campaignModelBadge') : t('available')}</span>
           </div></div>
           <div className="model-card-name"><small>{model.vendor} / {model.short}</small><h3>{model.guidePath ? <a href={model.guidePath}>{model.id}</a> : model.seoPath ? <a href={language === 'en' ? model.seoPathEn || model.seoPath : model.seoPath}>{model.id}</a> : model.id}</h3></div><p>{model.description}</p>
           {model.showPricing === false ? <div className="model-api-summary"><span>OpenAI-compatible</span><code>POST /v1{model.endpointPath}</code></div> : <div className="model-prices" title={model.priceUnit}>{model.modality === 'text' ? <><strong>{t('officialModelPrice')}</strong><span>{t('input')} <b>{model.input}</b> / M</span><span>{t('output')} <b>{model.output}</b> / M</span></> : <><span>{model.billingUnit}</span><span><b>{model.input}</b> · <b>{model.output}</b></span></>}</div>}

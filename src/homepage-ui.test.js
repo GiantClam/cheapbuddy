@@ -131,7 +131,8 @@ test('the Claude 5.6 offer links both model names to a bilingual guide while the
     const link = html.match(/<a [^>]*href="\/blog\/claude-5-6"[^>]*>.*?<\/a>/)?.[0] ?? '';
     assert.match(link, /Claude Opus 5\.6/);
     assert.match(link, /Claude Sonnet 5\.6/);
-    assert.match(link, language === 'zh' ? /试用/ : /preview/i);
+    assert.match(link, language === 'zh' ? /上线|上架/ : /live|new models/i);
+    assert.doesNotMatch(link, /试用|preview/i);
     assert.doesNotMatch(link, /sub2api|pptoken/i);
     assert.doesNotMatch(renderToStaticMarkup(React.createElement(HomeOffers, props)), /claude-5-6/);
   }
