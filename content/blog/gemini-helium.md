@@ -43,7 +43,7 @@ curl -sS https://api.cheapbuddy.cc/v1/chat/completions \
 
 ## 一次对话花多少钱
 
-Sub2API 常规组的文本模型按参考价的 5 折计费。GPT 特价组、图片和视频计费保持不变，折扣不叠加。下表是 Gemini Helium 每百万 Token 的美元价格。
+常规组文本模型按官网参考价 5 折计费。GPT 特价组、图片和视频计费保持不变，折扣不叠加。下表是 Gemini Helium 每百万 Token 的美元价格。
 
 | 用量 | 参考价 | 常规组 5 折价 |
 | --- | ---: | ---: |
@@ -88,7 +88,7 @@ Check the last item in `choices[0].message.content`. A useful answer marks both 
 
 ## Estimate a request
 
-Sub2API text models in regular groups cost 50% of their reference rates. Rates for the GPT special group, images, and videos stay the same. Discounts do not stack. Gemini Helium prices below are in USD per million tokens.
+Text models in the standard group cost 50% of official reference rates. Rates for the GPT special group, images, and videos stay the same. Discounts do not stack. Gemini Helium prices below are in USD per million tokens.
 
 | Usage | Reference | Regular group |
 | --- | ---: | ---: |

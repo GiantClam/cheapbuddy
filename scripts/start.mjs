@@ -51,7 +51,7 @@ const server = createServer(async (request, response) => {
 
   if (requestUrl.pathname.startsWith('/api/')) {
     response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    response.end(JSON.stringify({ message: 'Sub2API API is not attached to this frontend service' }));
+    response.end(JSON.stringify({ message: 'API is not available on this frontend service' }));
     return;
   }
 

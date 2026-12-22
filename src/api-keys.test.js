@@ -617,7 +617,7 @@ function mockPromoKeyApi(t, { groups = [promoGroup], modelIds = promoModels.map(
 
 async function apiWithPromoGroupId(groupId) {
   let source = await readFile(new URL('./api.js', import.meta.url), 'utf8');
-  for (const dependency of ['./affiliate.js', './key-groups.js']) {
+  for (const dependency of ['./affiliate.js', './key-groups.js', './public-copy.js']) {
     source = source.replaceAll(`'${dependency}'`, JSON.stringify(new URL(dependency, import.meta.url).href));
   }
   source = source.replaceAll('import.meta.env', `(${JSON.stringify({ VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID: groupId })})`);

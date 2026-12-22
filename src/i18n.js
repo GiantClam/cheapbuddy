@@ -7,8 +7,8 @@ const unchangedPricing = {
   en: 'Rates for the GPT special group, images and videos are unchanged.',
 };
 const standardPricing = {
-  zh: `Sub2API 文本模型常规组按官网参考价 5 折计费。${unchangedPricing.zh}`,
-  en: `Sub2API text models in the standard group cost 50% of official reference rates. ${unchangedPricing.en}`,
+  zh: `常规组文本模型按官网参考价 5 折计费。${unchangedPricing.zh}`,
+  en: `Text models in the standard group cost 50% of official reference rates. ${unchangedPricing.en}`,
 };
 
 export const languages = {
@@ -286,10 +286,10 @@ Object.assign(messages.zh, {
   gptPromotionRate: '官网参考价',
   chooseModelGroup: '选择模型分组',
   workbuddyMediaSelectionHint: 'WorkBuddy 配置需要至少一个文本模型。图片和视频请使用下方媒体 MCP 或原生媒体接口。',
-  modelGroupShared: '常规组 · Sub2API 文本 5 折',
+  modelGroupShared: '常规组文本模型 · 5 折',
   modelGroupGptPromo: 'GPT 特价组 · 1 折',
-  sharedGroupPrice: 'Sub2API 文本模型常规组（5 折）',
-  officialPriceBilling: 'Sub2API 文本模型常规组按官网参考价 5 折计费。GPT 特价组指定模型仍为 1 折，图片和视频计费不变。',
+  sharedGroupPrice: '常规组文本模型（5 折）',
+  officialPriceBilling: '常规组文本模型按官网参考价 5 折计费。GPT 特价组指定模型仍为 1 折，图片和视频计费不变。',
 });
 
 Object.assign(messages.en, {
@@ -304,10 +304,10 @@ Object.assign(messages.en, {
   gptPromotionRate: 'Official reference rate',
   chooseModelGroup: 'Choose a model group',
   workbuddyMediaSelectionHint: 'WorkBuddy config requires at least one text model. Use the media MCP setup below or native media endpoints for images and videos.',
-  modelGroupShared: 'Standard group · 50% off Sub2API text',
+  modelGroupShared: 'Standard group · 50% off text models',
   modelGroupGptPromo: 'GPT special group · 90% off',
-  sharedGroupPrice: 'Sub2API text · Standard group (50% off)',
-  officialPriceBilling: 'Sub2API text models in the standard group cost 50% of official reference rates. The GPT special group stays at 10% for select models. Image and video rates are unchanged.',
+  sharedGroupPrice: 'Standard group · Text models (50% off)',
+  officialPriceBilling: 'Text models in the standard group cost 50% of official reference rates. The GPT special group stays at 10% for select models. Image and video rates are unchanged.',
 });
 
 Object.assign(messages.zh, {
@@ -323,10 +323,10 @@ Object.assign(messages.zh, {
   campaignDuration: 'Claude Opus 5.5 系列享受活动价 · 至 {end}（北京时间）',
   campaignModelBadge: '限时 3 折',
   campaignCustomerPrice: '活动价（官网价 3 折）',
-  homepagePromotionTitle: 'Sub2API 文本模型常规组 · 官网参考价 5 折',
+  homepagePromotionTitle: '常规组文本模型 · 官网参考价 5 折',
   homepagePromotionSavingsLabel: '立省',
   homepagePromotionSavings: '50%',
-  homepagePromotionSaleRate: 'Sub2API 文本模型常规组',
+  homepagePromotionSaleRate: '常规组文本模型',
   homepagePromotionSaleDiscount: '5 折',
   homepagePromotionSalePrices: standardPricing.zh,
   homepagePromotionRegularRate: '计费方式',
@@ -349,10 +349,10 @@ Object.assign(messages.en, {
   campaignDuration: 'Claude Opus 5.5 models receive this rate · Ends {end} China Standard Time',
   campaignModelBadge: '30% for 15 days',
   campaignCustomerPrice: 'Campaign rate (30% of official)',
-  homepagePromotionTitle: 'Sub2API text models · Standard group at 50% of official reference rates',
+  homepagePromotionTitle: 'Standard group · Text models at 50% of official reference rates',
   homepagePromotionSavingsLabel: 'SAVE',
   homepagePromotionSavings: '50%',
-  homepagePromotionSaleRate: 'Sub2API text · Standard group',
+  homepagePromotionSaleRate: 'Standard group · Text models',
   homepagePromotionSaleDiscount: '50%',
   homepagePromotionSalePrices: standardPricing.en,
   homepagePromotionRegularRate: 'Billing method',
@@ -378,7 +378,7 @@ Object.assign(messages.en, {
 Object.assign(messages.zh, {
   adminPickerTitle: '选择管理系统',
   adminPickerIntro: '登录成功。请选择要进入的管理后台。',
-  adminSub2ApiTitle: '进入 Sub2API',
+  adminSub2ApiTitle: '文本模型管理',
   adminSub2ApiDescription: '用户、API Key、余额、渠道与文本模型路由',
   adminNewApiTitle: '进入 NewAPI',
   adminNewApiDescription: 'Provider、媒体模型、倍率与上游调用管理',
@@ -391,7 +391,7 @@ Object.assign(messages.zh, {
 Object.assign(messages.en, {
   adminPickerTitle: 'Choose an admin console',
   adminPickerIntro: 'Your CheapBuddy login succeeded. Choose the system you want to manage.',
-  adminSub2ApiTitle: 'Enter Sub2API',
+  adminSub2ApiTitle: 'Manage text models',
   adminSub2ApiDescription: 'Users, API keys, balance, channels, and text routing',
   adminNewApiTitle: 'Enter NewAPI',
   adminNewApiDescription: 'Providers, media models, multipliers, and upstream calls',
@@ -857,7 +857,7 @@ Object.assign(messages.zh, {
   apiPricingSource: '官方 API 模型价格',
   actualBilling: '扣费方式',
   perModelRates: '按分组和用量',
-  usageExample: 'Sub2API 文本模型常规组 · 5 折',
+  usageExample: '常规组文本模型 · 5 折',
   modelPriceSource: '查看 {model} 价格来源',
   inputOutput: '输入 / 输出 · 每百万 Token',
   transparentBilling: '余额共用 · 模型分开计价',
@@ -897,7 +897,7 @@ Object.assign(messages.en, {
   apiPricingSource: 'Official API model pricing',
   actualBilling: 'Billing method',
   perModelRates: 'Group and usage',
-  usageExample: 'Sub2API text · Standard group at 50% off',
+  usageExample: 'Standard group · Text models at 50% off',
   modelPriceSource: 'View price source for {model}',
   inputOutput: 'Input / output · per 1M tokens',
   transparentBilling: 'Shared balance · model-specific rates',
@@ -1220,15 +1220,15 @@ Object.assign(messages.en, {
 
 Object.assign(messages.zh, {
   sharedModelAccess: 'WorkBuddy、OpenCode 与 Codex 可同时选择 OpenAI 与 Claude 模型，共用同一把 CheapBuddy API Key、Base URL 和 USD 余额；Claude Code 使用 Anthropic Messages 协议，只支持 Claude 模型。',
-  claudeProtocolSupport: 'Claude 提供 Anthropic 或 OpenAI-compatible 两种任选接入协议；Chat Completions 与 Responses 是兼容类别内的接口。Relay 透明转发，协议处理由 Sub2API 提供。',
+  claudeProtocolSupport: 'Claude 支持 Anthropic 和 OpenAI-compatible 两种协议。选择后者时，可使用 Chat Completions 或 Responses 接口。',
   modelAccessRestrictions: 'Key 使用当前所选的已授权分组；模型限制、额度、到期、封禁和余额检查仍由服务端执行。',
   modelGroupSelectionRequired: '当前账号没有可用的统一模型分组，请联系管理员配置 OpenAI 与 Claude 的复合分组及模型权限。',
   chooseAccessProtocol: '选择 Claude 接入协议',
   protocol_anthropic: 'Anthropic 原生',
   'protocol_openai-compatible': 'OpenAI-compatible',
   officialModelPrice: '官方参考价',
-  retailModelPrice: 'Sub2API 文本模型常规组（5 折）',
-  claudePricePolicy: 'Claude 在 Sub2API 文本模型常规组按官网参考价 5 折计费。输入、输出和缓存分别计价，长上下文可能适用不同单价。切换协议不改变分组费率。',
+  retailModelPrice: '常规组文本模型（5 折）',
+  claudePricePolicy: 'Claude 等常规组文本模型按官网参考价 5 折计费。输入、输出和缓存分别计价，长上下文可能适用不同单价。切换协议不改变分组费率。',
   modelShelfLead: '{count} 个模型共用 Base URL 和 USD 余额；配置中心支持同时选择 OpenAI 与 Claude，使用同一把已授权的 API Key。',
   priceNote: `${standardPricing.zh}缓存和上下文长度可能影响 Token 单价。`,
   platform_opencode: 'Anthropic / OpenAI-compatible',
@@ -1243,15 +1243,15 @@ Object.assign(messages.zh, {
 
 Object.assign(messages.en, {
   sharedModelAccess: 'WorkBuddy, OpenCode, and Codex can select OpenAI and Claude models together with one CheapBuddy API key, base URL, and USD balance. Claude Code uses Anthropic Messages and supports Claude models only.',
-  claudeProtocolSupport: 'Claude offers two alternative protocols: Anthropic or OpenAI-compatible. Chat Completions and Responses are interfaces within the compatible category. Relay forwards transparently; Sub2API handles the protocol.',
+  claudeProtocolSupport: 'Claude supports Anthropic and OpenAI-compatible requests. For OpenAI-compatible requests, choose Chat Completions or Responses.',
   modelAccessRestrictions: 'The key uses the selected authorized group. Model restrictions, quotas, expiry, disabled status, and balance checks remain enforced by the server.',
   modelGroupSelectionRequired: 'No shared model group is available for this account. Ask the administrator to configure a composite group with OpenAI and Claude model access.',
   chooseAccessProtocol: 'Choose the Claude access protocol',
   protocol_anthropic: 'Native Anthropic',
   'protocol_openai-compatible': 'OpenAI-compatible',
   officialModelPrice: 'Official reference',
-  retailModelPrice: 'Sub2API text · Standard group (50% off)',
-  claudePricePolicy: 'Claude and other Sub2API text models in the standard group cost 50% of official reference rates. Input, output and cache usage have separate rates. Long contexts may change the price. Switching protocols keeps the same group rate.',
+  retailModelPrice: 'Standard group · Text models (50% off)',
+  claudePricePolicy: 'Claude and other text models in the standard group cost 50% of official reference rates. Input, output and cache usage have separate rates. Long contexts may change the price. Switching protocols keeps the same group rate.',
   modelShelfLead: '{count} models share the base URL and USD balance. Select OpenAI and Claude together in the config center using one authorized API key.',
   priceNote: `${standardPricing.en} Cache and context length can affect token prices.`,
   platform_opencode: 'Anthropic / OpenAI-compatible',

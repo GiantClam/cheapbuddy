@@ -1,5 +1,6 @@
 // Keep user-facing account and announcement requests on the CheapBuddy origin.
 // Deployments can override this for a separate console, but the default remains same-origin.
+import { publicMessage } from './public-copy.js';
 import { normalizeAffiliateCode } from './affiliate.js';
 import { CLAUDE_API_KEY_GROUP_ID, GPT_PROMO_MODEL_IDS, OPENAI_API_KEY_GROUP_ID } from './key-groups.js';
 
@@ -14,7 +15,7 @@ const pendingGptPromoApiKeys = new Map();
 
 export class ApiRequestError extends Error {
   constructor(message, details = {}) {
-    super(message);
+    super(publicMessage(message));
     this.name = 'ApiRequestError';
     this.status = details.status;
     this.code = details.code;

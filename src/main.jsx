@@ -15,6 +15,7 @@ import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGp
 import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, USD_TO_CNY_RATE } from './payment';
 import { formatPublicationDate, getInitialLanguage, setStoredLanguage, translate } from './i18n';
 import { buildConnectionTestRequest, buildInstallPrompt, buildMediaMcpInstallPrompt, createPlatformArtifact, getModelsForPlatform, mediaMcpPlatformOptions, MEDIA_MCPB_DOWNLOAD_PATH, parseConnectionTestResponse, platformOptions } from './platform-config';
+import { publicMessage } from './public-copy.js';
 import { LaunchNotice } from './LaunchNotice';
 import { getUsageBilledTotal, hasTokenBreakdown, isUsageCostReported, mapUsageRecords, mergeUsageModels } from './usage';
 import { getModelsForAccessMode, OPENAI_API_KEY_GROUP_ID } from './key-groups';
@@ -1212,7 +1213,7 @@ function HomePage() {
   }, [referralCode, session.token]);
 
   const notify = (message) => {
-    setToast(message);
+    setToast(publicMessage(message));
     window.setTimeout(() => setToast(''), 2600);
   };
 

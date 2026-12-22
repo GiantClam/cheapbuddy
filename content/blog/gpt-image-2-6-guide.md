@@ -67,7 +67,7 @@ GPT Image 2.6 更适合需要快速从文字进入视觉迭代的任务：
 
 ### 为什么请求返回 400？
 
-先检查模型 ID、`prompt`、`size` 和认证头。当前 PPToken 路由对部分图片扩展参数有自己的支持范围，遇到供应商不接受的字段时，先删除可选字段，只保留最短请求验证链路。
+先检查模型 ID、`prompt`、`size` 和认证头。如果接口提示不支持某个扩展参数，先删除可选字段。确认最小请求成功后，再逐个加回。
 
 ### 可以用 `n` 一次生成多张吗？
 
@@ -140,7 +140,7 @@ For tasks that require consistent brand elements, identities, or product appeara
 
 ### Why did the request return 400?
 
-Check the model ID, `prompt`, `size`, and authorization header first. The PPToken route supports a specific set of optional image fields. Remove optional fields and retry the smallest valid request when a provider rejects an extension.
+Check the model ID, `prompt`, `size`, and authorization header first. If the API rejects an optional field, retry with only the required fields. Once the request succeeds, add optional fields back one at a time.
 
 ### Can `n` generate multiple images?
 

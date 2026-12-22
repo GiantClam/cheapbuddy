@@ -164,6 +164,6 @@ test('production static server serves model pages and preserves missing-resource
     const response = await fetch(`http://127.0.0.1:${port}/api/v1/settings`);
     assert.equal(response.status, 404);
     assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
-    assert.deepEqual(await response.json(), { message: 'Sub2API API is not attached to this frontend service' });
+    assert.deepEqual(await response.json(), { message: 'API is not available on this frontend service' });
   });
 });

@@ -1,3 +1,5 @@
+import { publicMessage } from './public-copy.js';
+
 export function localizedAnnouncementField(announcement, field, language) {
   const normalizedLanguage = String(language || '').toLowerCase();
   const preferredSuffix = normalizedLanguage.startsWith('zh') ? 'zh' : 'en';
@@ -6,7 +8,8 @@ export function localizedAnnouncementField(announcement, field, language) {
   const fallback = String(announcement?.[`${field}_${fallbackSuffix}`] || '').trim();
   const legacy = String(announcement?.[field] || '').trim();
 
-  return preferred || fallback || legacy;
+  const body = field === 'content' ? announcement?.content_md || announcement?.body : '';
+  return publicMessage(preferred || fallback || legacy || body).trim();
 }
 
 export function localizedAnnouncementTitle(announcement, language) {

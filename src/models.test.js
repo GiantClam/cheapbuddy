@@ -154,7 +154,7 @@ test('publishes PPToken Gemini Argon variants as OpenAI-compatible text models',
     assert.equal(model.modality, 'text');
     assert.equal(model.endpointPath, '/chat/completions');
     assert.equal(model.priceStatus, 'unverified');
-    assert.equal(model.priceSourceUrl, 'https://api.pptoken.cc/');
+    assert.equal(model.priceSourceUrl, undefined);
     assert.equal(model.input, '待核验');
     assert.equal(model.output, '待核验');
     assert.equal(model.supportsImages, false);
@@ -283,7 +283,6 @@ test('verified token rates use official values and unavailable rates stay explic
     assert.equal(model.priceStatus, 'unverified');
     assert.equal(model.input, '待核验');
     assert.equal(model.output, '待核验');
-    assert.ok(model.priceSourceUrl);
   }
   for (const id of ['glm-5.3', 'glm-5.3-flash']) {
     const model = modelCatalog.find((item) => item.id === id);
@@ -533,7 +532,7 @@ test('localization keeps unverified prices and unpublished image prices out of m
 
   assert.equal(unverifiedEn.input, '待核验');
   assert.equal(unverifiedEn.output, '待核验');
-  assert.equal(unverifiedEn.priceUnit, 'Upstream PPToken pricing not verified');
+  assert.equal(unverifiedEn.priceUnit, 'Pricing not yet verified');
   assert.equal(imageZh.showPricing, false);
   assert.equal(imageChinese.showPricing, false);
   assert.equal(imageZh.priceUnit, undefined);

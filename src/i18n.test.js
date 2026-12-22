@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatPublicationDate, getInitialLanguage, setStoredLanguage, translate } from './i18n.js';
 
-test('only the Sub2API text standard group gets the half-price offer in both languages', () => {
+test('only standard-group text models get the half-price offer in both languages', () => {
   for (const language of ['zh', 'en']) {
     const t = (key) => translate(language, key);
     const zh = language === 'zh';
@@ -15,7 +15,8 @@ test('only the Sub2API text standard group gets the half-price offer in both lan
       t('homepagePromotionTitle') + ' ' + t('homepagePromotionDuration'),
       t('pricingLead'), t('officialPriceBilling'), t('priceNote'), t('homeDescription'), t('homepagePromotionSalePrices'),
     ]) {
-      assert.match(copy, zh ? /Sub2API 文本模型常规组/ : /Sub2API text models/i);
+      assert.match(copy, zh ? /常规组文本模型/ : /text models/i);
+      assert.doesNotMatch(copy, /sub2api|pptoken/i);
       if (!zh) assert.match(copy, /standard group/i);
       assert.match(copy, zh ? /官网参考价 5 折/ : /50% of official reference (?:prices|rates)/i);
       assert.match(copy, zh ? /GPT 特价组/ : /GPT special group/i);
@@ -29,8 +30,9 @@ test('only the Sub2API text standard group gets the half-price offer in both lan
     assert.doesNotMatch(t('pricingComparisonNote'), /不承诺统一折扣|no universal discount/i);
     assert.match(t('inputOutput'), zh ? /百万 Token/ : /1M tokens/);
     for (const key of ['usageExample', 'modelGroupShared', 'retailModelPrice', 'sharedGroupPrice']) {
-      assert.match(t(key), zh ? /Sub2API 文本/ : /Sub2API text/i);
-      assert.match(t(key), zh ? /常规组/ : /standard/i);
+      assert.match(t(key), zh ? /文本模型/ : /text models/i);
+      assert.doesNotMatch(t(key), /sub2api|pptoken/i);
+      assert.match(t(key), zh ? /常规组/ : /standard group/i);
       assert.match(t(key), zh ? /5 折/ : /50%/);
     }
     assert.doesNotMatch(t('allModelsShared'), /全部模型|所有模型|all models/i);
@@ -38,7 +40,7 @@ test('only the Sub2API text standard group gets the half-price offer in both lan
     assert.match(t('claudePricePolicy'), zh ? /官网参考价 5 折/ : /50% of official reference rates/i);
     assert.match(t('claudePricePolicy'), zh ? /缓存/ : /cache/i);
     assert.match(t('claudePricePolicy'), zh ? /协议/ : /protocol/i);
-    assert.match(t('claudePricePolicy'), zh ? /Sub2API 文本模型常规组/ : /Sub2API text models/i);
+    assert.match(t('claudePricePolicy'), zh ? /常规组文本模型/ : /text models/i);
   }
 });
 
@@ -122,6 +124,9 @@ test('model and generator copy explains shared credentials and alternative proto
     }
     assert.match(translate(language, 'claudePricePolicy'), /分组|group/i);
     assert.match(translate(language, 'claudeProtocolSupport'), /Anthropic.*OpenAI-compatible/);
+    for (const key of ['claudeProtocolSupport', 'claudePricePolicy']) {
+      assert.doesNotMatch(translate(language, key), /sub2api|pptoken/i);
+    }
     const sharedAccess = translate(language, 'sharedModelAccess');
     assert.match(sharedAccess, /Claude/);
     assert.match(sharedAccess, /OpenAI/);

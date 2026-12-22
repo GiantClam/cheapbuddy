@@ -108,7 +108,8 @@ test('model launch, standard rates and GPT promotion have independent homepage s
             assert.ok(launch.includes(t('launchExample')));
           }
           if (price) {
-            assert.match(price, /Sub2API (文本模型常规组|text.*standard group)/i);
+            assert.match(price, /常规组文本模型|standard group.*text models/i);
+            assert.doesNotMatch(price, /sub2api|pptoken/i);
             assert.match(price, /官网参考价.*5 折|50%.*list price/i);
             assert.ok(price.includes(t('homepagePromotionDuration')));
             assert.doesNotMatch(price, /全(?:部)?模型|所有模型|all models|every model/i);
