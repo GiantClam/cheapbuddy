@@ -1748,15 +1748,15 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 	if !strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "json") {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
+	source := response.Body
+	body, err := io.ReadAll(io.LimitReader(source, 1<<20+1))
 	if err != nil {
 		return err
 	}
+	response.Body = &replayReadCloser{reader: io.MultiReader(bytes.NewReader(body), source), closeFn: source.Close}
 	if len(body) > 1<<20 {
-		response.Body = io.NopCloser(bytes.NewReader(body))
 		return nil
 	}
-	response.Body = io.NopCloser(bytes.NewReader(body))
 	var payload any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil
