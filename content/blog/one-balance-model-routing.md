@@ -11,7 +11,7 @@ excerpt_en: One endpoint, matching group keys, and a USD wallet: choose native o
 ---
 
 <!-- zh -->
-更新：2026-10-14。入口与 USD 钱包不变，但普通 API Key 只绑定一个分组；支持 Claude 的分组 Key 可以用 Anthropic 或 OpenAI-compatible 访问六个 Claude 模型，权限与计费继续由请求所属分组决定。配置中心会复用已有匹配 Key，或为目标分组创建新 Key。
+更新：2026-10-14。入口与 USD 钱包不变，但普通 API Key 只绑定一个分组；支持 Claude 的分组 Key 可以用 Anthropic 或 OpenAI-compatible 访问已获授权的 Claude 模型，权限与计费继续由请求所属分组决定。配置中心会复用已有匹配 Key，或为目标分组创建新 Key。
 
 ## 先把问题拆开
 
@@ -29,9 +29,9 @@ Claude Code 使用原生 `/v1/messages`；WorkBuddy 使用 `/v1/chat/completions
 
 ## 共享余额与 Key，保留权限边界
 
-已有 Claude 分组 Key 可以直接访问六个 Claude 模型；没有该分组 Key 时，配置中心会创建一把匹配的 Key。无需为两种协议各建 Key，但 OpenAI/媒体分组 Key 不会自动获得 Claude 权限。显式模型限制、额度、到期、封禁和余额检查仍有效，统一入口不会扩大分组权限。最终扣费沿用请求所属分组的倍率、渠道价格、账号统计规则和用户配置；官网展示的官方 Token 价格只作参考，其他模型既有定价不变。
+已有 Claude 分组 Key 可以直接访问已获授权的 Claude 模型；没有该分组 Key 时，配置中心会创建一把匹配的 Key。无需为两种协议各建 Key，但 OpenAI/媒体分组 Key 不会自动获得 Claude 权限。显式模型限制、额度、到期、封禁和余额检查仍有效，统一入口不会扩大分组权限。最终扣费沿用请求所属分组的倍率、渠道价格、账号统计规则和用户配置；官网展示的官方 Token 价格只作参考，其他模型既有定价不变。
 
-Claude 稳定通道通过有序回退和粘性会话减少中断，但单次请求仍可能失败。网关不会重建 SSE 事件或重放请求。具体配置和六个模型的价格见 [Claude 稳定通道指南](/blog/claude-stable-channel-guide)。
+Claude 稳定通道通过有序回退和粘性会话减少中断，但单次请求仍可能失败。网关不会重建 SSE 事件或重放请求。具体配置和各模型的价格见 [Claude 稳定通道指南](/blog/claude-stable-channel-guide)。
 
 ## 计费透明，才适合长期使用
 
@@ -42,7 +42,7 @@ Claude 稳定通道通过有序回退和粘性会话减少中断，但单次请�
 另见：[DeepSeek Harness（dsh）接 CheapBuddy](/blog/deepseek-harness-cheapbuddy)。在 dsh 的 Settings 里添加 Custom model API，OpenAI Chat Completions 的 Base URL 使用 `https://api.cheapbuddy.cc/v1`。
 
 <!-- en -->
-Updated October 14, 2026. Keep the endpoint and USD wallet, but remember that each ordinary API key belongs to one group. A Claude-authorized group key can access six Claude models through either Anthropic or OpenAI-compatible requests; the config center reuses or creates the matching key, while permissions and billing remain group-defined.
+Updated October 14, 2026. Keep the endpoint and USD wallet, but remember that each ordinary API key belongs to one group. A Claude-authorized group key can access authorized Claude models through either Anthropic or OpenAI-compatible requests; the config center reuses or creates the matching key, while permissions and billing remain group-defined.
 
 ## Start by separating the problem
 
@@ -58,9 +58,9 @@ Keep the endpoint, then choose a protocol and authorized model supported by your
 
 ## One balance and key, preserved permission boundaries
 
-An existing key in a group that admits Claude can access six Claude models without a protocol-specific key. If the account has no Claude-group key, the config center creates one; an OpenAI/media key is not silently widened. Explicit model restrictions, quota, expiry, disabled status, and wallet checks remain effective. Final charges follow the request's group, channel, account-statistics, and user pricing configuration. Official token rates shown on the site are references; existing prices for other models do not change.
+An existing key in a group that admits Claude can access authorized Claude models without a protocol-specific key. If the account has no Claude-group key, the config center creates one; an OpenAI/media key is not silently widened. Explicit model restrictions, quota, expiry, disabled status, and wallet checks remain effective. Final charges follow the request's group, channel, account-statistics, and user pricing configuration. Official token rates shown on the site are references; existing prices for other models do not change.
 
-The stable Claude route uses fallback and sticky sessions to reduce interruptions. Individual requests can still fail. The gateway does not reconstruct SSE events or replay requests. See the [Claude stable channel guide](/blog/claude-stable-channel-guide) for setup and pricing for all six models.
+The stable Claude route uses fallback and sticky sessions to reduce interruptions. Individual requests can still fail. The gateway does not reconstruct SSE events or replay requests. See the [Claude stable channel guide](/blog/claude-stable-channel-guide) for setup and pricing for Claude models.
 
 ## Transparent billing is what makes it sustainable
 

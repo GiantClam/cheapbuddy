@@ -41,6 +41,15 @@ test('llms.txt is generated from modelCatalog and matches the committed file', a
   const blogUrls = [...sitemap.matchAll(/<loc>(https:\/\/cheapbuddy\.cc\/blog\/[^<]+)<\/loc>/g)].map((match) => match[1]);
   assert.ok(blogUrls.some((url) => url.endsWith('/blog/deepseek-harness-cheapbuddy')));
   assert.ok(blogUrls.includes('https://cheapbuddy.cc/blog/gemini-helium'));
+  assert.ok(blogUrls.includes('https://cheapbuddy.cc/blog/claude-5-6'));
+  const claudeGuide = await readFile(new URL('../content/blog/claude-5-6.md', import.meta.url), 'utf8');
+  const translations = claudeGuide.split('<!-- en -->');
+  assert.equal(translations.length, 2);
+  for (const copy of translations) {
+    for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) assert.ok(copy.includes(id));
+    assert.ok(copy.includes('/v1/models') && copy.includes('/v1/messages'));
+    assert.match(copy, /超时|time out/i);
+  }
   const guide = await readFile(new URL('../content/blog/gemini-helium.md', import.meta.url), 'utf8');
   for (const language of guide.split('<!-- en -->')) {
     assert.ok(language.includes('"model": "gemini-helium"'));

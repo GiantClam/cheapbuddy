@@ -45,7 +45,7 @@
           <h2>认证</h2>
           <p>使用 <code>Authorization: Bearer $CHEAPBUDDY_API_KEY</code> 发送 API 请求。</p>
           <h2>Claude：同一个入口与现有 Key，两种协议任选其一</h2>
-          <p>公共根地址为 <code>https://api.cheapbuddy.cc</code>。已获 Claude 授权的分组可使用现有 Key 访问 Claude 模型，无需为不同协议分别创建或轮换 Key。可用模型、额度、有效期和费率以当前 Key 及所属分组的配置为准，调用时仍会检查账户状态和余额。</p>
+          <p>公共根地址为 <code>https://api.cheapbuddy.cc</code>。使用已授权的 Key 试用 Claude Opus 5.6（<code>claude-opus-5-6</code>）和 Claude Sonnet 5.6（<code>claude-sonnet-5-6</code>）。可用模型以该 Key 的 <code>GET /v1/models</code> 返回为准。权限、额度、到期、封禁、余额检查和分组计费以当前账户和分组配置为准。</p>
           <p>按客户端能力选择 Anthropic 原生或 OpenAI-compatible。Chat Completions 和 Responses 属于兼容协议类别，不是第三种协议，也不需要同一次推理同时调用。现有根地址或 <code>/v1</code> Base URL 都可保留，无需 strip-v1 或更换 URL。不同 SDK 追加 <code>/v1/messages</code> 或 <code>/messages</code>；Relay 兼容安全 SDK 路径别名与重复 <code>/v1</code> 形式（如 <code>/v1/v1/messages</code>）。下文使用规范 HTTP 路径，不是要求修改客户端入口。Claude Code 原生示例使用根 Base URL 与 <code>ANTHROPIC_AUTH_TOKEN</code>，值为同一把现有 Key；配置生成器保留用户提供的 URL。</p>
           <h3>Anthropic 原生 API</h3>
           <p>使用 <code>x-api-key: $CHEAPBUDDY_API_KEY</code> 或同一 Key 的 Bearer 认证，任选一种；原生请求携带 <code>anthropic-version: 2023-06-01</code>。</p>
@@ -64,7 +64,7 @@
           <h3>OpenAI-compatible 文本 API</h3>
           <p>WorkBuddy 使用 <code>POST /v1/chat/completions</code>；OpenCode 可选原生 Anthropic 或兼容 Chat；Codex 使用 <code>POST /v1/responses</code>，<code>wire_api = "responses"</code>。Claude 同样可使用这些既有接口，无需更换 Key 或自行转换协议。</p>
           <p>多轮对话、system 消息、工具、图片输入、Thinking 和缓存的支持情况取决于所选模型和协议。网关会原样转发未知字段、错误信息和 SSE 事件。</p>
-          <p>模型 ID：<code>claude-fable-5</code>、<code>claude-fable-5-2</code>、<code>claude-fable-5-1</code>、<code>claude-opus-5</code>、<code>claude-opus-5-5</code>、<code>claude-sonnet-5</code>、<code>claude-sonnet-5-5</code>。官网模型卡展示 Anthropic 官方参考价；最终扣费以请求所属分组的配置为准，详见 <a href="/blog/claude-stable-channel-guide">接入与价格指南</a>。</p>
+          <p>模型 ID：<a href="/blog/claude-5-6"><code>claude-opus-5-6</code>、<code>claude-sonnet-5-6</code></a>、<code>claude-fable-5</code>、<code>claude-fable-5-2</code>、<code>claude-fable-5-1</code>、<code>claude-opus-5</code>、<code>claude-opus-5-5</code>、<code>claude-sonnet-5</code>、<code>claude-sonnet-5-5</code>。官网模型卡展示 Anthropic 官方参考价；最终扣费以请求所属分组的配置为准，详见 <a href="/blog/claude-stable-channel-guide">接入与价格指南</a>。</p>
           <p>首版不包含 Batch、Files、Admin；SDK 接入不保证全部平台特性，HTTP Responses 不等于原生 Responses WebSocket。服务不承诺 100% 可用性 SLA；生产发布与客户端验收状态不由本文档证明。图片、视频和 ComfyUI 的素材、权限、任务轮询与下载流程不变。</p>
           <h2>视频生成</h2>
           <p>通过 <code>POST /v1/videos</code> 创建视频任务，再使用 <code>GET /v1/videos/{id}</code> 查询状态。</p>

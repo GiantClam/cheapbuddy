@@ -17,6 +17,7 @@ const DOC_LINKS = [
   ['Homepage', `${SITE}/`, 'Account, model shelf, and the config generator for WorkBuddy, Claude Code, OpenCode, and Codex.'],
   ['Model shelf', `${SITE}/#models`, 'Live model cards. A card shows either a vendor reference rate or the CheapBuddy customer rate; use the card for current numbers.'],
   ['Blog', `${SITE}/blog`, 'Client setup notes that point at the same base URL and model ids.'],
+  ['Claude Opus 5.6 and Claude Sonnet 5.6', SITE + '/blog/claude-5-6', 'Preview model IDs, standard rates, client configuration, and a Messages example.'],
   ['Gemini Helium', SITE + '/blog/gemini-helium', 'Call gemini-helium via Chat Completions and calculate regular-group token costs.'],
   ['DeepSeek Harness', `${SITE}/blog/deepseek-harness-cheapbuddy`, 'Add an OpenAI-compatible provider in DeepSeek Harness Settings, with /v1 on the base URL. CheapBuddy is not DeepSeek Harness.'],
   ['CLI base URLs', `${SITE}/blog/cli-base-url-templates`, 'Where Chat Completions, Responses, and Anthropic Messages base URLs should stop.'],
@@ -38,7 +39,7 @@ function oneLine(value) {
 }
 
 function modelPageUrl(model) {
-  const path = model.seoPathEn || model.seoPath;
+  const path = model.guidePath || model.seoPathEn || model.seoPath;
   if (typeof path === 'string' && path.startsWith('/')) return `${SITE}${path}`;
   if (model.modality === 'image' || model.modality === 'video') return `${SITE}/api-docs`;
   return `${SITE}/#models`;

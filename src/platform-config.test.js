@@ -11,7 +11,8 @@ import {
   platformOptions,
 } from './platform-config.js';
 import mediaMcpPackage from '@cheapbuddy/media-mcp/package.json' with { type: 'json' };
-import { modelCatalog } from './models.js';
+import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
+import { getModelsForAccessMode } from './key-groups.js';
 import * as platformHelpers from './platform-config.js';
 
 const selectedModels = [
@@ -534,6 +535,29 @@ const claudeModels = [
 ];
 const claudeOptions = { ...options, models: claudeModels, apiKeyGroupId: 3 };
 
+test('Claude 5.6 is selectable on the shared plan and exported under its public IDs', () => {
+  const ids = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+  for (const language of ['zh', 'en']) {
+    const catalog = localizeModels(modelCatalog, language);
+    const shelf = getHomepageModels(catalog);
+    assert.deepEqual(ids.map(id => shelf.find(m => m.id === id)?.short), ['Claude Opus 5.6', 'Claude Sonnet 5.6']);
+    const shared = getModelsForAccessMode(catalog, 'shared');
+    assert.ok(getModelsForAccessMode(catalog, 'gpt-promo').every(model => !ids.includes(model.id)));
+    const models = platformHelpers.getModelsForPlatform('claude', shared);
+    const config = JSON.parse(createPlatformArtifact('claude', { ...options, models }).content);
+    assert.equal(config.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'claude-opus-5');
+    assert.equal(config.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'claude-sonnet-5');
+    for (const id of ids) assert.ok(config.availableModels.includes(id));
+    const selected = models.filter(m => ids.includes(m.id));
+    const { env } = JSON.parse(createPlatformArtifact('claude', { ...options, models: selected }).content);
+    assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, ids[0]);
+    assert.equal(env.ANTHROPIC_DEFAULT_SONNET_MODEL, ids[1]);
+    const workbuddy = JSON.parse(createPlatformArtifact('workbuddy', { ...options, models: selected }).content);
+    assert.deepEqual(workbuddy.availableModels, ids);
+    assert.ok(workbuddy.models.every(m => m.onlyReasoning && m.supportsReasoning));
+  }
+});
+
 test('Claude stable uses each client protocol rather than the catalog native endpoint everywhere', () => {
   const workbuddy = JSON.parse(createPlatformArtifact('workbuddy', claudeOptions).content);
   assert.ok(workbuddy.models.every(({ url }) => url === 'https://api.cheapbuddy.cc/v1/chat/completions'));
@@ -764,7 +788,7 @@ test('generated install prompts explain streaming behavior for every client', ()
 
 test('each Claude public ID is preserved by all four generators', () => {
   const claude = modelCatalog.filter(({ id }) => id.startsWith('claude-'));
-  assert.equal(claude.length, 9);
+  assert.equal(claude.length, 11);
   for (const model of claude) {
     for (const { id } of platformOptions) {
       const artifact = createPlatformArtifact(id, { ...claudeOptions, models: [model] });

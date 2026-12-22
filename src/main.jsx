@@ -666,7 +666,9 @@ function ApiDocsPage() {
       <div className="api-docs-layout section-wrap">
         <aside className="api-docs-sidebar"><span>{t('apiDocsOnThisPage')}</span><a href="#api-auth">{t('apiDocsAuthTitle')}</a><a href="#api-create">{t('apiDocsCreateTitle')}</a><a href="#api-poll">{t('apiDocsPollTitle')}</a><a href="#api-download">{t('apiDocsDownloadTitle')}</a><a href="#api-image">{t('apiDocsImagesTitle')}</a><a href="#api-pricing">{t('apiDocsPricingTitle')}</a></aside>
         <article className="api-docs-content">
-          <section id="api-auth" className="api-doc-section api-auth-section"><div className="api-doc-section-heading"><span className="api-doc-number">01</span><div><h2>{t('apiDocsAuthTitle')}</h2><p>{t('apiDocsAuthText')}</p></div></div><div className="api-auth-card"><div><Icon name="shield" size={20} /><strong>Authorization: Bearer $CHEAPBUDDY_API_KEY</strong></div><p>{t('apiDocsAuthNote')}</p></div></section>
+          <section id="api-auth" className="api-doc-section api-auth-section"><div className="api-doc-section-heading"><span className="api-doc-number">01</span><div><h2>{t('apiDocsAuthTitle')}</h2><p>{t('apiDocsAuthText')}</p></div></div><div className="api-auth-card"><div><Icon name="shield" size={20} /><strong>Authorization: Bearer $CHEAPBUDDY_API_KEY</strong></div><p>{t('apiDocsAuthNote')}</p></div>
+            <a className="text-link" href="/blog/claude-5-6">Claude Opus 5.6 · Claude Sonnet 5.6 — {t('claudeGuideLink')} ↗</a>
+          </section>
 
           <section id="api-create" className="api-doc-section"><div className="api-doc-section-heading"><span className="api-doc-number">02</span><div><div className="api-method-badge post">POST</div><h2>{t('apiDocsCreateTitle')}</h2><p>{t('apiDocsCreateText')}</p></div></div><div className="api-endpoint"><span>POST</span><code>/v1/videos</code><small>JSON or multipart/form-data</small></div><ApiCodeBlock label="Text-to-video · multipart" code={videoRequest} codeId="video-request" copied={copied} onCopy={copyCode} t={t} /><div className="api-field-grid"><div className="api-field-card"><code>model</code><strong>MiniMax-H3</strong><p>{t('apiDocsFieldModel')}</p></div><div className="api-field-card"><code>prompt</code><strong>string</strong><p>{t('apiDocsFieldPrompt')}</p></div><div className="api-field-card"><code>seconds / duration</code><strong>4–15 integer</strong><p>{t('apiDocsFieldSeconds')}</p></div><div className="api-field-card"><code>ratio</code><strong>16:9 / adaptive</strong><p>{t('apiDocsFieldRatio')}</p></div><div className="api-field-card"><code>resolution / size</code><strong>768P</strong><p>{t('apiDocsFieldResolution')}</p></div></div><div className="api-callout"><strong>{t('apiDocsImportant')}</strong><p>{t('apiDocsCreateNote')}</p></div><div className="api-video-modes"><div className="api-video-modes-heading"><h3>{t('apiDocsModesTitle')}</h3><p>{t('apiDocsModesText')}</p></div><article className="api-video-mode-card"><div><span className="api-video-mode-label">01</span><h4>{t('apiDocsModeTextTitle')}</h4><p>{t('apiDocsModeTextText')}</p></div><ApiCodeBlock label="multipart/form-data" code={videoRequest} codeId="video-mode-text" copied={copied} onCopy={copyCode} t={t} /></article><article className="api-video-mode-card"><div><span className="api-video-mode-label">02</span><h4>{t('apiDocsModeImageTitle')}</h4><p>{t('apiDocsModeImageText')}</p></div><ApiCodeBlock label="application/json" code={videoImageRequest} codeId="video-mode-image" copied={copied} onCopy={copyCode} t={t} /></article><article className="api-video-mode-card"><div><span className="api-video-mode-label">03</span><h4>{t('apiDocsModeReferenceTitle')}</h4><p>{t('apiDocsModeReferenceText')}</p></div><ApiCodeBlock label="multipart/form-data" code={videoReferenceRequest} codeId="video-mode-reference" copied={copied} onCopy={copyCode} t={t} /></article></div></section>
 
@@ -969,9 +971,17 @@ function HeroCopy({ t, count, openGenerator }) {
   </div>;
 }
 
-function HomeOffers({ t, language, launchModel, homepagePromotion, gptPromotion, campaignModel, campaignEnd, openGptPromotion }) {
+function HomeOffers({ t, language, launchModel, claudeLaunchActive, homepagePromotion, gptPromotion, campaignModel, campaignEnd, openGptPromotion }) {
   const discount = <em>{t('homepagePromotionSaleDiscount')}</em>;
   return <div className="home-offers section-wrap">
+    {claudeLaunchActive && <a className="claude-launch" href="/blog/claude-5-6">
+      <span className="claude-launch-symbol" aria-hidden="true">✳</span>
+      <div>
+        <span className="claude-launch-label">Anthropic · {t('claudePreview')}</span>
+        <h2><span>Claude Opus 5.6</span> <span>Claude Sonnet 5.6</span></h2>
+      </div>
+      <span className="offer-action">{t('claudeGuideLink')} <Icon name="arrow" size={16} /></span>
+    </a>}
     {(launchModel || homepagePromotion.active) && <div className="offer-pair">
       {launchModel && <a className="home-offer launch-offer" href="/blog/gemini-helium">
         <div className="offer-label"><Icon name="sparkle" size={17} />{t('launchLabel')}<span>Google</span></div>
@@ -1142,6 +1152,7 @@ function HomePage() {
   const accessProtocol = platformId === 'claude' ? 'anthropic' : platformId === 'opencode' && selectedModels.some(({ id }) => id.startsWith('claude-')) ? openCodeProtocol : 'openai-compatible';
   const configDisplayModels = [...platformDisplayModels.filter((model) => model.featured), ...platformDisplayModels.filter((model) => !model.featured)];
   const homepageModels = getHomepageModels(displayModels);
+  const claudeLaunchActive = homepageModels.some(model => model.guidePath === '/blog/claude-5-6' && isModelRecentlyLaunched(model, campaignNow));
   const launchModel = homepageModels.find(({ id }) => id === 'gemini-helium');
   useEffect(() => {
     connectionTestVersion.current += 1;
@@ -1903,15 +1914,19 @@ function HomePage() {
       <section className="hero section-wrap">
         <HeroCopy t={t} count={homepageModels.length} openGenerator={openGenerator} />
       </section>
-      <HomeOffers t={t} language={language} launchModel={launchModel} homepagePromotion={homepagePromotion} gptPromotion={gptPromotion}
+      <HomeOffers t={t} language={language} launchModel={launchModel} claudeLaunchActive={claudeLaunchActive} homepagePromotion={homepagePromotion} gptPromotion={gptPromotion}
         campaignModel={campaignModel} campaignEnd={campaignEnd} openGptPromotion={openGptPromotion} />
 
       <section id="models" className="models-section section-wrap">
         <div className="section-heading"><span className="section-index">01</span><div><h2>{t('modelShelfTitle')}</h2><p>{t('modelShelfLead', { count: homepageModels.length })}</p></div><a href="#generator" className="heading-link" onClick={(event) => { event.preventDefault(); openGenerator(); }}>{t('startCombining')} <Icon name="arrow" size={15} /></a></div>
         <p className="model-protocol-note">{t('claudeProtocolSupport')}</p>
         <div className="model-grid">{homepageModels.map((model) => <article className={`model-card model-card-${model.modality}${model.campaignActive ? ' model-card-campaign' : ''}${isModelRecentlyLaunched(model, campaignNow) ? ' model-card-new' : ''}`} key={model.id}>
-          <div className="model-card-top"><ModelMark model={model} /><div className="model-card-labels">{isModelRecentlyLaunched(model, campaignNow) && <span className="model-new-badge">NEW</span>}<span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t(model.campaignId === gptPromotion.id ? 'gptPromotionBadge' : 'campaignModelBadge') : t('available')}</span></div></div>
-          <div className="model-card-name"><small>{model.vendor} / {model.short}</small><h3>{model.seoPath ? <a href={language === 'en' ? model.seoPathEn || model.seoPath : model.seoPath}>{model.id}</a> : model.id}</h3></div><p>{model.description}</p>
+          <div className="model-card-top"><ModelMark model={model} /><div className="model-card-labels">
+            {isModelRecentlyLaunched(model, campaignNow) && <span className="model-new-badge">NEW</span>}
+            {model.availability ? <span className="model-state">{model.availability[language]}</span>
+              : <span className="model-state"><span className="mini-dot" /> {model.campaignActive ? t(model.campaignId === gptPromotion.id ? 'gptPromotionBadge' : 'campaignModelBadge') : t('available')}</span>}
+          </div></div>
+          <div className="model-card-name"><small>{model.vendor} / {model.short}</small><h3>{model.guidePath ? <a href={model.guidePath}>{model.id}</a> : model.seoPath ? <a href={language === 'en' ? model.seoPathEn || model.seoPath : model.seoPath}>{model.id}</a> : model.id}</h3></div><p>{model.description}</p>
           {model.showPricing === false ? <div className="model-api-summary"><span>OpenAI-compatible</span><code>POST /v1{model.endpointPath}</code></div> : <div className="model-prices" title={model.priceUnit}>{model.modality === 'text' ? <><strong>{t('officialModelPrice')}</strong><span>{t('input')} <b>{model.input}</b> / M</span><span>{t('output')} <b>{model.output}</b> / M</span></> : <><span>{model.billingUnit}</span><span><b>{model.input}</b> · <b>{model.output}</b></span></>}</div>}
           {model.campaignActive && <div className="model-prices model-campaign-prices" title={model.campaignPriceUnit}><strong>{t(model.campaignId === gptPromotion.id ? 'gptPromotionPrice' : 'campaignCustomerPrice')}</strong><span>{t('input')} <b>{model.campaignInput}</b> / M</span><span>{t('output')} <b>{model.campaignOutput}</b> / M</span></div>}
           {model.campaignId === gptPromotion.id && <p>{t('gptPromotionWarning')}</p>}

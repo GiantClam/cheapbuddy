@@ -116,8 +116,10 @@ test('model catalog contains published text and media models', () => {
     'claude-fable-5-1',
     'claude-opus-5',
     'claude-opus-5-5',
+    'claude-opus-5-6',
     'claude-sonnet-5',
     'claude-sonnet-5-5',
+    'claude-sonnet-5-6',
     'claude-haiku-5-5',
     'claude-opus-5-5-MAX',
   ]));
@@ -556,8 +558,10 @@ test('publishes Claude stable models and the PPToken comparison route with offic
     'claude-fable-5-1': [10, 50, 12.5, 20, 0.25],
     'claude-opus-5': [5, 25, 6.25, 10, 0.5],
     'claude-opus-5-5': [4, 20, 5, 8, 0.2],
+    'claude-opus-5-6': [4, 20, 5, 8, 0.2],
     'claude-sonnet-5': [2, 10, 2.5, 4, 0.2],
     'claude-sonnet-5-5': [2, 10, 2.5, 4, 0.1],
+    'claude-sonnet-5-6': [2, 10, 2.5, 4, 0.1],
     'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.2, 0.01],
     'claude-opus-5-5-MAX': [4, 20, 5, 8, 0.2],
   };
@@ -568,7 +572,9 @@ test('publishes Claude stable models and the PPToken comparison route with offic
     assert.deepEqual([rates.input, rates.output, rates.cacheWrite5m, rates.cacheWrite1h, rates.cacheRead], expected[model.id]);
     assert.equal(model.pricingScope, 'sub2api-group');
     assert.equal(model.priceStatus, 'verified');
-    assert.equal(model.priceCheckedAt, ({ 'claude-fable-5-2': '2026-11-10', 'claude-haiku-5-5': '2026-12-02' })[model.id] ?? '2026-10-13');
+    const checkedAt = model.id.endsWith('-5-6') ? '2026-12-22'
+      : ({ 'claude-fable-5-2': '2026-11-10', 'claude-haiku-5-5': '2026-12-02' })[model.id] ?? '2026-10-13';
+    assert.equal(model.priceCheckedAt, checkedAt);
     assert.equal(model.priceSourceUrl, 'https://platform.claude.com/docs/en/about-claude/pricing');
     assert.equal(model.channelId, 'claude');
     assert.equal(model.modality, 'text');
@@ -579,7 +585,7 @@ test('publishes Claude stable models and the PPToken comparison route with offic
 
 test('Claude models advertise two alternative protocols and resolve to their configured key groups', () => {
   const claude = modelCatalog.filter(({ id }) => id.startsWith('claude-'));
-  assert.equal(claude.length, 9);
+  assert.equal(claude.length, 11);
   for (const model of claude) {
     assert.deepEqual(model.protocols, ['anthropic', 'openai-compatible']);
     if (model.id === 'claude-opus-5-5-MAX') {

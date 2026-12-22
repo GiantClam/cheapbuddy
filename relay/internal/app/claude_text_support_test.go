@@ -12,7 +12,11 @@ import (
 	"github.com/cheapbuddy/relay/internal/config"
 )
 
-var claudeTestModels = []string{"claude-fable-5", "claude-fable-5-1", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5-5"}
+var claudeTestModels = []string{
+	"claude-fable-5", "claude-fable-5-1",
+	"claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
+	"claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6",
+}
 
 func claudeTextTestConfig(upstreamURL string) config.Config {
 	return config.Config{Sub2APIURL: upstreamURL, Sub2APITimeout: 2 * time.Second, MaxBodyBytes: 1 << 20, TextPaths: map[string]struct{}{"/v1/messages": {}, "/v1/messages/count_tokens": {}, "/v1/chat/completions": {}, "/v1/responses": {}}}

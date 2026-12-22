@@ -6,7 +6,7 @@ Send the public model `id` (for example `deepseek-flash` or `claude-opus-5-5`), 
 
 CheapBuddy is an independent gateway. It is not operated by DeepSeek, Anthropic, OpenAI, or other model vendors.
 
-The Models list is generated from the site catalog and includes all 41 public ids. A key can call only the models its group authorizes. Check `GET https://api.cheapbuddy.cc/v1/models`.
+The Models list is generated from the site catalog and includes all 43 public ids. A key can call only the models its group authorizes. Check `GET https://api.cheapbuddy.cc/v1/models`.
 
 ## Docs
 
@@ -14,6 +14,7 @@ The Models list is generated from the site catalog and includes all 41 public id
 - [Homepage](https://cheapbuddy.cc/): Account, model shelf, and the config generator for WorkBuddy, Claude Code, OpenCode, and Codex.
 - [Model shelf](https://cheapbuddy.cc/#models): Live model cards. A card shows either a vendor reference rate or the CheapBuddy customer rate; use the card for current numbers.
 - [Blog](https://cheapbuddy.cc/blog): Client setup notes that point at the same base URL and model ids.
+- [Claude Opus 5.6 and Claude Sonnet 5.6](https://cheapbuddy.cc/blog/claude-5-6): Preview model IDs, standard rates, client configuration, and a Messages example.
 - [Gemini Helium](https://cheapbuddy.cc/blog/gemini-helium): Call gemini-helium via Chat Completions and calculate regular-group token costs.
 - [DeepSeek Harness](https://cheapbuddy.cc/blog/deepseek-harness-cheapbuddy): Add an OpenAI-compatible provider in DeepSeek Harness Settings, with /v1 on the base URL. CheapBuddy is not DeepSeek Harness.
 - [CLI base URLs](https://cheapbuddy.cc/blog/cli-base-url-templates): Where Chat Completions, Responses, and Anthropic Messages base URLs should stop.
@@ -60,8 +61,10 @@ Text:
 - [claude-fable-5-1](https://cheapbuddy.cc/#models): id `claude-fable-5-1`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-opus-5](https://cheapbuddy.cc/#models): id `claude-opus-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-opus-5-5](https://cheapbuddy.cc/en/model/claude-opus-5-5/): id `claude-opus-5-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
+- [claude-opus-5-6](https://cheapbuddy.cc/blog/claude-5-6): id `claude-opus-5-6`; Anthropic; Preview requests may time out. Test with a short message first. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-sonnet-5](https://cheapbuddy.cc/#models): id `claude-sonnet-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-sonnet-5-5](https://cheapbuddy.cc/#models): id `claude-sonnet-5-5`; Anthropic; Coding, reasoning, and agents; share one key with OpenAI using Anthropic or OpenAI-compatible. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
+- [claude-sonnet-5-6](https://cheapbuddy.cc/blog/claude-5-6): id `claude-sonnet-5-6`; Anthropic; Preview requests may time out. Test with a short message first. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-haiku-5-5](https://cheapbuddy.cc/#models): id `claude-haiku-5-5`; Anthropic; Low latency for classification, extraction, and routing. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 - [claude-opus-5-5-MAX](https://cheapbuddy.cc/#models): id `claude-opus-5-5-MAX`; Anthropic; Compare Claude Opus 5.5 outputs with the standard route. Anthropic Messages (POST /v1/messages) or OpenAI-compatible.
 

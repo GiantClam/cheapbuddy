@@ -122,6 +122,21 @@ test('model launch, standard rates and GPT promotion have independent homepage s
   }
 });
 
+test('the Claude 5.6 offer links both model names to a bilingual guide while the launch is active', async () => {
+  const HomeOffers = await loadSection('HomeOffers');
+  for (const language of ['zh', 'en']) {
+    const t = key => translate(language, key);
+    const props = { t, language, homepagePromotion: { active: true }, gptPromotion: { active: true } };
+    const html = renderToStaticMarkup(React.createElement(HomeOffers, { ...props, claudeLaunchActive: true }));
+    const link = html.match(/<a [^>]*href="\/blog\/claude-5-6"[^>]*>.*?<\/a>/)?.[0] ?? '';
+    assert.match(link, /Claude Opus 5\.6/);
+    assert.match(link, /Claude Sonnet 5\.6/);
+    assert.match(link, language === 'zh' ? /试用/ : /preview/i);
+    assert.doesNotMatch(link, /sub2api|pptoken/i);
+    assert.doesNotMatch(renderToStaticMarkup(React.createElement(HomeOffers, props)), /claude-5-6/);
+  }
+});
+
 test('standard examples lead with Helium and only show complete retail token prices', async () => {
   const UsageExamples = await loadSection('UsageExamples');
   const text = { modality: 'text', input: '$1.50', output: '$7.50', retailInput: '$0.75', retailOutput: '$3.75', retailPriceUnit: 'standard unit' };

@@ -1,6 +1,6 @@
 # Claude 稳定通道接入指南
 
-配置说明更新日期：2026-10-15；价格核对日期：2026-10-13。本文说明接入合同与配置示例，不作为已完成生产部署或客户端全功能验收的证明。
+配置说明更新日期：2026-12-22。Claude Opus 5.6 和 Sonnet 5.6 参考价于 2026-12-22 核对。本文说明接入合同与配置示例，不作为已完成生产部署或客户端全功能验收的证明。
 
 **WorkBuddy、OpenCode 与 Codex 配置可同时选择 OpenAI 与 Claude 文本模型，并让这些模型共用同一把 `CheapBuddy Shared` Key。Claude Code 使用 Anthropic Messages 协议，只支持 Claude 模型。** 每把 Key 仍只绑定一个 Sub2API 分组；共享 Key 绑定 `platform=composite` 的分组，由该分组的账号、路由、价格与授权提供跨平台访问。CheapBuddy Base URL 和 USD 余额保持不变。旧 `CheapBuddy Claude Stable` 或 OpenAI 单平台 Key 继续遵守原权限，配置中心不会自动迁移它们、改绑分组或扩大授权。历史单平台分组的倍率不代表新共享分组的价格；最终扣费以共享 Key 的服务端配置为准。
 
@@ -12,16 +12,20 @@
 
 复制配置、复制自动配置提示词或下载文件前，页面会用将写入配置的同一把 Key 请求 `GET /v1/models`，逐一验证全部选中模型的实际 ID（`wireId`）。目录缺少任一模型、鉴权失败或网络错误都会阻止导出，并提示检查服务端配置；不会换一把 Key 绕过失败。目录检查证明该 Key 当前可发现所选模型，实际生成、额度与计费仍需按下面步骤验收。
 
-Claude 稳定通道提供以下六个模型 ID。调用时按原样填写，不把展示名称或带小数点的简称当作 API 模型 ID。
+Claude 稳定通道提供以下模型 ID。调用时按原样填写。全选 Claude 模型时，Claude Code 保留原有的默认角色，5.6 会加入可选列表。只选 Opus 5.6 和 Sonnet 5.6 时，对应角色使用所选的 5.6 版本。
 
 | 模型 | API 模型 ID |
 | --- | --- |
 | Claude Fable 5 | `claude-fable-5` |
 | Claude Fable 5.1 | `claude-fable-5-1` |
+| Claude Fable 5.2 | `claude-fable-5-2` |
 | Claude Opus 5 | `claude-opus-5` |
 | Claude Opus 5.5 | `claude-opus-5-5` |
+| Claude Opus 5.6 | `claude-opus-5-6` |
 | Claude Sonnet 5 | `claude-sonnet-5` |
 | Claude Sonnet 5.5 | `claude-sonnet-5-5` |
+| Claude Sonnet 5.6 | `claude-sonnet-5-6` |
+| Claude Haiku 5.5 | `claude-haiku-5-5` |
 
 对比通道另提供 `claude-opus-5-5-MAX`。它保持 Claude Opus 5.5 的上游模型语义，
 仅通过 PPToken 的 Claude 账号池提供服务，用于与活动期间的 `claude-opus-5-5`
@@ -235,10 +239,14 @@ curl https://api.cheapbuddy.cc/v1/models/claude-sonnet-5-5 \
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `claude-fable-5` | 10 | 50 | 1 | 12.5 | 20 |
 | `claude-fable-5-1` | 10 | 50 | 0.25 | 12.5 | 20 |
+| `claude-fable-5-2` | 8 | 40 | 0.2 | 10 | 16 |
 | `claude-opus-5` | 5 | 25 | 0.5 | 6.25 | 10 |
 | `claude-opus-5-5` | 4 | 20 | 0.2 | 5 | 8 |
+| `claude-opus-5-6` | 4 | 20 | 0.2 | 5 | 8 |
 | `claude-sonnet-5` | 2 | 10 | 0.2 | 2.5 | 4 |
 | `claude-sonnet-5-5` | 2 | 10 | 0.1 | 2.5 | 4 |
+| `claude-sonnet-5-6` | 2 | 10 | 0.1 | 2.5 | 4 |
+| `claude-haiku-5-5`（输入不超过 100,000 Token） | 0.1 | 0.5 | 0.01 | 0.125 | 0.2 |
 
 价格来源：[Anthropic 官方 Claude 定价](https://platform.claude.com/docs/en/about-claude/pricing)，核对日期为 **2026-10-13**。Sonnet 5.5 的官方缓存读取参考价为 **$0.10 / MTok**；实际扣费请以当前 Key 所属分组账单为准。
 

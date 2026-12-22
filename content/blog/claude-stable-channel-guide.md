@@ -6,11 +6,13 @@ readTime: 7
 accent: blue
 title: Claude 分组 Key 接入：原生与兼容协议任选其一
 title_en: Use a Claude-group key: choose native or compatible access
-excerpt: 保留现有 CheapBuddy 入口和 API Key，在已授权分组内接入六个 Claude 模型；含 Claude Code 配置、原生接口和分组计费说明。
-excerpt_en: Keep your CheapBuddy endpoint and API key for six Claude models in an authorized group, with Claude Code setup, native endpoints, and group-based billing notes.
+excerpt: 保留现有 CheapBuddy 入口和 API Key，在已授权分组内接入 Claude 模型；含 Claude Code 配置、原生接口和分组计费说明。
+excerpt_en: Keep your CheapBuddy endpoint and API key for Claude models in an authorized group, with Claude Code setup, native endpoints, and group-based billing notes.
 ---
 
 <!-- zh -->
+
+[Claude Opus 5.6 和 Sonnet 5.6 试用指南](/blog/claude-5-6)包含新模型的 ID、计费示例和连接测试。
 ## 保留入口，使用匹配的分组 Key
 
 继续使用 `https://api.cheapbuddy.cc` 和同一个 USD 钱包，但普通 CheapBuddy API Key 只绑定一个分组。Claude 必须使用已授权的 Claude 分组 Key；配置中心会优先复用已有匹配 Key，没有时创建一把 Claude 分组 Key。OpenAI/媒体继续使用对应分组 Key。Anthropic 与 OpenAI-compatible 是同一 Claude 分组的两种协议，不需要为协议各建一把 Key；模型权限与最终扣费由请求所属分组决定。
@@ -71,7 +73,7 @@ curl https://api.cheapbuddy.cc/v1/messages \
 
 需要 SSE 时使用 `curl -N`，并在请求体增加 `"stream": true`。计数接口提交 `model`、`messages` 及需要计数的原生输入字段；输入计数不等于最终生成请求的账单。原生模型列表和详情保留原始响应，不包含媒体记录或额外的能力字段。兼容协议的聚合目录保持原有格式。
 
-## 六个模型与官方参考价
+## 早期版本的官方参考价
 
 单位为 **USD / MTok（每百万 Token）**。下表是 Anthropic 官方参考价，不是所有 CheapBuddy 分组的最终客户价格。最终扣费沿用请求所属分组的倍率、渠道价格、账号统计规则和用户配置，Relay 不再叠加固定 Claude 倍率。
 
@@ -97,6 +99,8 @@ curl https://api.cheapbuddy.cc/v1/messages \
 另见：[DeepSeek Harness（dsh）接 CheapBuddy](/blog/deepseek-harness-cheapbuddy)。dsh 走 OpenAI-compatible 时，Base URL 用 `https://api.cheapbuddy.cc/v1`，模型 ID 使用 CheapBuddy 公开 ID。
 
 <!-- en -->
+
+See the [Claude Opus 5.6 and Sonnet 5.6 preview guide](/blog/claude-5-6) for IDs, costs, and a connection test.
 ## Keep the endpoint and use a matching group key
 
 Keep using `https://api.cheapbuddy.cc` and the same USD wallet, but each ordinary CheapBuddy API key is bound to one group. Claude requests require an authorized Claude-group key. The config center reuses one when available or creates it when needed; OpenAI and media requests keep their corresponding group key. Native Anthropic and OpenAI-compatible are two protocols for the same Claude group, so they do not require separate protocol-specific keys. Explicit model restrictions, quota, expiry, disabled status, and balance checks remain effective.
@@ -136,7 +140,7 @@ This native example uses the root Base URL; existing root or `/v1` values remain
 
 Use either `x-api-key` or Bearer authentication with the Claude-group key, plus `anthropic-version: 2023-06-01` for native requests. Do not send conflicting credentials. Native model discovery returns the original response without media records or extra capability fields. The compatible catalog keeps its existing format.
 
-## Six models and official reference rates
+## Reference rates for earlier versions
 
 **USD / MTok (one million tokens)**. These are Anthropic reference rates, not a universal CheapBuddy customer rate. Final charges follow the request's group, channel, account-statistics, and user pricing configuration; the Relay does not add a fixed Claude multiplier.
 

@@ -6,18 +6,33 @@ const imageApiMetadata = {
   billingUnit: { zh: '图片 API', en: 'Image API' },
 };
 
-/** @type {[string, string, string, [number, number, number, number, number]][]} */
+const claude56Launch = {
+  launchedAt: '2026-12-22T00:00:00+08:00',
+  priceCheckedAt: '2026-12-22',
+  featured: true,
+  onlyReasoning: true,
+  availability: { zh: '试用', en: 'Preview' },
+  guidePath: '/blog/claude-5-6',
+  description: {
+    zh: '试用期间请求可能超时。建议先用一条简短消息测试连接。',
+    en: 'Preview requests may time out. Test with a short message first',
+  },
+};
+
+/** @type {[string, string, string, [number, number, number, number, number], (typeof claude56Launch)?][]} */
 const claudeStableRates = [
   ['claude-fable-5', 'Claude Fable 5', 'fable', [10, 50, 12.5, 20, 1]],
   ['claude-fable-5-2', 'Claude Fable 5.2', 'fable', [8, 40, 10, 16, 0.2]],
   ['claude-fable-5-1', 'Claude Fable 5.1', 'fable', [10, 50, 12.5, 20, 0.25]],
   ['claude-opus-5', 'Claude Opus 5', 'opus', [5, 25, 6.25, 10, 0.5]],
   ['claude-opus-5-5', 'Claude Opus 5.5', 'opus', [4, 20, 5, 8, 0.2]],
+  ['claude-opus-5-6', 'Claude Opus 5.6', 'opus', [4, 20, 5, 8, 0.2], claude56Launch],
   ['claude-sonnet-5', 'Claude Sonnet 5', 'sonnet', [2, 10, 2.5, 4, 0.2]],
   ['claude-sonnet-5-5', 'Claude Sonnet 5.5', 'sonnet', [2, 10, 2.5, 4, 0.1]],
+  ['claude-sonnet-5-6', 'Claude Sonnet 5.6', 'sonnet', [2, 10, 2.5, 4, 0.1], claude56Launch],
   ['claude-haiku-5-5', 'Claude Haiku 5.5', 'haiku', [0.1, 0.5, 0.125, 0.2, 0.01]],
 ];
-const claudeStableModels = claudeStableRates.map(([id, short, family, rates]) => ({
+const claudeStableModels = claudeStableRates.map(([id, short, family, rates, launch]) => ({
   id, short, family, vendor: { zh: 'Anthropic', en: 'Anthropic' },
   ...(id === 'claude-opus-5-5' ? { seoPath: '/model/claude-opus-5-5/', seoPathEn: '/en/model/claude-opus-5-5/' } : {}),
   description: family === 'haiku'
@@ -39,9 +54,10 @@ const claudeStableModels = claudeStableRates.map(([id, short, family, rates]) =>
   featured: id === 'claude-sonnet-5-5', modality: 'text', channelId: 'claude', endpointPath: '/messages',
   protocols: ['anthropic', 'openai-compatible'], billingUnit: { zh: 'Token 计费', en: 'Token billing' },
   maxInputTokens: 1000000, maxOutputTokens: 128000,
-  modelSourceUrl: family === 'haiku' ? 'https://platform.claude.com/docs/en/models/haiku-5-5/overview'
+  modelSourceUrl: id.endsWith('-5-6') || family === 'haiku' ? `https://platform.claude.com/docs/en/models/${id.slice('claude-'.length)}/overview`
     : `https://platform.claude.com/docs/en/models/${family}-${id.slice(`claude-${family}-`.length).replaceAll('-', '.')}/overview`,
   supportsToolCall: true, supportsImages: true, supportsReasoning: true, onlyReasoning: !['sonnet', 'haiku'].includes(family),
+  ...launch,
 }));
 
 const claudeOpusMaxModel = {
