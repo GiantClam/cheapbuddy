@@ -26,8 +26,8 @@ func TestConfigureOptionsBoundsCacheFailureLatency(t *testing.T) {
 	if options.DialTimeout != operationTimeout || options.ReadTimeout != operationTimeout || options.WriteTimeout != operationTimeout || options.PoolTimeout != operationTimeout {
 		t.Fatalf("cache timeouts = dial %s read %s write %s pool %s, want %s", options.DialTimeout, options.ReadTimeout, options.WriteTimeout, options.PoolTimeout, operationTimeout)
 	}
-	if options.MaxRetries != 0 {
-		t.Fatalf("cache retries = %d, want 0", options.MaxRetries)
+	if options.MaxRetries != -1 {
+		t.Fatalf("cache retries = %d, want disabled (-1)", options.MaxRetries)
 	}
 	if operationTimeout != 250*time.Millisecond {
 		t.Fatalf("operation timeout = %s, want 250ms", operationTimeout)

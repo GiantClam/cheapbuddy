@@ -266,6 +266,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		s.handleModels(w, r, apiKey, requestID)
 		return
 	}
+	bodyStart := time.Now()
 	prepared, err := s.readRouteBody(r, pathName)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -275,7 +276,9 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		defer prepared.body.Close()
 		r.Body = prepared.body
 		r.ContentLength = prepared.length
-		r = r.WithContext(context.WithValue(r.Context(), requestHashKey{}, prepared.hash))
+		if prepared.hash != "" {
+			r = r.WithContext(context.WithValue(r.Context(), requestHashKey{}, prepared.hash))
+		}
 	}
 	model := prepared.model
 	if model == "MiniMax-H3" {
@@ -302,16 +305,14 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(submissionCtx)
 	}
 	if route == routeText {
+		preparedIn := time.Since(bodyStart)
+		rateStart := time.Now()
 		if !s.allowTextRate(r.Context(), apiKey) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded")
 			return
 		}
-		if pathName == "/v1/models" {
-			s.handleModels(w, r, apiKey, requestID)
-			return
-		}
-		s.proxy(w, r, s.Config.Sub2APIURL, apiKey, requestID, nil)
+		s.proxyText(w, r, apiKey, requestID, preparedIn, time.Since(rateStart))
 		return
 	}
 	checkModel := route == routeMediaSubmission && r.Method == http.MethodPost
@@ -1717,7 +1718,7 @@ func (s *Server) allowRate(ctx context.Context, identity upstream.Identity, rout
 	if route == routeMediaPoll {
 		limit, class = s.Config.MediaPollRateLimit, "media_poll"
 	}
-	allowed, _, err := s.Cache.Allow(ctx, fmt.Sprintf("%s:key:%d:user:%d", class, identity.APIKeyID, identity.UserID), limit, s.Config.RateWindow)
+	allowed, err := s.Cache.Allow(ctx, fmt.Sprintf("%s:key:%d:user:%d", class, identity.APIKeyID, identity.UserID), limit, s.Config.RateWindow)
 	if err != nil {
 		s.Logger.Warn("relay_cache_rate_limit_degraded", "route", class, "error", err.Error())
 		return true
@@ -1727,7 +1728,7 @@ func (s *Server) allowRate(ctx context.Context, identity upstream.Identity, rout
 
 func (s *Server) allowTextRate(ctx context.Context, apiKey string) bool {
 	keyHash := sha256.Sum256([]byte(apiKey))
-	allowed, _, err := s.Cache.Allow(ctx, fmt.Sprintf("text:key:%x", keyHash), s.Config.TextRateLimit, s.Config.RateWindow)
+	allowed, err := s.Cache.Allow(ctx, fmt.Sprintf("text:key:%x", keyHash), s.Config.TextRateLimit, s.Config.RateWindow)
 	if err != nil {
 		s.Logger.Warn("relay_cache_rate_limit_degraded", "route", "text", "error", err.Error())
 		return true
@@ -1740,7 +1741,7 @@ func (s *Server) allowAnonymousRate(ctx context.Context, request *http.Request) 
 	if err != nil || clientIP == "" {
 		clientIP = request.RemoteAddr
 	}
-	allowed, _, err := s.Cache.Allow(ctx, "auth:ip:"+clientIP, s.Config.AuthRateLimit, s.Config.RateWindow)
+	allowed, err := s.Cache.Allow(ctx, "auth:ip:"+clientIP, s.Config.AuthRateLimit, s.Config.RateWindow)
 	if err != nil {
 		s.Logger.Warn("relay_cache_auth_rate_limit_degraded", "error", err.Error())
 		return true
@@ -2210,7 +2211,13 @@ func (s *Server) readRouteBody(r *http.Request, pathName string) (preparedRouteB
 		return preparedRouteBody{}, fmt.Errorf("request body too large")
 	}
 	model := extractModel(body, contentType)
-	body = rewriteJSONModelAlias(body, contentType, s.Config.ModelAliases)
+	if _, matched := s.Config.ModelAliases[model]; matched {
+		body = rewriteJSONModelAlias(body, contentType, s.Config.ModelAliases)
+	}
+	var requestHash string
+	if classifyRoute(pathName, model, s.Config) == routeMediaSubmission {
+		requestHash = hashRequestBody(body)
+	}
 	seconds := 0
 	imageCount := 0
 	if fixedPriceImageModel(model) {
@@ -2231,7 +2238,7 @@ func (s *Server) readRouteBody(r *http.Request, pathName string) (preparedRouteB
 		model:         model,
 		h3Seconds:     seconds,
 		imageCount:    imageCount,
-		hash:          hashRequestBody(body),
+		hash:          requestHash,
 		fullyBuffered: true,
 	}, nil
 }

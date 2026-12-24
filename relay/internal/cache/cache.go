@@ -39,7 +39,8 @@ func configureOptions(options *redis.Options) {
 	options.ReadTimeout = operationTimeout
 	options.WriteTimeout = operationTimeout
 	options.PoolTimeout = operationTimeout
-	options.MaxRetries = 0
+	// go-redis expands zero to its default retries. Never replay an ambiguous INCR.
+	options.MaxRetries = -1
 }
 
 func (c *Cache) Close() error { return c.Client.Close() }
@@ -90,27 +91,24 @@ func (c *Cache) ReleaseLock(ctx context.Context, key, value string) error {
 	return c.Client.Eval(ctx, script, []string{Prefix + "lock:" + key}, value).Err()
 }
 
-func (c *Cache) Allow(ctx context.Context, key string, limit int64, window time.Duration) (bool, time.Duration, error) {
+// EVAL uses one round trip even on a fresh Redis instance. Repair any legacy
+// counter left without an expiry without extending a running window.
+const rateIncrement = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 or redis.call('PTTL', KEYS[1]) == -1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return n`
+
+func (c *Cache) Allow(ctx context.Context, key string, limit int64, window time.Duration) (bool, error) {
 	if limit <= 0 {
-		return true, 0, nil
+		return true, nil
 	}
 	ctx, cancel := operationContext(ctx)
 	defer cancel()
 	redisKey := Prefix + "rate:" + key
-	count, err := c.Client.Incr(ctx, redisKey).Result()
-	if err != nil {
-		return false, 0, err
-	}
-	if count == 1 {
-		if err := c.Client.Expire(ctx, redisKey, window).Err(); err != nil {
-			return false, 0, err
-		}
-	}
-	ttl, err := c.Client.TTL(ctx, redisKey).Result()
-	if err != nil {
-		return false, 0, err
-	}
-	return count <= limit, ttl, nil
+	count, err := c.Client.Eval(ctx, rateIncrement, []string{redisKey}, max(1, window.Milliseconds())).Int64()
+	return err == nil && count <= limit, err
 }
 
 func identityKey(apiKey string) string { return Prefix + "identity:" + digest(apiKey) }

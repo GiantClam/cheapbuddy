@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"strings"
+	"time"
 )
 
 // canonicalPublicTextPath only normalizes explicitly supported SDK text paths.
@@ -66,6 +67,7 @@ func (s *Server) proxyOpaqueSub2API(w http.ResponseWriter, r *http.Request, key,
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method is not available")
 		return
 	}
+	rateStart := time.Now()
 	if !s.allowTextRate(r.Context(), key) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded")
@@ -77,6 +79,11 @@ func (s *Server) proxyOpaqueSub2API(w http.ResponseWriter, r *http.Request, key,
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, s.Config.MaxBodyBytes)
+	}
+	if isNativeProtocolPath(r.URL.Path) {
+		// Native requests stream their bodies to Sub2API during the proxy stage.
+		s.proxyText(w, r, key, requestID, 0, time.Since(rateStart))
+		return
 	}
 	s.proxy(w, r, s.Config.Sub2APIURL, key, requestID, nil)
 }
