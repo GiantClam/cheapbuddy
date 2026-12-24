@@ -22,7 +22,15 @@ const mimeTypes = {
 
 const appPaths = new Set(['/', '/api-docs', '/api-docs/', '/comfyui', '/comfyui/', '/hypit', '/hypit/', '/payment/result']);
 const LONG_CACHE = 'public, max-age=31536000, immutable';
-const publicHtml = new Set(['/', '/api-docs', '/api-docs/', '/blog', '/blog/']);
+const fallback = (await stat(join(root, 'app-shell.html')).catch(() => null))?.isFile()
+  ? join(root, 'app-shell.html') : join(root, 'index.html');
+
+function publicHtmlTtl(path) {
+  if (path === '/' || /^[/]blog[/]?$/.test(path)) return 300;
+  if (/^[/]api-docs[/]?$/.test(path)) return 1800;
+  if (/^[/](?:comfyui|hypit|blog[/][a-z0-9-]+)[/]?$/.test(path)) return 3600;
+  return 0;
+}
 const hero = (await readdir(join(root, 'assets'))).find((name) => /^network-[\w-]{8,}\.webp$/.test(name));
 
 function isContentHashedAsset(filePath) {
@@ -77,6 +85,7 @@ const server = createServer(async (request, response) => {
     }
   }
 
+  const edgeTtl = servedPath && extname(servedPath) === '.html' ? publicHtmlTtl(requestUrl.pathname) : 0;
   const isModelLandingPath = requestedPath.startsWith('/model/') || requestedPath.startsWith('/en/model/');
   const isAppRoute = isSpaDocumentRoute(requestedPath);
   if (!servedPath && isModelLandingPath) {
@@ -88,7 +97,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (!servedPath && isAppRoute) {
-    servedPath = resolve(root, 'index.html');
+    servedPath = fallback;
   }
 
   if (!servedPath) {
@@ -112,8 +121,8 @@ const server = createServer(async (request, response) => {
   // Only anonymous public documents may be shared. Browsers still revalidate on navigation.
   const hasCredentials = ['authorization', 'cookie', 'x-api-key'].some((name) => Object.hasOwn(request.headers, name));
   if (['GET', 'HEAD'].includes(request.method) && !hasCredentials
-      && !requestUrl.search && publicHtml.has(requestUrl.pathname) && extname(servedPath) === '.html') {
-    response.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=60');
+      && !requestUrl.search && edgeTtl) {
+    response.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=' + edgeTtl);
   }
   if (hero && requestUrl.pathname === '/') {
     response.setHeader('Link', `</assets/${hero}>; rel=preload; as=image; fetchpriority=high`);

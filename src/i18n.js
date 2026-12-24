@@ -1243,6 +1243,11 @@ Object.assign(messages.zh, {
   registerSuccess: '注册成功，已准备当前分组 Key，配置中心已打开',
   registerKeyFailed: '注册成功，但当前分组 Key 读取失败：{message}',
   connectionSuccess: '全部所选模型均已通过同一把 Key 的连接测试',
+  grokLowEffort: 'Grok 4.7 低推理模式',
+  grokLowExplanation: '仅用于 WorkBuddy 配置和本次连接测试。适合简单问答，复杂任务建议保留默认设置。开启后不保证更快。',
+  connectionElapsed: '总用时 {latency} ms',
+  firstTextTime: '首段正文 {ms} ms',
+  connectionTestTimeout: '模型连接测试超过 60 秒，已停止等待。请先检查用量记录，避免重复计费。',
 });
 
 Object.assign(messages.en, {
@@ -1276,6 +1281,11 @@ Object.assign(messages.en, {
   registerSuccess: 'Sign-up succeeded. The selected group key is ready and the config center is open.',
   registerKeyFailed: 'Sign-up succeeded, but the selected group key could not be loaded: {message}',
   connectionSuccess: 'All selected models passed connection tests with the same key',
+  grokLowEffort: 'Grok 4.7 low reasoning effort',
+  grokLowExplanation: 'Applies to the WorkBuddy configuration and this connection test. Best for simple questions. Keep the default for complex tasks. Speed can vary.',
+  connectionElapsed: 'Total {latency} ms',
+  firstTextTime: 'First text {ms} ms',
+  connectionTestTimeout: 'The model test timed out after 60 seconds. Check usage before retrying to avoid duplicate charges.',
 });
 
 function interpolate(value, variables = {}) {
@@ -1283,6 +1293,7 @@ function interpolate(value, variables = {}) {
 }
 
 export function getInitialLanguage() {
+  if (typeof window === 'undefined') return 'zh';
   const stored = window.localStorage.getItem(LANGUAGE_KEY);
   if (stored === 'en' || stored === 'zh') return stored;
   return navigator.language?.toLowerCase().startsWith('en') ? 'en' : 'zh';

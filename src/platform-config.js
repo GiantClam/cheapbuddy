@@ -399,6 +399,13 @@ export function createPlatformArtifact(platformId, options) {
   };
 }
 
+export function configureGrokEffort(models, platformId, enabled) {
+  if (!enabled || platformId !== 'workbuddy') return models;
+  return models.map(model => model.id === 'grok-4.7'
+    ? { ...model, reasoning: { ...model.reasoning, effort: 'low', defaultEffort: 'low' } }
+    : model);
+}
+
 export function buildConnectionTestRequest(platformId, { baseUrl, model, protocol } = {}) {
   if (!platformOptions.some(({ id }) => id === platformId)) throw new Error('Unsupported platform');
   if (!model?.id) throw new Error('Select a model');
@@ -437,10 +444,78 @@ export function buildConnectionTestRequest(platformId, { baseUrl, model, protoco
       ...common,
       messages: [{ role: 'user', content: 'Reply with OK only.' }],
       max_tokens: 8,
+      ...(platformId === 'workbuddy' && model.id === 'grok-4.7' && model.reasoning?.defaultEffort === 'low'
+        ? { reasoning_effort: 'low' } : {}),
       ...(!isClaudeModel(model) && Number.isFinite(model.temperature) ? { temperature: model.temperature } : {}),
     },
     isValid: (body) => Array.isArray(body?.choices) && body.choices.length > 0,
   };
+}
+
+function visibleDelta(event, endpoint) {
+  if (endpoint === 'responses') return event.type === 'response.output_text.delta' ? event.delta : null;
+  if (endpoint === 'messages') {
+    if (event.type === 'content_block_start' && event.content_block?.type === 'text') return event.content_block.text;
+    return event.type === 'content_block_delta' && event.delta?.type === 'text_delta' ? event.delta.text : null;
+  }
+  return event.choices?.[0]?.delta?.content;
+}
+
+const MAX_EVENT_BYTES = 1024 * 1024;
+function eventTooLarge(frame) {
+  // One UTF-16 code unit needs at most three UTF-8 bytes.
+  return frame.length > MAX_EVENT_BYTES / 3 && new TextEncoder().encode(frame).length > MAX_EVENT_BYTES;
+}
+
+// A successful HTTP response or a reasoning event can precede a failed generation.
+export async function readConnectionStream(body, request, onFirstText) {
+  if (!body) return false;
+  const endpoint = request.url.split('/').pop();
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  let visible = false;
+  let completed = false;
+  let reachedEOF = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      reachedEOF = done;
+      pending += decoder.decode(value, { stream: !done });
+      const frames = pending.split(/\r?\n\r?\n/);
+      pending = done ? '' : frames.pop();
+      // The packet can end halfway through the CRLF separator.
+      if (eventTooLarge(pending.replace(/\r?\n\r?$|\r$/, ''))) return false;
+      for (const frame of frames) {
+        if (eventTooLarge(frame)) return false;
+        const data = frame.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart()).join('\n').trim();
+        if (!data) continue;
+        if (data === '[DONE]') {
+          if (endpoint === 'completions' && visible) completed = true;
+          continue;
+        }
+        let event;
+        try { event = JSON.parse(data); } catch { return false; }
+        if (!event || event.error || ['error', 'response.failed', 'response.incomplete'].includes(event.type)) return false;
+        if ((endpoint === 'responses' && event.type === 'response.completed') ||
+            (endpoint === 'messages' && event.type === 'message_stop')) {
+          if (!visible || event.response?.error) return false;
+          completed = true;
+          continue;
+        }
+        const text = visibleDelta(event, endpoint);
+        if (!visible && typeof text === 'string' && text.trim()) {
+          visible = true;
+          onFirstText?.();
+        }
+      }
+      if (done) return completed;
+    }
+  } finally {
+    if (!reachedEOF) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 export function parseConnectionTestResponse(source) {

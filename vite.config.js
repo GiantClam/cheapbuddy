@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { blogSummaries, publicPages } from './scripts/public-pages.mjs';
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
@@ -16,6 +17,8 @@ function serveTopupDirectories(server) {
 export default defineConfig({
   plugins: [
     react(),
+    blogSummaries(),
+    publicPages(),
     {
       name: 'topup-directory-urls',
       configureServer: serveTopupDirectories,

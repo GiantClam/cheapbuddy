@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { buildConnectionTestRequest, parseConnectionTestResponse, readConnectionStream } from './platform-config.js';
 import { getRegistrationVerificationPayload, hasValidRegistrationVerification } from './auth-registration.js';
 
 const appSource = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
@@ -20,6 +21,115 @@ function deferred() {
   const promise = new Promise((success, failure) => { resolve = success; reject = failure; });
   return { promise, resolve, reject };
 }
+
+test('connection test uses one catalog check, records first visible text after auth and never replays a failed stream', async () => {
+  for (const failure of [false, true]) {
+    let now = 0;
+    const events = [];
+    const run = handler('testConnection', {
+      selectedModels: [{ id: 'a', modality: 'image' }, { id: 'grok-4.7' }, { id: 'b', modality: 'video' }],
+      connectionTestController: { current: null }, AbortController, setTimeout, clearTimeout,
+      platformId: 'workbuddy', accessProtocol: 'openai-compatible',
+      connectionBaseUrl: 'https://cheapbuddy.cc/v1', performance: { now: () => now },
+      setTesting() {}, setTestState: state => events.push(state), setTestLatency() {},
+      setTestTimings: update => {
+        if (typeof update === 'function') events.push(update([])[0].firstTextMs);
+      },
+      ensureApiKey: async () => { events.push('catalog'); now = 1000; return 'fixture'; },
+      buildConnectionTestRequest, parseConnectionTestResponse, readConnectionStream,
+      fetch: async url => {
+        events.push(url);
+        now += 300;
+        const end = failure ? '{"error":{"message":"failed"}}' : '[DONE]';
+        return new Response('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: ' + end + '\n\n',
+          { headers: { 'content-type': 'text/event-stream' } });
+      },
+      notify() {}, t: key => key,
+    });
+    await run();
+    assert.deepEqual(events, ['idle', 'catalog', 'https://cheapbuddy.cc/v1/chat/completions', 300, failure ? 'error' : 'success']);
+  }
+});
+
+test('first key acquisition preserves a probe but key rotation, revocation and closing the modal abort it', () => {
+  const begin = appSource.indexOf('  const claudeLaunchActive = ');
+  const end = appSource.indexOf('  const consoleModels = ', begin);
+  assert.ok(begin > 0 && end > begin);
+  const hooks = [];
+  let index, resets = 0;
+  const context = {
+    homepageModels: [], showGenerator: true, activeApiKey: '', platformId: 'workbuddy', grokLow: false,
+    openCodeProtocol: 'openai-compatible', selected: ['grok-4.7'], accessMode: 'shared', session: { token: 'test' },
+    connectionTestController: { current: null },
+    setTestState: () => resets++, setTesting() {}, setTestLatency() {}, setTestTimings() {}, setGrokLow() {},
+    useEffect(effect, deps) {
+      const i = index++, previous = hooks[i];
+      if (previous && deps.every((value, j) => value === previous.deps[j])) return;
+      previous?.cleanup?.();
+      hooks[i] = { deps, cleanup: effect() };
+    },
+  };
+  const render = (changes) => {
+    index = 0;
+    Object.assign(context, changes);
+    vm.runInNewContext('(() => {' + appSource.slice(begin, end) + '})()', context);
+  };
+  render({});
+  const first = new AbortController();
+  context.connectionTestController.current = first;
+  const before = resets;
+  render({ activeApiKey: 'first' });
+  assert.equal(first.signal.aborted, false);
+  assert.equal(resets, before);
+  render({ activeApiKey: 'rotated' });
+  assert.equal(first.signal.aborted, true);
+  assert.ok(resets > before);
+  for (const change of [{ activeApiKey: '' }, { showGenerator: false }]) {
+    const current = new AbortController();
+    context.connectionTestController.current = current;
+    render(change);
+    assert.equal(current.signal.aborted, true);
+    assert.equal(context.connectionTestController.current, null);
+  }
+});
+
+test('a stream left open after DONE times out or is invalidated without starting another model', async () => {
+  for (const invalidate of [false, true]) {
+    const events = [];
+    const connectionTestController = { current: null };
+    let expire, signal, cleared = false;
+    const run = handler('testConnection', {
+      selectedModels: [{ id: 'grok-4.7' }, { id: 'glm-5.3' }], connectionTestController, AbortController,
+      platformId: 'workbuddy', accessProtocol: 'openai-compatible', connectionBaseUrl: 'https://cheapbuddy.cc/v1',
+      performance, setTesting: value => events.push(value), setTestState: state => events.push(state),
+      setTestLatency() {}, setTestTimings() {}, ensureApiKey: async () => 'fixture',
+      buildConnectionTestRequest, parseConnectionTestResponse, readConnectionStream,
+      setTimeout: (fn, ms) => { assert.ok(ms > 0 && ms <= 120000); expire = fn; return 1; },
+      clearTimeout: id => { if (id === 1) cleared = true; },
+      fetch: async (url, options) => {
+        events.push('fetch');
+        signal = options.signal;
+        const body = new ReadableStream({ start(c) {
+          c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n'));
+          signal.addEventListener('abort', () => c.error(signal.reason));
+        } });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+      notify: message => events.push(message), t: key => key,
+    });
+    const pending = run();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signal?.aborted, false);
+    if (invalidate) {
+      connectionTestController.current.abort();
+      connectionTestController.current = null;
+    } else expire();
+    await pending;
+    assert.equal(signal.aborted, true);
+    assert.equal(cleared, true);
+    assert.deepEqual(events, [true, 'idle', 'fetch', ...(invalidate ? [] : ['error', 'connectionTestTimeout', false])]);
+  }
+});
 
 test('loadUsage starts records without waiting for stats or media credentials', async () => {
   const keys = deferred();

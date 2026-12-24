@@ -35,6 +35,10 @@ test('production static server serves model pages and preserves missing-resource
   await writeFile(join(directory, 'dist', 'model-pages.css'), 'model styles', 'utf8');
   const appHtml = '<!doctype html><div id="root">App shell</div>';
   await writeFile(join(directory, 'dist', 'index.html'), appHtml, 'utf8');
+  for (const route of ['blog', 'blog/one-balance-model-routing', 'api-docs', 'comfyui', 'hypit']) {
+    await mkdir(join(directory, 'dist', route), { recursive: true });
+    await writeFile(join(directory, 'dist', route, 'index.html'), appHtml, 'utf8');
+  }
   await writeFile(join(directory, 'dist', '404.html'), '<h1>Not found</h1>', 'utf8');
   await cp(fileURLToPath(new URL('../public/llms.txt', import.meta.url)), join(directory, 'dist', 'llms.txt'));
   await cp(fileURLToPath(new URL('../public/robots.txt', import.meta.url)), join(directory, 'dist', 'robots.txt'));
@@ -68,14 +72,20 @@ test('production static server serves model pages and preserves missing-resource
 
   await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {
     const url = 'http://127.0.0.1:' + port;
-    for (const path of ['/', '/blog', '/blog/', '/api-docs', '/api-docs/']) {
-      const response = await fetch(url + path);
+    for (const [path, ttl] of [['/', 300], ['/blog', 300], ['/blog/', 300], ['/api-docs', 1800],
+      ['/api-docs/', 1800], ['/comfyui', 3600], ['/hypit/', 3600], ['/blog/one-balance-model-routing', 3600]]) {
+      const response = await fetch(url + path, { method: 'HEAD' });
       assert.equal(response.headers.get('cache-control'), 'no-cache');
-      assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'public, max-age=60');
+      assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'public, max-age=' + ttl, path);
+      for (const options of [{ headers: { Cookie: 'session=test' } }, { headers: { Authorization: 'Bearer test' } }]) {
+        const privateResponse = await fetch(url + path, options);
+        assert.equal(privateResponse.headers.has('cloudflare-cdn-cache-control'), false, path);
+      }
       assert.equal(response.headers.get('link'), path === '/'
         ? '</assets/network-AbCdEf12.webp>; rel=preload; as=image; fetchpriority=high' : null);
     }
-    for (const path of ['/payment/result', '/api/v1/settings/public', '/v1/models', '/blog/post', '/?code=x']) {
+    for (const path of ['/payment/result', '/api/v1/settings/public', '/v1/models', '/blog/post', '/?code=x',
+      '/blog/one-balance-model-routing?ref=abc', '/blog/missing/other', '/comfyui?token=test', '/blog/index.html']) {
       const response = await fetch(url + path);
       assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false, path);
     }

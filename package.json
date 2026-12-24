@@ -29,6 +29,12 @@
     "react-dom": "latest",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "vite": "latest"
+    "vite": "8.2.6"
+  },
+  "overrides": {
+    "@hypit/studio": {
+      "vite": "8.2.6"
+    },
+    "cross-spawn": "7.1.1"
   }
 }
