@@ -68,7 +68,7 @@ test('production static server serves model pages and preserves missing-resource
 
   await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {
     const url = 'http://127.0.0.1:' + port;
-    for (const path of ['/', '/blog/', '/api-docs/']) {
+    for (const path of ['/', '/blog', '/blog/', '/api-docs', '/api-docs/']) {
       const response = await fetch(url + path);
       assert.equal(response.headers.get('cache-control'), 'no-cache');
       assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'public, max-age=60');
@@ -79,7 +79,12 @@ test('production static server serves model pages and preserves missing-resource
       const response = await fetch(url + path);
       assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false, path);
     }
-    for (const options of [{ headers: { authorization: 'Bearer test' } }, { headers: { cookie: 'session=test' } }, { method: 'POST' }]) {
+    for (const options of [
+      { headers: { Authorization: 'Bearer test' } },
+      { headers: { 'X-API-Key': 'test' } },
+      { headers: { cookie: 'session=test' } },
+      { method: 'POST' },
+    ]) {
       const response = await fetch(url + '/', options);
       assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false);
     }

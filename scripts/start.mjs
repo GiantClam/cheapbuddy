@@ -22,7 +22,7 @@ const mimeTypes = {
 
 const appPaths = new Set(['/', '/api-docs', '/api-docs/', '/comfyui', '/comfyui/', '/hypit', '/hypit/', '/payment/result']);
 const LONG_CACHE = 'public, max-age=31536000, immutable';
-const publicHtml = new Set(['/', '/api-docs/', '/blog/']);
+const publicHtml = new Set(['/', '/api-docs', '/api-docs/', '/blog', '/blog/']);
 const hero = (await readdir(join(root, 'assets'))).find((name) => /^network-[\w-]{8,}\.webp$/.test(name));
 
 function isContentHashedAsset(filePath) {
@@ -110,7 +110,8 @@ const server = createServer(async (request, response) => {
   }
 
   // Only anonymous public documents may be shared. Browsers still revalidate on navigation.
-  if (['GET', 'HEAD'].includes(request.method) && !request.headers.authorization && !request.headers.cookie
+  const hasCredentials = ['authorization', 'cookie', 'x-api-key'].some((name) => Object.hasOwn(request.headers, name));
+  if (['GET', 'HEAD'].includes(request.method) && !hasCredentials
       && !requestUrl.search && publicHtml.has(requestUrl.pathname) && extname(servedPath) === '.html') {
     response.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=60');
   }
