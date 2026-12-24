@@ -22,11 +22,34 @@ export function blogSummaries() {
 }
 
 function render(template, component, props) {
-  const html = renderToStaticMarkup(createElement(component, props));
+  // React replaces this static tree at mount. Until then links work, but
+  // buttons cannot handle clicks, especially while an article is downloading.
+  const html = renderToStaticMarkup(createElement(component, props))
+    .replace(/<button\b(?![^>]*\sdisabled=)/g, '<button disabled=""');
   const root = '<div id="root"></div>';
   if (!template.includes(root)) throw new Error('Missing public page mount point');
   return template.replace(root, () => '<div id="root">' + html + '</div>')
     .replace(/<noscript>.*?<[/]noscript>/s, '');
+}
+
+// Start the current route's imports while the main module is still in flight.
+function preloadRoute(template, bundle, route, slug) {
+  const hints = new Set();
+  function visit(chunk) {
+    if (!chunk || hints.has(chunk.fileName) || template.includes('/' + chunk.fileName + '"')) return;
+    hints.add(chunk.fileName);
+    for (const name of chunk.imports) visit(bundle[name]);
+  }
+  for (const chunk of Object.values(bundle)) {
+    if (chunk.type !== 'chunk' || !chunk.facadeModuleId) continue;
+    const id = chunk.facadeModuleId.replaceAll('\\', '/');
+    if (id.endsWith('/src/' + route + '.jsx') || (slug && (
+      id.endsWith('/content/blog/' + slug + '.md?raw') ||
+      /\/node_modules\/(?:react-markdown|remark-gfm)\//.test(id)
+    ))) visit(chunk);
+  }
+  const tags = [...hints].map(name => '<link rel="modulepreload" crossorigin href="/' + name + '">');
+  return template.replace('</head>', () => tags.join('\n') + '</head>');
 }
 
 function blogTemplate(shell, post) {
@@ -62,7 +85,7 @@ export function publicPages() {
         home.source = render(shell, HomePage);
         for (const [route, Page] of Object.entries({ 'api-docs': ApiDocsPage, comfyui: ComfyUIDocsPage, hypit: HypitDocsPage })) {
           const entry = bundle[route + '/index.html'];
-          entry.source = render(entry.source, Page);
+          entry.source = render(preloadRoute(entry.source, bundle, 'DocsPages'), Page);
         }
         const seen = new Set();
         for (const post of [null, ...blogPosts]) {
@@ -71,7 +94,8 @@ export function publicPages() {
           seen.add(slug);
           const fileName = slug ? 'blog/' + slug + '/index.html' : 'blog/index.html';
           const props = await loadBlogPost(slug);
-          this.emitFile({ type: 'asset', fileName, source: render(blogTemplate(shell, post), BlogPage, props) });
+          const template = preloadRoute(blogTemplate(shell, post), bundle, 'BlogPage', slug);
+          this.emitFile({ type: 'asset', fileName, source: render(template, BlogPage, props) });
         }
       } finally {
         await server.close();

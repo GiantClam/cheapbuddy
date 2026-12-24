@@ -39,13 +39,29 @@ test('public pages have a static first paint and a lean home script graph', { ti
   }
   assert.doesNotMatch(files.get('app-shell.html').source, /class="hero-copy/);
   assert.match(home, /id="root">.*class="hero-copy/s);
+  function checkStaticButtons(html) {
+    const buttons = html.match(/<button\b[^>]*>/g) || [];
+    assert.ok(buttons.length);
+    for (const button of buttons) assert.match(button, /\sdisabled(?:=|\s|>)/);
+  }
+  checkStaticButtons(home);
+  assert.doesNotMatch(home, /modulepreload[^>]*(?:BlogPage|DocsPages|react-markdown)/);
   for (const route of ['api-docs', 'comfyui', 'hypit', 'blog']) {
-    assert.match(files.get(route + '/index.html').source, /id="root"><div.*<h1/s);
+    const html = files.get(route + '/index.html').source;
+    assert.match(html, /id="root"><div.*<h1/s);
+    checkStaticButtons(html);
+    assert.match(html, route === 'blog' ? /modulepreload[^>]*BlogPage-/ : /modulepreload[^>]*DocsPages-/);
+    assert.doesNotMatch(html, /modulepreload[^>]*(?:react-markdown|remark-gfm|claude-5-6)/);
   }
   for (const filename of await readdir(new URL('../content/blog/', import.meta.url))) {
     if (!filename.endsWith('.md')) continue;
     const slug = filename.slice(0, -3);
     const html = files.get('blog/' + slug + '/index.html').source;
+    checkStaticButtons(html);
+    for (const name of ['BlogPage', 'react-markdown', 'remark-gfm', slug]) {
+      assert.ok(html.match(/<link rel="modulepreload"[^>]*>/g)?.some(tag => tag.includes('/' + name + '-')), name);
+    }
+    if (slug !== 'claude-5-6') assert.doesNotMatch(html, /modulepreload[^>]*claude-5-6/);
     assert.ok(html.includes('rel="canonical" href="https://cheapbuddy.cc/blog/' + slug + '"'));
     assert.match(html, /<article class="blog-article/);
     assert.doesNotMatch(html, /class="hero-copy|cheapbuddy_auth_token/);
