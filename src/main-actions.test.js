@@ -21,6 +21,26 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('loadUsage starts records without waiting for stats or media credentials', async () => {
+  const keys = deferred();
+  const events = [];
+  const loadUsage = handler('loadUsage', {
+    session: { token: 'active' }, models: [], OPENAI_API_KEY_GROUP_ID: 1,
+    setUsageLoading: () => {}, setUsageError: (message) => assert.equal(message, ''),
+    getUsageDashboardStats: async () => ({}), getUsageDashboardModels: async () => [],
+    listApiKeys: () => keys.promise, findApiKeyForGroup: () => ({ key: 'media' }),
+    getMediaUsageDashboardModels: async () => { events.push('media'); return {}; },
+    getUsageRecords: async () => { events.push('records'); return { items: [1] }; },
+    setUsageSummary: () => {}, setUsageModels: () => {}, mergeUsageModels: () => [],
+    mapUsageRecords: (items) => items, setUsageRecords: (items) => events.push(items[0]),
+  });
+  const done = loadUsage();
+  assert.deepEqual(events, ['records']);
+  keys.resolve([]);
+  await done;
+  assert.deepEqual(events, ['records', 'media', 1]);
+});
+
 function fixture() {
   const state = { token: 'account-token', session: { token: 'account-token', apiKey: '', gptPromoApiKey: '' }, loading: [], errors: [], notices: [], clipboard: [] };
   const context = {

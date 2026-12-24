@@ -160,9 +160,29 @@ func TestClaudeCORSAllowsNativeHeaders(t *testing.T) {
 	req.Header.Set("Origin", "https://cheapbuddy.cc")
 	rr := httptest.NewRecorder()
 	s.Router().ServeHTTP(rr, req)
+	if rr.Code != http.StatusNoContent || rr.Header().Get("Access-Control-Max-Age") != "600" {
+		t.Errorf("expected cacheable preflight, got status %d and max-age %q", rr.Code, rr.Header().Get("Access-Control-Max-Age"))
+	}
 	for _, header := range []string{"x-api-key", "anthropic-version", "anthropic-beta"} {
 		if !strings.Contains(strings.ToLower(rr.Header().Get("Access-Control-Allow-Headers")), header) {
 			t.Errorf("missing CORS header %s", header)
+		}
+	}
+}
+
+func TestCORSMaxAgeOnlyForAllowedPreflight(t *testing.T) {
+	s := &Server{Config: config.Config{AllowedCORSOrigins: map[string]struct{}{"https://cheapbuddy.cc": {}}}}
+	for _, tc := range []struct{ method, origin string }{
+		{http.MethodOptions, "https://example.org"},
+		{http.MethodOptions, ""},
+		{http.MethodGet, "https://cheapbuddy.cc"},
+	} {
+		req := httptest.NewRequest(tc.method, "/healthz", nil)
+		req.Header.Set("Origin", tc.origin)
+		rr := httptest.NewRecorder()
+		s.Router().ServeHTTP(rr, req)
+		if rr.Header().Get("Access-Control-Max-Age") != "" {
+			t.Errorf("unexpected preflight cache for %s from %q", tc.method, tc.origin)
 		}
 	}
 }

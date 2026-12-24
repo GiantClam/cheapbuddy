@@ -1,5 +1,25 @@
+/* Latin subsets only. System fonts render Chinese without remote font requests. */
+@font-face {
+  font-family: 'Manrope';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./fonts/manrope-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/dm-mono-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Mono';
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/dm-mono-500.woff2') format('woff2');
+}
+
 :where(:root), .topbar, .home-footer, .announcements-modal, .toast {
-  font-family: 'Manrope', 'Noto Sans SC', sans-serif;
+  font-family: 'Manrope', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   color: #ecf4f5;
   text-rendering: optimizeLegibility;
   --ink: #ecf4f5;

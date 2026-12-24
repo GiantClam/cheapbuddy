@@ -1386,22 +1386,23 @@ function HomePage() {
       const startDate = new Date(endDate);
       startDate.setDate(startDate.getDate() - 29);
       const toDate = (date) => date.toISOString().slice(0, 10);
-      const [stats, modelResult, mediaResult] = await Promise.all([
+      const range = { start_date: toDate(startDate), end_date: toDate(endDate) };
+      const [stats, modelResult, mediaResult, recordResult] = await Promise.all([
         getUsageDashboardStats(),
-        getUsageDashboardModels({ start_date: toDate(startDate), end_date: toDate(endDate) }),
-        listApiKeys().then((keys) => findApiKeyForGroup(keys, OPENAI_API_KEY_GROUP_ID)?.key || '').then((apiKey) => getMediaUsageDashboardModels(apiKey, { start_date: toDate(startDate), end_date: toDate(endDate) })).catch((error) => {
+        getUsageDashboardModels(range),
+        listApiKeys().then((keys) => findApiKeyForGroup(keys, OPENAI_API_KEY_GROUP_ID)?.key || '').then((apiKey) => getMediaUsageDashboardModels(apiKey, range)).catch((error) => {
           if (error?.status !== 404 && error?.status !== 405) console.warn('Media usage is unavailable', error);
           return { models: [], summary: {} };
+        }),
+        getUsageRecords({ page: 1, page_size: 8, ...range }).catch((error) => {
+          if (error?.status !== 404 && error?.status !== 405) console.warn('Usage records are unavailable', error);
+          return null;
         }),
       ]);
       const textModels = Array.isArray(modelResult?.models) ? modelResult.models : Array.isArray(modelResult) ? modelResult : [];
       const mediaModels = Array.isArray(mediaResult?.models) ? mediaResult.models : [];
       setUsageSummary(stats || {});
       setUsageModels(mergeUsageModels(textModels, mediaModels));
-      const recordResult = await getUsageRecords({ page: 1, page_size: 8, start_date: toDate(startDate), end_date: toDate(endDate) }).catch((error) => {
-        if (error?.status !== 404 && error?.status !== 405) console.warn('Usage records are unavailable', error);
-        return null;
-      });
       setUsageRecords(mapUsageRecords(recordResult?.items || recordResult?.data || [], models));
     } catch (error) {
       setUsageError(error.message || t('usageSyncFailed'));

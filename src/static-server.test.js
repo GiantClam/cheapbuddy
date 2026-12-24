@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cp } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -9,6 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelCatalog } from './models.js';
+
+test('public entry pages avoid blocking third-party font requests', async () => {
+  for (const path of ['index.html', 'api-docs/index.html', 'comfyui/index.html', 'hypit/index.html']) {
+    const html = await readFile(new URL('../' + path, import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /fonts\.(?:googleapis|gstatic)\.com/);
+  }
+});
 
 test('production static server serves model pages and preserves missing-resource 404s', { timeout: 15000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'cheapbuddy-static-'));
@@ -34,6 +41,8 @@ test('production static server serves model pages and preserves missing-resource
   await cp(fileURLToPath(new URL('../public/sitemap.xml', import.meta.url)), join(directory, 'dist', 'sitemap.xml'));
   await mkdir(join(directory, 'dist', 'assets'));
   await writeFile(join(directory, 'dist', 'assets', 'index-AbCdEf12.js'), 'console.log("hashed")\n', 'utf8');
+  await writeFile(join(directory, 'dist', 'assets', 'network-AbCdEf12.webp'), 'image');
+  await writeFile(join(directory, 'dist', 'assets', 'manrope-AbCdEf12.woff2'), 'font');
 
   const portProbe = createServer();
   portProbe.listen(0, '127.0.0.1');
@@ -55,6 +64,28 @@ test('production static server serves model pages and preserves missing-resource
       output += chunk;
       if (output.includes(`listening on ${port}`)) resolve();
     });
+  });
+
+  await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {
+    const url = 'http://127.0.0.1:' + port;
+    for (const path of ['/', '/blog/', '/api-docs/']) {
+      const response = await fetch(url + path);
+      assert.equal(response.headers.get('cache-control'), 'no-cache');
+      assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'public, max-age=60');
+      assert.equal(response.headers.get('link'), path === '/'
+        ? '</assets/network-AbCdEf12.webp>; rel=preload; as=image; fetchpriority=high' : null);
+    }
+    for (const path of ['/payment/result', '/api/v1/settings/public', '/v1/models', '/blog/post', '/?code=x']) {
+      const response = await fetch(url + path);
+      assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false, path);
+    }
+    for (const options of [{ headers: { authorization: 'Bearer test' } }, { headers: { cookie: 'session=test' } }, { method: 'POST' }]) {
+      const response = await fetch(url + '/', options);
+      assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false);
+    }
+    const font = await fetch(url + '/assets/manrope-AbCdEf12.woff2');
+    assert.equal(font.headers.get('content-type'), 'font/woff2');
+    assert.match(font.headers.get('cache-control'), /immutable/);
   });
 
   for (const path of ['/', '/api-docs', '/comfyui', '/hypit', '/payment/result', '/blog', '/blog/', '/blog/one-balance-model-routing', '/blog/gpt-image-2-6-guide', '/model/deepseek-v4-1-flash-1017/', '/model/claude-opus-5-5/', '/model/gpt-image-2-6/', '/en/model/deepseek-v4-1-flash-1017/', '/en/model/claude-opus-5-5/', '/en/model/gpt-image-2-6/']) {

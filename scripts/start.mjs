@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
 
@@ -16,11 +16,14 @@ const mimeTypes = {
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
   '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
   '.xml': 'application/xml; charset=utf-8',
 };
 
 const appPaths = new Set(['/', '/api-docs', '/api-docs/', '/comfyui', '/comfyui/', '/hypit', '/hypit/', '/payment/result']);
 const LONG_CACHE = 'public, max-age=31536000, immutable';
+const publicHtml = new Set(['/', '/api-docs/', '/blog/']);
+const hero = (await readdir(join(root, 'assets'))).find((name) => /^network-[\w-]{8,}\.webp$/.test(name));
 
 function isContentHashedAsset(filePath) {
   // Vite fingerprints build output as dist/assets/<name>-<hash>.<ext>.
@@ -106,6 +109,14 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  // Only anonymous public documents may be shared. Browsers still revalidate on navigation.
+  if (['GET', 'HEAD'].includes(request.method) && !request.headers.authorization && !request.headers.cookie
+      && !requestUrl.search && publicHtml.has(requestUrl.pathname) && extname(servedPath) === '.html') {
+    response.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=60');
+  }
+  if (hero && requestUrl.pathname === '/') {
+    response.setHeader('Link', `</assets/${hero}>; rel=preload; as=image; fetchpriority=high`);
+  }
   response.writeHead(200, {
     'Cache-Control': cacheControlFor(servedPath),
     'Content-Type': mimeTypes[extname(servedPath)] || 'application/octet-stream',
