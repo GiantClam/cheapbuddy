@@ -1,5 +1,5 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
-import { getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
+import { getRegistrationInbox, getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
 import { createRoot } from 'react-dom/client';
 import { subscriptionLogin } from './subscription-entry';
 import { mainCustomer, topupEnabled } from './main-customer';
@@ -113,7 +113,8 @@ function AuthModal({
   isAdminPortalHost, referralCode, onClose, onSwitchMode, onEmailChange, onPasswordChange,
   onVerificationCodeChange, onSendVerification, onSubmit, onToken, onTurnstileError, t,
 }) {
-  const verificationSent = Boolean(verificationEmail);
+  const verificationSent = Boolean(verificationEmail) && verificationEmail === authForm.email.trim().toLowerCase();
+  const inbox = verificationSent ? getRegistrationInbox(authForm.email) : null;
   const submitDisabled = authLoading
     || (authMode === 'register' && emailVerificationEnabled && (!verificationSent || !hasValidRegistrationVerification({ emailVerificationEnabled, email: authForm.email, verificationEmail, verificationCode })))
     || (authMode === 'register' && !emailVerificationEnabled && turnstileRequired && (!turnstileSiteKey || !turnstileToken))
@@ -132,14 +133,24 @@ function AuthModal({
         <label>{t('email')}
           {authMode === 'register' && emailVerificationEnabled ? <div className="auth-email-row">
             <input type="email" value={authForm.email} onChange={(event) => onEmailChange(event.target.value)} placeholder={t('emailPlaceholder')} autoComplete="email" required />
-            <button className="button button-primary button-small auth-code-button" type="button" onClick={onSendVerification} disabled={authLoading || verificationSending || (turnstileRequired && (!turnstileSiteKey || !turnstileToken))}>
+            <button className={`button ${verificationSent ? 'button-ghost' : 'button-primary'} button-small auth-code-button`} type="button" onClick={onSendVerification} disabled={authLoading || verificationSending || (turnstileRequired && (!turnstileSiteKey || !turnstileToken))}>
               <Icon name="mail" size={15} /> {verificationSending ? t('sendingVerificationCode') : verificationSent ? t('resendVerificationCode') : t('sendVerificationCode')}
             </button>
           </div> : <input type="email" value={authForm.email} onChange={(event) => onEmailChange(event.target.value)} placeholder={t('emailPlaceholder')} autoComplete="email" required />}
         </label>
         {authMode === 'register' && emailVerificationEnabled && <>
-          <p className="auth-verification-hint">{verificationSent ? t('verificationCodeSent') : t('emailVerificationHint')}</p>
-          <label>{t('verificationCode')}<input id="registration-verification-code" type="text" value={verificationCode} onChange={(event) => onVerificationCodeChange(event.target.value)} placeholder={t('verificationCodePlaceholder')} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+          <div id="registration-inbox-hint" role="status" aria-atomic="true" className={verificationSent ? 'auth-inbox-notice' : 'auth-verification-hint'}>
+            {verificationSent ? <>
+              <div>
+                <span><Icon name="check" size={17} />{t('verificationCodeSent')}</span>
+                <strong>{t('verificationSpamHint')}</strong>
+              </div>
+              {inbox && <a className="button button-primary button-small" href={inbox.url} target="_blank" rel="noopener noreferrer">
+                {t('openRegistrationInbox', { provider: inbox.name })}<Icon name="arrow" size={16} />
+              </a>}
+            </> : t('emailVerificationHint')}
+          </div>
+          <label>{t('verificationCode')}<input id="registration-verification-code" aria-describedby="registration-inbox-hint" type="text" value={verificationCode} onChange={(event) => onVerificationCodeChange(event.target.value)} placeholder={t('verificationCodePlaceholder')} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
         </>}
         <label>{t('password')}<input type="password" value={authForm.password} onChange={(event) => onPasswordChange(event.target.value)} placeholder={t(authMode === 'register' ? 'registerPasswordPlaceholder' : 'loginPasswordPlaceholder')} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} minLength={6} required /></label>
         {turnstileRequired && turnstileSiteKey && <TurnstileWidget key={`${authMode}-${turnstileResetKey}`} siteKey={turnstileSiteKey} action={authMode} resetKey={turnstileResetKey} onToken={(token) => { onToken(token); }} onError={onTurnstileError} t={t} />}

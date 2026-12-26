@@ -1,6 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
+import {
+  getRegistrationInbox,
+  getRegistrationVerificationPayload,
+  hasValidRegistrationVerification,
+  isEmailVerificationEnabled,
+  isEmailVerificationRequiredError,
+} from './auth-registration.js';
+
+test('registration inbox links use fixed provider URLs for supported domains', () => {
+  const providers = [
+    ['163', 'https://mail.163.com/', ['163.com']],
+    ['126', 'https://mail.126.com/', ['126.com']],
+    ['Yeah', 'https://www.yeah.net/', ['yeah.net']],
+    ['QQ', 'https://mail.qq.com/', ['qq.com']],
+    ['Foxmail', 'https://mail.qq.com/', ['foxmail.com']],
+    ['Gmail', 'https://mail.google.com/', ['gmail.com', 'googlemail.com']],
+    ['Outlook', 'https://outlook.live.com/mail/', ['outlook.com', 'hotmail.com', 'live.com', 'msn.com']],
+    ['iCloud', 'https://www.icloud.com/mail/', ['icloud.com', 'me.com', 'mac.com']],
+    ['Yahoo', 'https://mail.yahoo.com/', ['yahoo.com']],
+  ];
+  for (const [name, url, domains] of providers) {
+    for (const domain of domains) {
+      const email = `  First.Last+signup@${domain.toUpperCase()}  `;
+      assert.deepEqual(getRegistrationInbox(email), { name, url }, domain);
+    }
+  }
+});
+
+test('registration inbox links reject unknown, malformed and spoofed addresses', () => {
+  for (const email of [
+    null, undefined, 123, '', '163.com', '@163.com', 'a@@163.com', 'a@b@163.com',
+    'a b@163.com', 'a@ 163.com', '.a@qq.com', 'a..b@qq.com', 'a.@qq.com',
+    'user@example.com', 'user@constructor', 'user@__proto__', 'user@not163.com',
+    'user@sub.163.com', 'user@163.com.example.org', 'user@163.com.', 'user@163.com/path',
+    'user@163.com?next=example.org', 'user@163．com', 'user@outlooK.com',
+  ]) {
+    assert.equal(getRegistrationInbox(email), null, String(email));
+  }
+});
 
 test('email verification follows an explicit public setting', () => {
   assert.equal(isEmailVerificationEnabled({ email_verify_enabled: true }), true);

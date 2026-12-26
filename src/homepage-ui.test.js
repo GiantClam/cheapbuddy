@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
+import * as registration from './auth-registration.js';
 import { languages, translate } from './i18n.js';
 import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
 
@@ -65,13 +66,38 @@ test('the footer groups links by task and keeps service information separate fro
 });
 
 // Render the real homepage sections without running the browser entry point.
-async function loadSection(name) {
+async function loadSection(name, context = {}) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, `Missing section: ${name}`);
-  const end = source.indexOf('\n}', start) + 2;
+  const end = source.indexOf('\n}', source.indexOf(') {', start)) + 2;
   const { code } = await transformWithOxc(source.slice(start, end), 'main.jsx', { jsx: { runtime: 'classic' } });
-  return vm.runInNewContext(`${code}\n${name}`, { React, Icon: () => null, ModelMark: () => null });
+  return vm.runInNewContext(`${code}\n${name}`, { React, Icon: () => null, ModelMark: () => null, ...context });
 }
+
+test('registration highlights spam and links to the matching inbox only after a successful send', async () => {
+  const AuthModal = await loadSection('AuthModal', registration);
+  const render = (email, overrides = {}, language = 'zh') => renderToStaticMarkup(React.createElement(AuthModal, {
+    authMode: 'register', authForm: { email, password: '' }, emailVerificationEnabled: true,
+    verificationEmail: email.trim().toLowerCase(), verificationCode: '',
+    t: (key, vars) => translate(language, key, vars), ...overrides,
+  }));
+  const sent = render('Demo@163.COM');
+  assert.match(sent, /role="status"/);
+  assert.match(sent, /查收/);
+  assert.match(sent, /<strong>[^<]*垃圾邮件[^<]*<\/strong>/);
+  assert.match(sent, /打开 163 邮箱/);
+  assert.match(sent, /href="https:\/\/mail\.163\.com\/?" target="_blank" rel="noopener noreferrer"/);
+  const english = render('reader@gmail.com', {}, 'en');
+  assert.match(english, /Open Gmail/);
+  assert.match(english, /<strong>[^<]*spam[^<]*<\/strong>/i);
+  const custom = render('reader@company.test');
+  assert.match(custom, /垃圾邮件/);
+  assert.doesNotMatch(custom, /href=/);
+  for (const props of [{ verificationEmail: '' }, { verificationEmail: 'old@126.com' },
+    { authMode: 'login' }, { emailVerificationEnabled: false }]) {
+    assert.doesNotMatch(render('reader@163.com', props), /垃圾邮件|href=/);
+  }
+});
 
 test('the homepage headline describes the shared balance and uses the live catalog count', async () => {
   const HeroCopy = await loadSection('HeroCopy');
