@@ -82,7 +82,7 @@ test('does not create alternate credentials after an authorization failure', asy
 
 const sharedBaseUrl = 'https://api.example.test/v1';
 const sharedModels = [{ id: 'gpt-6-sol' }, { id: 'claude-sonnet-5-5', channelId: 'claude' }];
-const sharedGroup = { id: 9, name: 'Shared', platform: 'composite', status: 'active', rate_multiplier: 0.6 };
+const sharedGroup = { id: 9, name: 'Shared', platform: 'composite', status: 'active', rate_multiplier: 0.6, subscription_type: 'standard' };
 
 function mockSharedKeyApi(t, { keys = [], groups = [sharedGroup], modelIds = sharedModels.map(({ id }) => id), respond } = {}) {
   const calls = [];
@@ -101,6 +101,12 @@ function mockSharedKeyApi(t, { keys = [], groups = [sharedGroup], modelIds = sha
     return new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } });
   });
   return calls;
+}
+
+function mockSuppliedSharedKey(t, key, options) {
+  return mockSharedKeyApi(t, {
+    ...options, keys: [{ key, group_id: sharedGroup.id, status: 'active', group: sharedGroup }],
+  });
 }
 
 test('rotates exactly the displayed key across pages, with the original account and no plaintext key in the request', async (t) => {
@@ -158,12 +164,12 @@ test('a failed or inconsistent rotation never falls back to deleting or creating
 });
 
 test('checks both model families with the supplied key and does not request replacement credentials', async (t) => {
-  const calls = mockSharedKeyApi(t);
+  const calls = mockSuppliedSharedKey(t, 'current-key');
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: `${sharedBaseUrl}/`, models: sharedModels, apiKey: 'current-key' }), 'current-key');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${sharedBaseUrl}/models`);
-  assert.equal(calls[0].options.headers.Authorization, 'Bearer current-key');
-  assert.notEqual(calls[0].options.method, 'POST');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, `${sharedBaseUrl}/models`);
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer current-key');
+  assert.ok(calls.every(({ options }) => !options.method));
 });
 
 test('returns an existing shared key for display before checking selected model access', async (t) => {
@@ -212,10 +218,10 @@ test('creates one authorized shared key for display without model catalog access
   assert.equal(calls.filter(({ options }) => options.method === 'POST').length, 1);
 });
 
-test('reuses a supplied key for display without additional API requests', async (t) => {
-  const calls = mockSharedKeyApi(t);
+test('checks the supplied wallet key for display without querying the model catalog', async (t) => {
+  const calls = mockSuppliedSharedKey(t, 'current-key');
   assert.equal(await api.getOrCreateSharedApiKey({ apiKey: ' current-key ', validateModels: false }), 'current-key');
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls.map(({ url }) => url), ['/api/v1/keys?page=1&page_size=20']);
 });
 
 test('reuses an active composite key instead of separate OpenAI or Claude keys', async (t) => {
@@ -385,32 +391,32 @@ test('reads every key page before deciding whether a composite key must be creat
 });
 
 test('rejects the exact missing model and retains the existing key restrictions', async (t) => {
-  const calls = mockSharedKeyApi(t, { modelIds: ['gpt-6-sol', 'claude-opus-5'] });
+  const calls = mockSuppliedSharedKey(t, 'restricted-key', { modelIds: ['gpt-6-sol', 'claude-opus-5'] });
   await assert.rejects(
     api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels, apiKey: 'restricted-key' }),
     (error) => error.code === 'API_KEY_MODELS_UNAVAILABLE'
       && error.message.includes('claude-sonnet-5-5')
       && error.metadata.missingModels.includes('claude-sonnet-5-5'),
   );
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('checks the public model IDs exported in client configurations', async (t) => {
-  const calls = mockSharedKeyApi(t);
+  const calls = mockSuppliedSharedKey(t, 'shared-key');
   const models = [{ id: 'gpt-6-sol', providerModelId: 'internal-openai-id' }, sharedModels[1]];
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models, apiKey: 'shared-key' }), 'shared-key');
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('accepts the public DeepSeek 1017 model when Relay publishes its exact ID', async (t) => {
-  const calls = mockSharedKeyApi(t, { modelIds: ['deepseek-v4.1-flash-1017'] });
+  const calls = mockSuppliedSharedKey(t, 'shared-key', { modelIds: ['deepseek-v4.1-flash-1017'] });
   const deepseek = modelCatalog.find(({ id }) => id === 'deepseek-v4.1-flash-1017');
   assert.ok(deepseek);
   const models = [deepseek];
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models, apiKey: 'shared-key' }), 'shared-key');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${sharedBaseUrl}/models`);
-  assert.equal(calls[0].options.headers.Authorization, 'Bearer shared-key');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, `${sharedBaseUrl}/models`);
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer shared-key');
 });
 
 test('accepts Claude Opus 5.5 MAX only when its exact public ID is discoverable', async (t) => {
@@ -418,27 +424,27 @@ test('accepts Claude Opus 5.5 MAX only when its exact public ID is discoverable'
   assert.ok(model);
   assert.equal(model.apiKeyGroupId, 4);
 
-  const calls = mockSharedKeyApi(t, { modelIds: ['claude-opus-5-5-MAX'] });
+  const calls = mockSuppliedSharedKey(t, 'shared-key', { modelIds: ['claude-opus-5-5-MAX'] });
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: [model], apiKey: 'shared-key' }), 'shared-key');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${sharedBaseUrl}/models`);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, `${sharedBaseUrl}/models`);
 
-  const upstreamOnly = mockSharedKeyApi(t, { modelIds: ['claude-opus-5-5'] });
+  const upstreamOnly = mockSuppliedSharedKey(t, 'shared-key', { modelIds: ['claude-opus-5-5'] });
   await assert.rejects(
     api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: [model], apiKey: 'shared-key' }),
     (error) => error.code === 'API_KEY_MODELS_UNAVAILABLE'
       && error.metadata.missingModels.includes('claude-opus-5-5-MAX'),
   );
-  assert.equal(upstreamOnly.length, 1);
+  assert.equal(upstreamOnly.length, 2);
 });
 
 test('accepts deepseek-flash from the catalog when copying its generated configuration', async (t) => {
-  const calls = mockSharedKeyApi(t, { modelIds: ['deepseek-flash'] });
+  const calls = mockSuppliedSharedKey(t, 'shared-key', { modelIds: ['deepseek-flash'] });
   const deepseek = modelCatalog.find(({ id }) => id === 'deepseek-flash');
   assert.ok(deepseek);
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: [deepseek], apiKey: 'shared-key' }), 'shared-key');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${sharedBaseUrl}/models`);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, `${sharedBaseUrl}/models`);
 });
 
 test('rejects DeepSeek 1017 aliases when the exact public ID is unavailable', async (t) => {
@@ -446,7 +452,7 @@ test('rejects DeepSeek 1017 aliases when the exact public ID is unavailable', as
   assert.ok(deepseek);
   for (const id of ['deepseek-4.1-flash-1017', 'deepseek/deepseek-v4.1-flash', 'deepseek-flash']) {
     await t.test(id, async (subtest) => {
-      const calls = mockSharedKeyApi(subtest, { modelIds: [id] });
+      const calls = mockSuppliedSharedKey(subtest, 'restricted-key', { modelIds: [id] });
       await assert.rejects(
         api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: [deepseek], apiKey: 'restricted-key' }),
         (error) => {
@@ -455,16 +461,16 @@ test('rejects DeepSeek 1017 aliases when the exact public ID is unavailable', as
           return true;
         },
       );
-      assert.equal(calls.length, 1);
-      assert.equal(calls[0].url, `${sharedBaseUrl}/models`);
-      assert.equal(calls[0].options.headers.Authorization, 'Bearer restricted-key');
-      assert.notEqual(calls[0].options.method, 'POST');
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].url, `${sharedBaseUrl}/models`);
+      assert.equal(calls[1].options.headers.Authorization, 'Bearer restricted-key');
+      assert.ok(calls.every(({ options }) => !options.method));
     });
   }
 });
 
 test('rejects a provider-only catalog entry when the exported public model ID is not visible', async (t) => {
-  const calls = mockSharedKeyApi(t, { modelIds: ['deepseek-v4.1-flash-1017', 'claude-sonnet-5-5'] });
+  const calls = mockSuppliedSharedKey(t, 'shared-key', { modelIds: ['deepseek-v4.1-flash-1017', 'claude-sonnet-5-5'] });
   const models = [
     { id: 'deepseek-flash', providerModelId: 'deepseek-v4.1-flash-1017' },
     sharedModels[1],
@@ -477,27 +483,27 @@ test('rejects a provider-only catalog entry when the exported public model ID is
       return true;
     },
   );
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('trims the public model ID and ignores provider metadata when checking access', async (t) => {
-  const calls = mockSharedKeyApi(t);
+  const calls = mockSuppliedSharedKey(t, 'shared-key');
   const models = [
     { id: '  gpt-6-sol  ' },
     { id: '  claude-sonnet-5-5  ', providerModelId: 'internal-claude-id' },
   ];
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models, apiKey: 'shared-key' }), 'shared-key');
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('rechecks cached credentials when the selected models expand', async (t) => {
-  const calls = mockSharedKeyApi(t, { modelIds: ['gpt-6-sol'] });
+  const calls = mockSuppliedSharedKey(t, 'cached-key', { modelIds: ['gpt-6-sol'] });
   assert.equal(await api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: [sharedModels[0]], apiKey: 'cached-key' }), 'cached-key');
   await assert.rejects(
     api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels, apiKey: 'cached-key' }),
     (error) => error.code === 'API_KEY_MODELS_UNAVAILABLE',
   );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test('does not switch composite keys to bypass an existing key model restriction', async (t) => {
@@ -513,7 +519,7 @@ test('does not switch composite keys to bypass an existing key model restriction
 test('preserves catalog authentication and network failures without creating replacement keys', async (t) => {
   for (const status of [401, 403, 'network']) {
     await t.test(String(status), async (subtest) => {
-      const calls = mockSharedKeyApi(subtest, { respond: (url) => {
+      const calls = mockSuppliedSharedKey(subtest, 'current-key', { respond: (url) => {
         if (url !== `${sharedBaseUrl}/models`) return undefined;
         if (status === 'network') throw new TypeError('network unavailable');
         return new Response(JSON.stringify({ error: { message: 'Key rejected', code: 'KEY_REJECTED' } }), { status });
@@ -522,7 +528,7 @@ test('preserves catalog authentication and network failures without creating rep
         api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels, apiKey: 'current-key' }),
         (error) => status === 'network' ? error.message === 'network unavailable' : error.status === status,
       );
-      assert.equal(calls.length, 1);
+      assert.equal(calls.length, 2);
     });
   }
 });
@@ -571,13 +577,13 @@ test('does not create a replacement for a disabled, expired, or quota-exhausted 
 });
 
 test('rejects an invalid model catalog without assuming access or creating another key', async (t) => {
-  const calls = mockSharedKeyApi(t, { respond: (url) => url === `${sharedBaseUrl}/models`
+  const calls = mockSuppliedSharedKey(t, 'current-key', { respond: (url) => url === `${sharedBaseUrl}/models`
     ? new Response(JSON.stringify({ models: 'unavailable' })) : undefined });
   await assert.rejects(
     api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels, apiKey: 'current-key' }),
     (error) => error.code === 'INVALID_MODEL_CATALOG',
   );
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('rejects malformed group metadata and null catalogs with actionable errors', async (t) => {
@@ -588,17 +594,17 @@ test('rejects malformed group metadata and null catalogs with actionable errors'
     assert.equal(calls.length, 2);
   });
   await t.test('catalog', async (subtest) => {
-    const calls = mockSharedKeyApi(subtest, { respond: (url) => url === `${sharedBaseUrl}/models`
+    const calls = mockSuppliedSharedKey(subtest, 'current-key', { respond: (url) => url === `${sharedBaseUrl}/models`
       ? new Response('null') : undefined });
     await assert.rejects(
       api.getOrCreateSharedApiKey({ baseUrl: sharedBaseUrl, models: sharedModels, apiKey: 'current-key' }),
       (error) => error.code === 'INVALID_MODEL_CATALOG',
     );
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   });
 });
 
-const promoGroup = { id: 137, name: 'GPT 0.1 promotion', platform: 'openai', status: 'active', rate_multiplier: 0.1 };
+const promoGroup = { id: 137, name: 'GPT 0.1 promotion', platform: 'openai', status: 'active', rate_multiplier: 0.1, subscription_type: 'standard' };
 const promoModels = ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'].map((id) => ({ id }));
 const promoOptions = { baseUrl: sharedBaseUrl, models: promoModels };
 const promoKey = { key: 'promo-key', group_id: promoGroup.id, status: 'active' };
@@ -615,14 +621,168 @@ function mockPromoKeyApi(t, { groups = [promoGroup], modelIds = promoModels.map(
   } });
 }
 
-async function apiWithPromoGroupId(groupId) {
+async function apiWithGroupEnv(env) {
   let source = await readFile(new URL('./api.js', import.meta.url), 'utf8');
   for (const dependency of ['./affiliate.js', './key-groups.js', './public-copy.js']) {
     source = source.replaceAll(`'${dependency}'`, JSON.stringify(new URL(dependency, import.meta.url).href));
   }
-  source = source.replaceAll('import.meta.env', `(${JSON.stringify({ VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID: groupId })})`);
+  source = source.replaceAll('import.meta.env', `(${JSON.stringify(env)})`);
   return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 }
+
+const apiWithPromoGroupId = (groupId) => apiWithGroupEnv({ VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID: groupId });
+
+const memberStandard = { ...sharedGroup, id: 81, name: 'Private plan', subscription_type: 'subscription' };
+const memberPro = { ...memberStandard, id: 82 };
+const memberEnv = {
+  VITE_CHEAPBUDDY_MEMBER_STANDARD_GROUP_ID: '81',
+  VITE_CHEAPBUDDY_MEMBER_PRO_GROUP_ID: '82',
+};
+const memberKey = (group, key, fields = {}) => ({ group_id: group.id, group, key, status: 'active', ...fields });
+
+test('lists only configured composite subscriptions in the signed-in account’s available groups', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  const calls = mockSharedKeyApi(t, {
+    groups: [memberStandard, { ...memberPro, platform: 'openai' }, { ...memberStandard, id: 83 }],
+  });
+  assert.deepEqual(await configured.listMembershipAccessModes(), ['member-standard']);
+  assert.deepEqual(await api.listMembershipAccessModes(), []);
+  const conflicting = await apiWithGroupEnv({ ...memberEnv, VITE_CHEAPBUDDY_MEMBER_PRO_GROUP_ID: '81' });
+  assert.deepEqual(await conflicting.listMembershipAccessModes(), []);
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.headers.Authorization]), [
+    ['/api/v1/groups/available', 'Bearer account-token'],
+  ]);
+});
+
+test('wallet and promo discovery ignore subscription groups, including subscription Keys already on the account', async (t) => {
+  const wallet = { ...sharedGroup, subscription_type: 'standard' };
+  const subscriptionPromo = { ...promoGroup, subscription_type: 'subscription' };
+  const calls = mockPromoKeyApi(t, {
+    groups: [memberStandard, subscriptionPromo, wallet],
+    keys: [memberKey(memberStandard, 'membership-key'), memberKey(wallet, 'wallet-key')],
+  });
+  assert.equal(await api.getOrCreateSharedApiKey({ validateModels: false }), 'wallet-key');
+  await assert.rejects(promoCall({ validateModels: false }), { code: 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE' });
+  await assert.rejects(api.getOrCreateSharedApiKey({ apiKey: 'membership-key', validateModels: false }));
+  assert.ok(calls.every(({ options }) => !options.method));
+});
+
+test('a configured wallet or promo group that is a subscription fails without creating or falling back', async (t) => {
+  const configured = await apiWithGroupEnv({
+    VITE_CHEAPBUDDY_SHARED_GROUP_ID: '81', VITE_CHEAPBUDDY_GPT_PROMO_GROUP_ID: '82',
+  });
+  const calls = mockPromoKeyApi(t, {
+    groups: [memberStandard, { ...memberPro, rate_multiplier: 0.1 }, { ...sharedGroup, subscription_type: 'standard' }],
+    keys: [memberKey(memberStandard, 'membership-key')],
+  });
+  await assert.rejects(configured.getOrCreateSharedApiKey({ validateModels: false }), { code: 'SHARED_API_KEY_GROUP_UNAVAILABLE' });
+  await assert.rejects(configured.getOrCreateGptPromoApiKey({ validateModels: false }), { code: 'GPT_PROMO_API_KEY_GROUP_UNAVAILABLE' });
+  assert.ok(calls.every(({ options }) => !options.method));
+});
+
+test('membership uses the valid Key from its own tier and checks available groups on every call', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  let groups = [memberStandard, memberPro];
+  const calls = mockSharedKeyApi(t, {
+    keys: [memberKey(memberPro, 'pro-key'), memberKey(memberStandard, 'expired', { expires_at: '2000-01-01' }),
+      memberKey(memberStandard, 'onesagent-managed-key')],
+    respond: (url) => url.endsWith('/groups/available') ? Response.json({ data: groups }) : undefined,
+  });
+  const options = { baseUrl: sharedBaseUrl, mode: 'member-standard' };
+  const result = await configured.getMembershipTextAccess(options);
+  assert.equal(result.apiKey, 'onesagent-managed-key');
+  assert.ok(calls.some(({ url, options }) => url.endsWith('/models') && options.headers.Authorization === 'Bearer onesagent-managed-key'));
+  await assert.rejects(configured.getMembershipTextAccess({ ...options, apiKey: 'pro-key' }), { code: 'MEMBER_API_KEY_GROUP_MISMATCH' });
+  groups = [{ ...memberStandard, subscription_type: 'standard' }, memberPro];
+  await assert.rejects(configured.getMembershipTextAccess(options), { code: 'MEMBER_API_KEY_GROUP_UNAVAILABLE' });
+  assert.ok(calls.every(({ options }) => !options.method));
+});
+
+test('deduplicates concurrent website Key creation for the same membership tier and keeps the other tier separate', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  const calls = mockSharedKeyApi(t, {
+    groups: [memberStandard, memberPro],
+    respond(url, options) {
+      if (options.method !== 'POST') return;
+      const { group_id } = JSON.parse(options.body);
+      return Response.json({ data: { key: `member-key-${group_id}`, group_id, status: 'active' } });
+    },
+  });
+  const access = (mode) => configured.getMembershipTextAccess({ mode, baseUrl: sharedBaseUrl });
+  const results = await Promise.all([access('member-standard'), access('member-pro'), access('member-standard')]);
+  assert.deepEqual(results.map(({ apiKey }) => apiKey), ['member-key-81', 'member-key-82', 'member-key-81']);
+  const writes = calls.filter(({ options }) => options.method === 'POST');
+  assert.deepEqual(writes.map(({ options }) => JSON.parse(options.body).group_id).sort(), [81, 82]);
+});
+
+test('membership creation stops if the account changes during the read', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  const calls = mockSharedKeyApi(t, {
+    groups: [memberStandard],
+    respond(url) {
+      if (url.includes('/keys?')) window.localStorage.getItem = () => 'another-account';
+    },
+  });
+  await assert.rejects(configured.getMembershipTextAccess({ mode: 'member-standard', baseUrl: sharedBaseUrl }), { code: 'STALE_API_KEY_REQUEST' });
+  assert.ok(calls.every(({ options }) => !options.method && options.headers.Authorization === 'Bearer account-token'));
+});
+
+test('a second window reads the existing membership Key after the first window creates it', async (t) => {
+  const windowA = await apiWithGroupEnv(memberEnv);
+  const windowB = await apiWithGroupEnv(Object.fromEntries(Object.entries(memberEnv).reverse()));
+  assert.notEqual(windowA, windowB);
+  let lock = Promise.resolve();
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: {
+    request(name, task) {
+      assert.equal(name, 'cheapbuddy-membership-key-81');
+      const next = lock.then(task);
+      lock = next.catch(() => {});
+      return next;
+    },
+  } } });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
+  let key;
+  const calls = mockSharedKeyApi(t, {
+    groups: [memberStandard],
+    respond(url, options) {
+      if (options.method === 'POST') {
+        key = memberKey(memberStandard, 'new-website-key');
+        return Response.json({ data: key });
+      }
+      if (url.includes('/keys?')) return Response.json({ data: key ? [key] : [] });
+    },
+  });
+  const options = { mode: 'member-standard', baseUrl: sharedBaseUrl };
+  const results = await Promise.all([windowA.getMembershipTextAccess(options), windowB.getMembershipTextAccess(options)]);
+  assert.deepEqual(results.map(({ apiKey }) => apiKey), ['new-website-key', 'new-website-key']);
+  assert.equal(calls.filter(({ options }) => options.method === 'POST').length, 1);
+});
+
+test('a membership reload uses the current Key and leaves a missing credential untouched', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  let keys = [memberKey(memberStandard, 'externally-rotated-key')];
+  const calls = mockSharedKeyApi(t, {
+    groups: [memberStandard],
+    respond: (url) => url.includes('/keys?') ? Response.json({ data: keys }) : undefined,
+  });
+  const options = { mode: 'member-standard', baseUrl: sharedBaseUrl };
+  await assert.rejects(configured.getMembershipTextAccess({ ...options, apiKey: 'previous-key' }), { code: 'MEMBER_API_KEY_GROUP_MISMATCH' });
+  assert.equal((await configured.getMembershipTextAccess({ ...options, createIfMissing: false })).apiKey, 'externally-rotated-key');
+  keys = [];
+  await assert.rejects(configured.getMembershipTextAccess({ ...options, createIfMissing: false }), { code: 'API_KEY_UNAVAILABLE' });
+  assert.ok(calls.every(({ options }) => !options.method));
+});
+
+test('wallet rotation cannot mutate a configured membership Key even with lean group metadata', async (t) => {
+  const configured = await apiWithGroupEnv(memberEnv);
+  const calls = mockSharedKeyApi(t, { keys: [{ id: 3, key: 'managed-key', group_id: memberStandard.id, status: 'active' }] });
+  await assert.rejects(configured.rotateApiKey('managed-key'), { code: 'MEMBER_API_KEY_ROTATION_UNAVAILABLE' });
+  assert.ok(calls.every(({ options }) => !options.method));
+});
 
 test('excludes the configured promotion group from shared discovery without relying on nested pricing metadata', async (t) => {
   const configuredApi = await apiWithPromoGroupId(String(promoGroup.id));

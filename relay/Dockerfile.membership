@@ -1,0 +1,13 @@
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/membership ./cmd/membership
+COPY internal/membership ./internal/membership
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/membership ./cmd/membership
+
+FROM alpine:3.22
+RUN addgroup -S relay && adduser -S relay -G relay && apk add --no-cache ca-certificates
+COPY --from=build /out/membership /usr/local/bin/membership
+EXPOSE 8080
+USER relay
+ENTRYPOINT ["/usr/local/bin/membership"]

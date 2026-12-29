@@ -8,12 +8,23 @@ import { Icon, SiteFooter, SiteHeader } from './SiteLayout.jsx';
 import './styles.css';
 import './home-offers.css';
 import './paywall.css';
-import { buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup, getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser, getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, listApiKeys, listPaymentOrders, loginUser, registerUser, rotateApiKey, saveSession, sendVerificationCode, transferAffiliateQuota, verifyAdminAccess } from './api';
+import {
+  buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup,
+  getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getMembershipTextAccess,
+  getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser,
+  getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, isMembershipAccessMode, listApiKeys,
+  listMembershipAccessModes, listPaymentOrders, loginUser, registerUser, rotateApiKey, saveSession,
+  sendVerificationCode, transferAffiliateQuota, verifyAdminAccess,
+} from './api';
 import { buildAffiliateInviteLink, getAffiliateCodeFromSearch, normalizeAffiliateDetail } from './affiliate';
 import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGptPromotionState, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, MODEL_CAMPAIGN, pricingPlans } from './pricing';
 import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, USD_TO_CNY_RATE } from './payment';
 import { getInitialLanguage, setStoredLanguage, translate } from './i18n';
-import { buildConnectionTestRequest, configureGrokEffort, readConnectionStream, buildInstallPrompt, buildMediaMcpInstallPrompt, createPlatformArtifact, getModelsForPlatform, mediaMcpPlatformOptions, MEDIA_MCPB_DOWNLOAD_PATH, parseConnectionTestResponse, platformOptions } from './platform-config';
+import {
+  buildConnectionTestRequest, buildInstallPrompt, buildMediaMcpInstallPrompt, configureGrokEffort,
+  createPlatformArtifact, getMembershipModelsForPlatform, getModelsForPlatform, mediaMcpPlatformOptions,
+  MEDIA_MCPB_DOWNLOAD_PATH, parseConnectionTestResponse, platformOptions, readConnectionStream,
+} from './platform-config';
 import { publicMessage } from './public-copy.js';
 import { LaunchNotice } from './LaunchNotice';
 import { getUsageBilledTotal, hasTokenBreakdown, isUsageCostReported, mapUsageRecords, mergeUsageModels } from './usage';
@@ -27,6 +38,12 @@ const connectionBaseUrl = !import.meta.env.SSR && ['cheapbuddy.cc', 'www.cheapbu
   ? `${window.location.origin}/v1`
   : baseUrl;
 const configuredTurnstileSiteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
+const accessModeLabels = {
+  shared: 'modelGroupShared',
+  'gpt-promo': 'modelGroupGptPromo',
+  'member-standard': 'modelGroupMemberStandard',
+  'member-pro': 'modelGroupMemberPro',
+};
 const turnstileRequiredByEnv = String(import.meta.env.VITE_TURNSTILE_REQUIRED || '').toLowerCase() === 'true';
 const adminPortalHost = String(import.meta.env.VITE_ADMIN_PORTAL_HOST || 'admin.cheapbuddy.cc').trim().toLowerCase();
 const isAdminPortalHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase() === adminPortalHost;
@@ -366,7 +383,7 @@ function AdminConsolePicker({ onClose, t }) {
 function ConfigGeneratorModal({
   platformId, onPlatformChange, selectedModels, displayModels, selected, onToggleModel, onToggleAllModels,
   protocol, onProtocolChange,
-  accessMode, onAccessModeChange,
+  accessMode, membershipModes, onAccessModeChange, rotating,
   apiKey, apiKeyLoading, apiKeyError, onCopyApiKey, onRefreshApiKey, onRetryApiKey, balance, onRecharge, paymentLoading, endpoint,
   testing, testState, testLatency, testTimings, grokLow, onGrokLow, onTest, onCopyPrompt, onCopyMcpPrompt, onCopyConfig, onDownload,
   onCopyEndpoint, onClose, t,
@@ -378,15 +395,16 @@ function ConfigGeneratorModal({
     setConfirmRotation(false);
   }, [apiKey, accessMode]);
   const platform = platformOptions.find(({ id }) => id === platformId) || platformOptions[0];
+  const membership = isMembershipAccessMode(accessMode);
   const allModelsSelected = displayModels.length > 0 && displayModels.every(({ id }) => selected.includes(id));
   const hasApiKey = Boolean(apiKey);
-  const canRotate = hasApiKey && !apiKeyLoading && !testing;
+  const canRotate = !membership && hasApiKey && !apiKeyLoading && !testing;
   const displayedApiKey = hasApiKey
     ? apiKeyVisible ? apiKey : `${apiKey.slice(0, 8)}••••${apiKey.slice(-4)}`
     : t(apiKeyLoading ? 'syncingKey' : 'apiKeyNotLoaded');
   const mediaOnlyWorkBuddy = platformId === 'workbuddy' && selectedModels.length > 0
     && selectedModels.every((model) => model.modality && model.modality !== 'text');
-  const previewArtifact = selectedModels.length && !mediaOnlyWorkBuddy ? createPlatformArtifact(platformId, {
+  const previewArtifact = selectedModels.length && !mediaOnlyWorkBuddy && (!membership || hasApiKey) ? createPlatformArtifact(platformId, {
     models: selectedModels,
     apiKey: apiKey || 'sk-cheapbuddy-••••••••',
     baseUrl: endpoint,
@@ -404,12 +422,12 @@ function ConfigGeneratorModal({
     <div className="generator-modal generator-modal-wide" role="dialog" aria-modal="true" aria-labelledby="generator-title" onClick={(event) => event.stopPropagation()}>
       <div className="modal-header"><div><span className="modal-kicker">CHEAPBUDDY CONFIG</span><h2 id="generator-title">{t('configCenter')}</h2></div><button className="modal-close" onClick={onClose} aria-label={t('close')}>×</button></div>
       <div className="modal-balance"><span>{t('currentBalance')}</span><strong>{balance === null ? t('loginToSync') : formatLedgerAmount(balance)}</strong><button onClick={onRecharge} disabled={paymentLoading}>{paymentLoading ? t('creatingOrder') : t('recharge')}</button></div>
-      <div className="generator-access-note">{accessMode === 'gpt-promo' ? <><p>{t('gptPromotionModels')}</p><p>{t('gptPromotionWarning')}</p></> : <><p>{t('sharedModelAccess')}</p><p>{t('claudeProtocolSupport')}</p></>}<small>{t('modelAccessRestrictions')}</small></div>
+      <div className="generator-access-note">{membership ? <p>{t('membershipTextAccess')}</p> : accessMode === 'gpt-promo' ? <><p>{t('gptPromotionModels')}</p><p>{t('gptPromotionWarning')}</p></> : <><p>{t('sharedModelAccess')}</p><p>{t('claudeProtocolSupport')}</p></>}<small>{t('modelAccessRestrictions')}</small></div>
 
       <div className="modal-field">
         <label>{t('chooseModelGroup')}</label>
         <div className="access-protocol-selector" role="group" aria-label={t('chooseModelGroup')}>
-          {['shared', 'gpt-promo'].map((mode) => <button key={mode} type="button" className={accessMode === mode ? 'button button-primary' : 'button button-ghost'} aria-pressed={accessMode === mode} onClick={() => onAccessModeChange(mode)} disabled={apiKeyLoading || (mode === 'gpt-promo' && platformId === 'claude')}>{t(mode === 'gpt-promo' ? 'modelGroupGptPromo' : 'modelGroupShared')}</button>)}
+          {['shared', 'gpt-promo', ...membershipModes].map((mode) => <button key={mode} type="button" className={accessMode === mode ? 'button button-primary' : 'button button-ghost'} aria-pressed={accessMode === mode} onClick={() => onAccessModeChange(mode)} disabled={rotating || (mode === accessMode && apiKeyLoading) || (mode === 'gpt-promo' && platformId === 'claude')}>{t(accessModeLabels[mode])}</button>)}
         </div>
       </div>
 
@@ -420,24 +438,25 @@ function ConfigGeneratorModal({
         </div>
       </div>
 
-      {platformId === 'opencode' && selectedModels.some(({ id }) => id.startsWith('claude-')) && <div className="modal-field">
+      {platformId === 'opencode' && (membership || selectedModels.some(({ id }) => id.startsWith('claude-'))) && <div className="modal-field">
         <label>{t('chooseAccessProtocol')}</label>
         <div className="access-protocol-selector" role="group" aria-label={t('chooseAccessProtocol')}>
-          {['openai-compatible', 'anthropic'].map((option) => <button key={option} type="button" className={protocol === option ? 'button button-primary' : 'button button-ghost'} aria-pressed={protocol === option} onClick={() => onProtocolChange(option)}>{t(`protocol_${option}`)}</button>)}
+          {['openai-compatible', 'anthropic'].map((option) => <button key={option} type="button" className={protocol === option ? 'button button-primary' : 'button button-ghost'} aria-pressed={protocol === option} disabled={apiKeyLoading} onClick={() => onProtocolChange(option)}>{t(`protocol_${option}`)}</button>)}
         </div>
-        <p className="model-selection-hint">{t('openCodeCompatibilityNote')}</p>
+        {!membership && <p className="model-selection-hint">{t('openCodeCompatibilityNote')}</p>}
       </div>}
 
       <div className="modal-field"><div className="model-selection-heading"><label>{t('chooseModels')} <span>{t('selectedModels', { selected: selectedModels.length, total: displayModels.length })}</span></label><button className="model-selection-toggle" type="button" onClick={onToggleAllModels} disabled={displayModels.length === 0}>{allModelsSelected ? t('clearModelSelection') : t('selectAllModels')}</button></div><p className="model-selection-hint">{t(`platformModelSelection_${platform.modelMode}`)}</p><div className="modal-models">{displayModels.map((model) => <button className={selected.includes(model.id) ? 'modal-model selected' : 'modal-model'} key={model.id} onClick={() => onToggleModel(model.id)}><ModelMark model={model} /><span><b>{model.id}</b><small>{model.description}</small>{accessMode === 'gpt-promo' && <small>{t('gptPromotionPrice')}: {model.campaignInput} / {model.campaignOutput} / M</small>}<em className={`model-modality model-modality-${model.modality}`}>{model.modality === 'image' ? t('imageModel') : model.modality === 'video' ? t('videoModel') : t('textModel')}</em></span><span className="modal-check">{selected.includes(model.id) ? <Icon name="check" size={14} /> : ''}</span></button>)}</div></div>
       <div className="modal-field">
-        <label>{t('userApiKey')} <span>{apiKeyLoading ? t('syncingKey') : t('managedByCheapBuddy')}</span></label>
+        {membership && hasApiKey && !displayModels.length && <p className="model-selection-hint" role="status">{t('membershipNoProtocolModels')}</p>}
+        <label>{t('userApiKey')} <span>{apiKeyLoading ? t('syncingKey') : t(membership ? 'membershipApiKey' : 'managedByCheapBuddy')}</span></label>
         <div className="key-field">
           <code className={hasApiKey ? undefined : 'key-placeholder'}>{displayedApiKey}</code>
           <div className="key-field-actions">
             <button className="key-icon-button" type="button" onClick={() => setApiKeyVisible((visible) => !visible)} disabled={!hasApiKey || apiKeyLoading} aria-label={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')} aria-pressed={apiKeyVisible} title={t(apiKeyVisible ? 'hideApiKey' : 'showApiKey')}><Icon name={apiKeyVisible ? 'eyeOff' : 'eye'} size={17} /></button>
-            <button className="key-icon-button" type="button" onClick={() => setConfirmRotation(!confirmRotation)}
+            {!membership && <button className="key-icon-button" type="button" onClick={() => setConfirmRotation(!confirmRotation)}
               disabled={!canRotate} aria-expanded={confirmRotation}
-              aria-label={t('refreshApiKey')} title={t('refreshApiKey')}><Icon name="refresh" size={16} /></button>
+              aria-label={t('refreshApiKey')} title={t('refreshApiKey')}><Icon name="refresh" size={16} /></button>}
             <button type="button" onClick={onCopyApiKey} disabled={apiKeyLoading || (!hasApiKey && Boolean(apiKeyError))}><Icon name="copy" size={15} /> {t('copyApiKey')}</button>
           </div>
         </div>
@@ -457,7 +476,7 @@ function ConfigGeneratorModal({
       {platformId === 'workbuddy' && selectedModels.some(model => model.id === 'grok-4.7') &&
         <div className="modal-field">
           <button className={grokLow ? 'button button-primary' : 'button button-ghost'} type="button"
-            aria-pressed={grokLow} disabled={testing} onClick={() => onGrokLow(!grokLow)}>{t('grokLowEffort')}</button>
+            aria-pressed={grokLow} disabled={testing || apiKeyLoading} onClick={() => onGrokLow(!grokLow)}>{t('grokLowEffort')}</button>
           <p className="connection-note">{t('grokLowExplanation')}</p>
         </div>}
       <div className="modal-field"><label>{t('endpoint')} <span>{t(`protocol_${protocol}`)}</span></label><div className="key-field"><code>{endpoint}</code><button onClick={onCopyEndpoint}><Icon name="copy" size={15} /> {t('copy')}</button></div></div>
@@ -629,6 +648,8 @@ export function HomePage() {
   const [language, setLanguage] = useState(() => entry?.lang || getInitialLanguage());
   const [campaignNow, setCampaignNow] = useState(() => new Date());
   const [selected, setSelected] = useState(() => models.map((model) => model.id));
+  const [memberSelected, setMemberSelected] = useState(() => models.map((model) => model.id));
+  const [membershipOptions, setMembershipOptions] = useState(null);
   const [grokLow, setGrokLow] = useState(false);
   const [toast, setToast] = useState('');
   const [showGenerator, setShowGenerator] = useState(false);
@@ -733,12 +754,19 @@ export function HomePage() {
   const campaignModel = campaign.active
     ? displayModels.find((model) => model.id === campaign.modelId && model.campaignActive)
     : null;
-  const platformDisplayModels = useMemo(() => getModelsForPlatform(platformId, getModelsForAccessMode(displayModels, accessMode)), [platformId, displayModels, accessMode]);
+  const membership = isMembershipAccessMode(accessMode);
+  const memberAccess = session.memberAccess?.mode === accessMode ? session.memberAccess : null;
+  const memberProtocol = platformId === 'claude' ? 'anthropic' : platformId === 'opencode' ? openCodeProtocol : 'openai-compatible';
+  const platformDisplayModels = useMemo(() => membership
+    ? getMembershipModelsForPlatform(platformId, displayModels, memberAccess?.catalog || [], memberProtocol)
+    : getModelsForPlatform(platformId, getModelsForAccessMode(displayModels, accessMode)),
+  [membership, memberAccess, memberProtocol, platformId, displayModels, accessMode]);
+  const chosenModelIds = membership ? memberSelected : selected;
   const selectedModels = useMemo(() => configureGrokEffort(
-    platformDisplayModels.filter((model) => selected.includes(model.id)), platformId, grokLow,
-  ), [platformDisplayModels, selected, platformId, grokLow]);
-  const activeApiKey = accessMode === 'gpt-promo' ? session.gptPromoApiKey || '' : session.apiKey;
-  const accessProtocol = platformId === 'claude' ? 'anthropic' : platformId === 'opencode' && selectedModels.some(({ id }) => id.startsWith('claude-')) ? openCodeProtocol : 'openai-compatible';
+    platformDisplayModels.filter((model) => chosenModelIds.includes(model.id)), platformId, grokLow,
+  ), [platformDisplayModels, chosenModelIds, platformId, grokLow]);
+  const activeApiKey = membership ? memberAccess?.apiKey || '' : accessMode === 'gpt-promo' ? session.gptPromoApiKey || '' : session.apiKey;
+  const accessProtocol = membership ? memberProtocol : platformId === 'claude' ? 'anthropic' : platformId === 'opencode' && selectedModels.some(({ id }) => id.startsWith('claude-')) ? openCodeProtocol : 'openai-compatible';
   const configDisplayModels = [...platformDisplayModels.filter((model) => model.featured), ...platformDisplayModels.filter((model) => !model.featured)];
   const homepageModels = getHomepageModels(displayModels);
   const claudeLaunchActive = homepageModels.some(model => model.guidePath === '/blog/claude-5-6' && isModelRecentlyLaunched(model, campaignNow));
@@ -752,14 +780,14 @@ export function HomePage() {
     setTestTimings([]);
   };
   useEffect(() => resetConnectionTest,
-    [showGenerator, platformId, openCodeProtocol, selected, accessMode, session.token, grokLow]);
+    [showGenerator, platformId, openCodeProtocol, chosenModelIds, accessMode, session.token, grokLow]);
   useEffect(() => {
     // The test can acquire its own key. Invalidate only when an existing key goes away or changes.
     if (activeApiKey) return resetConnectionTest;
   }, [activeApiKey]);
   useEffect(() => {
-    if (!showGenerator || platformId !== 'workbuddy' || !selected.includes('grok-4.7')) setGrokLow(false);
-  }, [showGenerator, platformId, selected, session.token]);
+    if (!showGenerator || platformId !== 'workbuddy' || !chosenModelIds.includes('grok-4.7')) setGrokLow(false);
+  }, [showGenerator, platformId, chosenModelIds, session.token]);
   const consoleModels = displayModels.slice(0, 2);
   const displayPricingPlans = useMemo(() => session.token
     ? getCheckoutRechargePlans(checkoutInfo, language)
@@ -808,6 +836,7 @@ export function HomePage() {
       } catch (error) {
         if (!active || getAuthToken() !== session.token) return;
         if (!isAdminPortalHost && mainCustomer?.sites && ![401, 403].includes(error.status)) return;
+        closeGenerator();
         clearSession();
         setSession({ token: null, user: null, apiKey: '' });
       }
@@ -828,28 +857,41 @@ export function HomePage() {
     window.setTimeout(() => setToast(''), 2600);
   };
 
-  const invalidateApiKeyRequest = () => {
-    // Model changes can cancel a read, but a rotation may have already committed.
-    if (session.token && keyRotation.current === session.token) return;
+  const invalidateApiKeyRequest = (force = false) => {
+    if (!force && session.token && keyRotation.current === session.token) return;
     apiKeyRequestVersion.current += 1;
     setApiKeyLoading(false);
     setApiKeyError('');
+    resetConnectionTest();
+  };
+
+  const closeGenerator = () => {
+    invalidateApiKeyRequest(true);
+    if (isMembershipAccessMode(accessMode)) {
+      setAccessMode('shared');
+      setSession((current) => ({ ...current, memberAccess: null }));
+    }
+    setShowGenerator(false);
   };
 
   const changePlatform = (nextPlatformId) => {
     invalidateApiKeyRequest();
-    if (nextPlatformId === 'claude') setAccessMode('shared');
+    if (nextPlatformId === 'claude' && accessMode === 'gpt-promo') setAccessMode('shared');
     setPlatformId(nextPlatformId);
   };
 
   const changeAccessMode = async (mode) => {
-    invalidateApiKeyRequest();
+    invalidateApiKeyRequest(true);
     setAccessMode(mode);
-    setApiKeyError('');
-    setSelected((current) => [...new Set([...current, ...getModelsForAccessMode(models, mode).map(({ id }) => id)])]);
+    if (isMembershipAccessMode(mode) || isMembershipAccessMode(accessMode)) {
+      setSession((current) => ({ ...current, memberAccess: null }));
+    }
+    if (!isMembershipAccessMode(mode)) {
+      setSelected((current) => [...new Set([...current, ...getModelsForAccessMode(models, mode).map(({ id }) => id)])]);
+    }
     if (session.token) {
       try {
-        await ensureApiKey({ validateModels: false, mode });
+        await ensureApiKey({ validateModels: false, mode, reload: isMembershipAccessMode(mode) });
       } catch (error) {
         if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('apiKeyReadFailed'));
       }
@@ -858,7 +900,8 @@ export function HomePage() {
 
   const toggleModel = (id) => {
     invalidateApiKeyRequest();
-    setSelected((current) => {
+    const setChosenModels = isMembershipAccessMode(accessMode) ? setMemberSelected : setSelected;
+    setChosenModels((current) => {
       if (current.includes(id)) return current.filter((item) => item !== id);
       if (!platformDisplayModels.some((model) => model.id === id)) return current;
       return [...current, id];
@@ -867,7 +910,8 @@ export function HomePage() {
 
   const toggleAllModels = () => {
     invalidateApiKeyRequest();
-    setSelected((current) => {
+    const setChosenModels = isMembershipAccessMode(accessMode) ? setMemberSelected : setSelected;
+    setChosenModels((current) => {
       const modelIds = configDisplayModels.map(({ id }) => id);
       if (modelIds.every((id) => current.includes(id))) {
         return current.filter((id) => !modelIds.includes(id));
@@ -905,9 +949,11 @@ export function HomePage() {
     };
   }, [session.token, session.user?.id, accessMode, language]);
 
-  const ensureApiKey = async ({ validateModels = true, mode = accessMode, authSession = session } = {}) => {
+  const ensureApiKey = async ({
+    validateModels = true, mode = accessMode, authSession = session, reload = false, createIfMissing = true,
+  } = {}) => {
     if (!authSession.token) return '';
-    if (keyRotation.current === authSession.token) {
+    if (keyRotation.current === authSession.token || getAuthToken() !== authSession.token) {
       throw Object.assign(new Error(t('syncingKey')), { code: 'STALE_API_KEY_REQUEST' });
     }
     const requestVersion = ++apiKeyRequestVersion.current;
@@ -920,15 +966,44 @@ export function HomePage() {
     };
     setApiKeyLoading(true);
     setApiKeyError('');
+    const memberMode = isMembershipAccessMode(mode);
+    let memberAccessLoaded = false;
     try {
+      if (memberMode) {
+        const cached = authSession.memberAccess?.mode === mode ? authSession.memberAccess.apiKey : '';
+        if (reload && cached) {
+          setSession((current) => current.token === authSession.token ? { ...current, memberAccess: null } : current);
+        }
+        const access = await getMembershipTextAccess({
+          mode, baseUrl: connectionBaseUrl, authToken: authSession.token, apiKey: reload ? '' : cached, createIfMissing,
+        });
+        requireCurrentRequest();
+        setSession((current) => current.token === authSession.token
+          ? { ...current, memberAccess: { mode, apiKey: access.apiKey, catalog: access.catalog } } : current);
+        memberAccessLoaded = true;
+        if (validateModels) {
+          const allowed = getMembershipModelsForPlatform(platformId, selectedModels, access.catalog, accessProtocol);
+          if (!selectedModels.length || allowed.length !== selectedModels.length) throw new Error(t('membershipModelAccessChanged'));
+        }
+        return access.apiKey;
+      }
       const keyField = mode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey';
       const getKey = mode === 'gpt-promo' ? getOrCreateGptPromoApiKey : getOrCreateSharedApiKey;
-      const apiKey = await getKey({ baseUrl: connectionBaseUrl, models: validateModels ? selectedModels : [], apiKey: authSession[keyField], validateModels });
+      const apiKey = await getKey({ baseUrl: connectionBaseUrl, models: validateModels ? selectedModels : [], apiKey: reload ? '' : authSession[keyField], validateModels });
       requireCurrentRequest();
       setSession((current) => current.token === authSession.token ? { ...current, [keyField]: apiKey } : current);
       return apiKey;
     } catch (error) {
       requireCurrentRequest();
+      if (memberMode && !memberAccessLoaded) {
+        setSession((current) => current.token === authSession.token ? { ...current, memberAccess: null } : current);
+        const messageKey = {
+          MEMBER_API_KEY_GROUP_UNAVAILABLE: 'membershipGroupUnavailable',
+          MEMBER_API_KEY_GROUP_MISMATCH: 'membershipKeyChanged',
+          API_KEY_UNAVAILABLE: 'membershipKeyUnavailable',
+        }[error.code];
+        if (messageKey) error = Object.assign(new Error(t(messageKey)), { code: error.code });
+      }
       setApiKeyError(error.message || t('apiKeyReadFailed'));
       throw error;
     } finally {
@@ -936,9 +1011,51 @@ export function HomePage() {
     }
   };
 
+  useEffect(() => {
+    const { token } = session;
+    if (!showGenerator || !token || isAdminPortalHost) return;
+    let version = 0;
+    let resumeFrame;
+    const refreshModes = async () => {
+      const request = ++version;
+      const modes = await listMembershipAccessModes(token).catch(() => []);
+      if (request === version && getAuthToken() === token) setMembershipOptions({ token, modes });
+    };
+    const resume = () => {
+      resumeFrame = undefined;
+      if (document.hidden || getAuthToken() !== token) return;
+      void refreshModes();
+      if (isMembershipAccessMode(accessMode)) {
+        resetConnectionTest();
+        void ensureApiKey({ validateModels: false, reload: true, createIfMissing: false }).catch(() => {});
+      }
+    };
+    const onFocus = () => {
+      if (!document.hidden && resumeFrame === undefined) resumeFrame = window.requestAnimationFrame(resume);
+    };
+    const onPageShow = (event) => { if (event.persisted) onFocus(); };
+    const onStorage = (event) => {
+      if ((event.key === 'cheapbuddy_auth_token' || event.key === null) && getAuthToken() !== token) closeGenerator();
+    };
+    void refreshModes();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      version += 1;
+      if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [showGenerator, session.token, accessMode, language]);
+
   const refreshUserApiKey = async () => {
     const { token } = session;
-    if (!activeApiKey || !token || getAuthToken() !== token || apiKeyLoading || keyRotation.current) return;
+    if (isMembershipAccessMode(accessMode) || !activeApiKey || !token || getAuthToken() !== token
+      || apiKeyLoading || keyRotation.current === token) return;
     keyRotation.current = token;
     const requestVersion = ++apiKeyRequestVersion.current;
     const keyField = accessMode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey';
@@ -949,17 +1066,18 @@ export function HomePage() {
     setApiKeyError('');
     try {
       const key = await rotateApiKey(activeApiKey, token);
-      if (!isCurrent()) return;
+      if (getAuthToken() !== token) return;
       updateKey(key);
       rotationChannel.current?.postMessage(accessMode);
-      notify(t('apiKeyRotated'));
+      if (isCurrent()) notify(t('apiKeyRotated'));
     } catch {
-      if (!isCurrent()) return;
+      if (getAuthToken() !== token) return;
       // The server may have completed the change even if its response was lost.
       updateKey('');
-      setApiKeyError(t('apiKeyRotationFailed'));
+      rotationChannel.current?.postMessage(accessMode);
+      if (isCurrent()) setApiKeyError(t('apiKeyRotationFailed'));
     } finally {
-      keyRotation.current = null;
+      if (keyRotation.current === token) keyRotation.current = null;
       if (requestVersion === apiKeyRequestVersion.current) setApiKeyLoading(false);
     }
   };
@@ -1125,14 +1243,14 @@ export function HomePage() {
     }
   };
 
-  const openGenerator = async () => {
+  const openGenerator = async ({ reload = false } = {}) => {
     if (!session.token) {
       setShowAuth(true);
       return;
     }
     setShowGenerator(true);
     try {
-      await ensureApiKey({ validateModels: false });
+      await ensureApiKey({ validateModels: false, reload });
     } catch (error) {
       if (error.code !== 'STALE_API_KEY_REQUEST') notify(error.message || t('apiKeyReadFailed'));
     }
@@ -1140,9 +1258,10 @@ export function HomePage() {
 
   const openGptPromotion = async () => {
     if (platformId === 'claude') changePlatform('workbuddy');
-    await changeAccessMode('gpt-promo');
+    const changed = changeAccessMode('gpt-promo');
     if (!session.token) setShowAuth(true);
     else setShowGenerator(true);
+    await changed;
   };
 
   const switchAuthMode = (mode) => {
@@ -1270,7 +1389,9 @@ export function HomePage() {
       }
       if (result.requires_2fa) throw new Error(t('twoFactorRequired'));
       if (!isAdminPortalHost && mainCustomer) result = await mainCustomer.login(result);
-      invalidateApiKeyRequest();
+      invalidateApiKeyRequest(true);
+      const initialMode = isMembershipAccessMode(accessMode) ? 'shared' : accessMode;
+      if (initialMode !== accessMode) setAccessMode(initialMode);
       saveSession(result);
       const nextSession = { token: result.access_token, user: result.user, apiKey: '', gptPromoApiKey: '' };
       if (isAdminPortalHost && action === 'login') {
@@ -1292,7 +1413,7 @@ export function HomePage() {
       setShowAuth(false);
       if (action === 'register') {
         try {
-          await ensureApiKey({ validateModels: false, authSession: nextSession });
+          await ensureApiKey({ validateModels: false, mode: initialMode, authSession: nextSession });
           setShowGenerator(true);
           notify(t('registerSuccess'));
         } catch (error) {
@@ -1355,7 +1476,7 @@ export function HomePage() {
 
   const openPaywall = () => {
     setShowAccount(false);
-    setShowGenerator(false);
+    closeGenerator();
     setShowPaywall(true);
   };
 
@@ -1500,7 +1621,7 @@ export function HomePage() {
   };
 
   const logout = () => {
-    invalidateApiKeyRequest();
+    closeGenerator();
     if (!isAdminPortalHost) void mainCustomer?.logout();
     clearSession();
     setSession({ token: null, user: null, apiKey: '' });
@@ -1512,7 +1633,6 @@ export function HomePage() {
     setAffiliateError('');
     setShowAccount(false);
     setShowAffiliate(false);
-    setShowGenerator(false);
     notify(t('loggedOut'));
   };
 
@@ -1593,7 +1713,7 @@ export function HomePage() {
 
     {showAffiliate && <AffiliatePanel detail={affiliateDetail} error={affiliateError} language={language} loading={affiliateLoading} transferring={affiliateTransferLoading} onClose={() => setShowAffiliate(false)} onCopyCode={(code) => copyAffiliateValue(code, 'affiliateCodeCopied')} onCopyLink={(link) => copyAffiliateValue(link, 'affiliateLinkCopied')} onRefresh={loadAffiliate} onTransfer={transferAffiliateBalance} t={t} />}
 
-    {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} onAccessModeChange={changeAccessMode} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} testTimings={testTimings} grokLow={grokLow} onGrokLow={setGrokLow} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
+    {showGenerator && <ConfigGeneratorModal key={accessMode} platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} membershipModes={membershipOptions?.token === session.token ? membershipOptions.modes : []} onAccessModeChange={changeAccessMode} rotating={Boolean(session.token && keyRotation.current === session.token)} selectedModels={selectedModels} displayModels={configDisplayModels} selected={chosenModelIds} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={() => openGenerator({ reload: true })} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} testTimings={testTimings} grokLow={grokLow} onGrokLow={setGrokLow} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={closeGenerator} t={t} />}
     {showAuth && <AuthModal
       authMode={authMode}
       authForm={authForm}
