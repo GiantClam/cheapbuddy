@@ -240,9 +240,13 @@ function configureWorkBuddyReasoning(model) {
     onlyReasoning: !canDisableThinking,
     reasoning: { ...reasoning, effort, defaultEffort: effort, supportedEfforts, canDisableThinking },
     compat: { ...model.compat, thinkingFormat: 'openai', supportsReasoningEffort: true },
-    // WorkBuddy uses this map to encode Off on the wire and keep xhigh/max distinct.
+    // WorkBuddy treats omitted base levels as supported. Null explicitly hides them.
     thinkingLevelMap: {
       off: canDisableThinking ? 'none' : null,
+      minimal: null,
+      low: null,
+      medium: null,
+      high: null,
       ...Object.fromEntries(supportedEfforts.map((level) => [level, level])),
     },
   };
