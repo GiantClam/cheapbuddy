@@ -203,6 +203,19 @@ test('normalizes localized vendor objects for WorkBuddy', () => {
   assert.equal(JSON.parse(artifact.content).models[0].vendor, '智谱');
 });
 
+test('keeps reasoning enabled for the WorkBuddy GPT-5.6 Sol route', () => {
+  const model = modelCatalog.find(({ id }) => id === 'gpt-5.6-sol');
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models: [model] });
+  const [configured] = JSON.parse(artifact.content).models;
+
+  assert.equal(configured.id, 'gpt-5.6-sol');
+  assert.equal(configured.supportsReasoning, true);
+  assert.equal(configured.onlyReasoning, true);
+  assert.equal(configured.reasoning.canDisableThinking, false);
+  assert.deepEqual(configured.reasoning.supportedEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.ok(configured.reasoning.supportedEfforts.includes(configured.reasoning.defaultEffort));
+});
+
 test('builds a Claude Code user gateway config using the Messages endpoint base', () => {
   const claudeModel = modelCatalog.find(({ id }) => id === 'claude-sonnet-5-5');
   const artifact = createPlatformArtifact('claude', { ...options, models: [claudeModel] });
