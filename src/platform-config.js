@@ -565,16 +565,21 @@ export function buildInstallPrompt(artifact, language = 'zh') {
       ? ' For WorkBuddy 5.5.x, keep each vendor value as a plain string and replace the selected model entry instead of nesting localized vendor objects.'
       : 'WorkBuddy 5.5.x 要求每个模型的 vendor 是普通字符串；请替换对应模型条目，不要把 vendor 嵌套成中英文对象。'
     : '';
+  const workBuddySessionNote = artifact.platformId === 'workbuddy'
+    ? language === 'en'
+      ? '\n\nAfter saving the configuration, remind me that an existing conversation keeps its own thinking setting. For a model that supports reasoning, hover over it in the model picker and check Thinking Intensity. If it shows Off, turn on Thinking Mode and select the level from reasoning.defaultEffort below.'
+      : '\n\n保存配置后请提醒我，已有会话会保留自己的思考设置。使用支持推理的模型时，在模型列表中悬停该模型，检查「思考强度」。如果显示「关闭」，打开「思考模式」，并选择下方 reasoning.defaultEffort 对应的档位。'
+    : '';
   const credentialStep = artifact.credentialEnvKey
     ? `\n4. Set ${artifact.credentialEnvKey} to this API key in your user environment before launching ${platform}: ${artifact.apiKey}\n5. Save the file, keep the API key private, and report the final path.\n6. Fully restart ${platform}.`
     : `\n4. Save the file, keep the API key private, and report the final path.\n5. Fully restart ${platform}.`;
   if (language === 'en') {
-    return `Configure ${platform} to use CheapBuddy. Perform the file operation instead of only explaining it.\n\n1. Open ${artifact.configPath} (Windows: ${artifact.windowsPath}) and create the parent directory if needed.\n2. Back up the existing file if present.\n3. Merge the configuration below into the existing file, preserving unrelated settings. The generated values win on conflicts.${workBuddyNote}${platformCompatibilityNote(artifact.platformId, language)}${streamingCompatibilityNote(artifact.platformId, language)}${mediaModelNote(artifact.mediaModels, language, artifact.platformId)}${credentialStep}\n\nGenerated ${artifact.filename}:\n${artifact.content}`;
+    return `Configure ${platform} to use CheapBuddy. Perform the file operation instead of only explaining it.\n\n1. Open ${artifact.configPath} (Windows: ${artifact.windowsPath}) and create the parent directory if needed.\n2. Back up the existing file if present.\n3. Merge the configuration below into the existing file, preserving unrelated settings. The generated values win on conflicts.${workBuddyNote}${platformCompatibilityNote(artifact.platformId, language)}${streamingCompatibilityNote(artifact.platformId, language)}${mediaModelNote(artifact.mediaModels, language, artifact.platformId)}${credentialStep}${workBuddySessionNote}\n\nGenerated ${artifact.filename}:\n${artifact.content}`;
   }
   const chineseCredentialStep = artifact.credentialEnvKey
     ? `\n4. 在启动 ${platform} 前，将用户环境变量 ${artifact.credentialEnvKey} 设置为此 API Key：${artifact.apiKey}\n5. 保存文件、保护好 API Key，并告知最终路径。\n6. 完全退出并重新启动 ${platform}。`
     : `\n4. 保存文件、保护好 API Key，并告知最终路径。\n5. 完全退出并重新启动 ${platform}。`;
-  return `请将 ${platform} 配置为使用 CheapBuddy，并直接执行文件操作，不要只解释步骤。\n\n1. 打开 ${artifact.configPath}（Windows：${artifact.windowsPath}），目录不存在时先创建。\n2. 如果已有配置文件，先创建备份。\n3. 将下面的配置合并到现有文件中，保留无关设置；字段冲突时以新配置为准。${workBuddyNote}${platformCompatibilityNote(artifact.platformId, language)}${streamingCompatibilityNote(artifact.platformId, language)}${mediaModelNote(artifact.mediaModels, language, artifact.platformId)}${chineseCredentialStep}\n\n生成的 ${artifact.filename}：\n${artifact.content}`;
+  return `请将 ${platform} 配置为使用 CheapBuddy，并直接执行文件操作，不要只解释步骤。\n\n1. 打开 ${artifact.configPath}（Windows：${artifact.windowsPath}），目录不存在时先创建。\n2. 如果已有配置文件，先创建备份。\n3. 将下面的配置合并到现有文件中，保留无关设置；字段冲突时以新配置为准。${workBuddyNote}${platformCompatibilityNote(artifact.platformId, language)}${streamingCompatibilityNote(artifact.platformId, language)}${mediaModelNote(artifact.mediaModels, language, artifact.platformId)}${chineseCredentialStep}${workBuddySessionNote}\n\n生成的 ${artifact.filename}：\n${artifact.content}`;
 }
 
 function mediaMcpNpxArgs() {
