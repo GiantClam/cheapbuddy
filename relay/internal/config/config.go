@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -57,6 +58,8 @@ type Config struct {
 	NewAPILogPath            string
 
 	EnforceMediaModelPermissions bool
+	MembershipInternalURL        string
+	MembershipMediaToken         string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -72,6 +75,21 @@ func Load(getenv func(string) string) (Config, error) {
 		if strings.TrimSpace(getenv(name)) == "" {
 			return Config{}, fmt.Errorf("%s is required", name)
 		}
+	}
+
+	membershipURL := strings.TrimSpace(getenv("RELAY_MEMBERSHIP_INTERNAL_URL"))
+	membershipToken := strings.TrimSpace(getenv("RELAY_MEMBERSHIP_MEDIA_TOKEN"))
+	if (membershipURL == "") != (membershipToken == "") {
+		return Config{}, fmt.Errorf("RELAY_MEMBERSHIP_INTERNAL_URL and RELAY_MEMBERSHIP_MEDIA_TOKEN must be set together")
+	}
+	if membershipURL != "" {
+		base, err := url.Parse(membershipURL)
+		if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" ||
+			base.User != nil || (base.EscapedPath() != "" && base.EscapedPath() != "/") ||
+			base.ForceQuery || base.RawQuery != "" || strings.Contains(membershipURL, "#") {
+			return Config{}, fmt.Errorf("RELAY_MEMBERSHIP_INTERNAL_URL must be an HTTP or HTTPS base URL with only a host and optional port")
+		}
+		membershipURL = trimURL(membershipURL)
 	}
 
 	verifiedModels := csvSet(getenv("RELAY_VERIFIED_MODELS"))
@@ -177,6 +195,8 @@ func Load(getenv func(string) string) (Config, error) {
 		NewAPILogPath:            "/api/log/",
 
 		EnforceMediaModelPermissions: enforceMediaModelPermissions,
+		MembershipInternalURL:        membershipURL,
+		MembershipMediaToken:         membershipToken,
 	}
 	return c, nil
 }

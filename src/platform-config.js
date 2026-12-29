@@ -118,6 +118,25 @@ export function getModelsForPlatform(platformId, models) {
   return platformId === 'claude' ? supported.filter(supportsAnthropicMessages) : supported;
 }
 
+export function getMembershipModelsForPlatform(platformId, models, catalog, protocol) {
+  const target = platformId === 'codex' ? 'openai-response'
+    : accessProtocol(platformId, protocol) === 'anthropic' ? 'anthropic' : 'openai';
+  const visible = new Map(catalog.map((entry) => [entry?.id, entry]));
+  return getModelsForPlatform(platformId, models).filter((model) => {
+    const entry = visible.get(model.id);
+    if (!entry || model.modality !== 'text' || ['image', 'video', 'audio', 'embedding'].includes(entry.type)) return false;
+    if (target === 'anthropic' && (!isClaudeModel(model) || !supportsAnthropicMessages(model))) return false;
+    if (Array.isArray(entry.supported_endpoint_types) && entry.supported_endpoint_types.length) {
+      return entry.supported_endpoint_types.includes(target);
+    }
+    // The native composite catalog can expose IDs without endpoint metadata.
+    if (target === 'anthropic') return true;
+    if (target === 'openai-response') return model.endpointPath === '/responses'
+      || (model.endpointPath === '/chat/completions' && model.id.startsWith('gpt-'));
+    return model.endpointPath === '/chat/completions' || model.protocols?.includes('openai-compatible');
+  });
+}
+
 // Generated client configs use the public catalog ID. Provider-specific model
 // translation belongs at the Relay/account boundary so every client sees the
 // same identifier.

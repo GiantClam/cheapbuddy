@@ -12,6 +12,26 @@ const MEDIA_USAGE_API_BASE_URL = String(import.meta.env?.VITE_MEDIA_USAGE_API_BA
 export const API_REQUEST_TIMEOUT_MS = 20_000;
 const pendingSharedApiKeys = new Map();
 const pendingGptPromoApiKeys = new Map();
+const pendingMembershipKeys = new Map();
+
+function memberGroupId(value) {
+  const configured = String(value ?? '').trim();
+  const id = Number(configured);
+  return /^[1-9]\d*$/.test(configured) && Number.isSafeInteger(id) ? id : null;
+}
+
+const standardMemberGroupId = memberGroupId(import.meta.env?.VITE_CHEAPBUDDY_MEMBER_STANDARD_GROUP_ID);
+const proMemberGroupId = memberGroupId(import.meta.env?.VITE_CHEAPBUDDY_MEMBER_PRO_GROUP_ID);
+const membershipGroupIds = new Map([
+  ['member-standard', standardMemberGroupId],
+  ['member-pro', proMemberGroupId],
+]);
+const configuredMembershipModes = standardMemberGroupId === proMemberGroupId
+  ? [] : [...membershipGroupIds.keys()].filter((mode) => membershipGroupIds.get(mode));
+const protectedMembershipGroupIds = new Set([...membershipGroupIds.values()].filter(Boolean));
+const isMembershipGroupId = (id) => protectedMembershipGroupIds.has(Number(id));
+
+export const isMembershipAccessMode = (mode) => membershipGroupIds.has(mode);
 
 export class ApiRequestError extends Error {
   constructor(message, details = {}) {
@@ -236,7 +256,7 @@ export async function getOrCreateApiKey(groupId = OPENAI_API_KEY_GROUP_ID) {
 async function listAllApiKeys(authToken) {
   let keys = [];
   for (let page = 1; page <= 1000; page += 1) {
-    const result = await request(`/keys?page=${page}&page_size=20`, { authToken });
+    const result = await request(`/keys?page=${page}&page_size=20`, { authToken, cache: 'no-store' });
     const items = Array.isArray(result) ? result : result?.items || result?.data;
     if (!Array.isArray(items)) {
       throw new ApiRequestError('无法读取 API Key 列表', { code: 'INVALID_API_KEY_LIST' });
@@ -276,6 +296,9 @@ export async function rotateApiKey(apiKey, authToken = getAuthToken()) {
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(groupId) || groupId <= 0) {
     throw new ApiRequestError('未找到当前 API Key', { code: 'API_KEY_UNAVAILABLE' });
   }
+  if (isMembershipGroupId(groupId) || current.group?.subscription_type === 'subscription') {
+    throw new ApiRequestError('请通过发放会员 Key 的入口管理该 Key', { code: 'MEMBER_API_KEY_ROTATION_UNAVAILABLE' });
+  }
   requireUsableSharedKey(current);
 
   // Bind the write to the displayed value so a stale tab cannot replace a newer key.
@@ -307,26 +330,40 @@ function hasGroupPricingMetadata(group) {
     && (Number(multiplier) !== 0.1 || String(group?.name || '').trim() !== '');
 }
 
-async function resolveSharedApiKey(authToken) {
+async function listAvailableGroups(authToken) {
+  // Sub2API includes subscription groups here only for the user's active cards.
+  const groups = await request('/groups/available', { authToken, cache: 'no-store' });
+  return Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];
+}
+
+function isWalletGroup(group) {
+  return group?.subscription_type === 'standard' && !isMembershipGroupId(group.id);
+}
+
+async function resolveSharedApiKey(authToken, apiKey) {
   const configured = String(import.meta.env?.VITE_CHEAPBUDDY_SHARED_GROUP_ID || '').trim();
   const configuredGroupId = configured ? Number(configured) : null;
   if (configured && (!Number.isSafeInteger(configuredGroupId) || configuredGroupId <= 0)) {
     throw new ApiRequestError('统一 API Key 分组配置无效', { code: 'INVALID_SHARED_API_KEY_GROUP' });
   }
   const keys = await listAllApiKeys(authToken);
-  const compositeKeys = keys.filter((item) => item?.group?.platform === 'composite'
+  const candidates = apiKey ? keys.filter((item) => item?.key === apiKey) : keys;
+  const compositeKeys = candidates.filter((item) => item?.group?.platform === 'composite'
+    && (!item.group.subscription_type || isWalletGroup(item.group))
+    && !isMembershipGroupId(item.group_id)
     && !isGptPromoGroup(item.group)
     && !isGptPromoGroup({ id: item.group_id })
     && (!configuredGroupId || Number(item.group_id) === configuredGroupId));
   const existing = compositeKeys.find((item) => item.status === 'active') || compositeKeys[0];
-  if (existing && compositeKeys.every((item) => hasGroupPricingMetadata(item.group))) return requireUsableSharedKey(existing);
+  if (existing && compositeKeys.every((item) => hasGroupPricingMetadata(item.group) && isWalletGroup(item.group))) {
+    return requireUsableSharedKey(existing);
+  }
 
-  const groups = await request('/groups/available', { authToken });
-  const available = Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];
+  const available = await listAvailableGroups(authToken);
   const resolvedKeys = compositeKeys.flatMap((item) => {
-    if (hasGroupPricingMetadata(item.group)) return [item];
+    if (hasGroupPricingMetadata(item.group) && isWalletGroup(item.group)) return [item];
     const group = available.find((candidate) => Number(candidate?.id) === Number(item.group_id));
-    if (group?.platform !== 'composite' || !hasGroupPricingMetadata(group) || isGptPromoGroup(group)) return [];
+    if (group?.platform !== 'composite' || !isWalletGroup(group) || !hasGroupPricingMetadata(group) || isGptPromoGroup(group)) return [];
     return [{ ...item, group: {
       ...group, ...item.group,
       status: group.status !== 'active' ? group.status : item.group.status ?? group.status,
@@ -336,23 +373,31 @@ async function resolveSharedApiKey(authToken) {
   if (resolvedExisting) return requireUsableSharedKey(resolvedExisting);
 
   const group = available.find((item) => item?.platform === 'composite' && item.status === 'active'
-    && hasGroupPricingMetadata(item) && !isGptPromoGroup(item)
+    && isWalletGroup(item) && hasGroupPricingMetadata(item) && !isGptPromoGroup(item)
     && Number.isSafeInteger(Number(item.id)) && Number(item.id) > 0
+    && (!apiKey || candidates.some((key) => Number(key.group_id) === Number(item.id)))
     && (!configuredGroupId || Number(item.id) === configuredGroupId));
   if (!group) {
+    if (apiKey) throw new ApiRequestError('当前 API Key 不属于可用的统一钱包组，请重新加载', { code: 'API_KEY_UNAVAILABLE' });
     throw new ApiRequestError('当前账户没有可用的统一模型分组，请联系管理员配置 OpenAI 和 Claude 共享分组', {
       code: 'SHARED_API_KEY_GROUP_UNAVAILABLE',
     });
   }
-  const matching = keys.filter((item) => Number(item?.group_id) === Number(group.id));
+  const matching = candidates.filter((item) => Number(item?.group_id) === Number(group.id));
   const matchingKey = matching.find((item) => item.status === 'active') || matching[0];
-  if (matchingKey) return requireUsableSharedKey({ ...matchingKey, group: matchingKey.group || group });
+  if (matchingKey) {
+    const keyGroup = { ...group, ...matchingKey.group };
+    if (keyGroup.platform !== group.platform || !isWalletGroup(keyGroup) || isGptPromoGroup(keyGroup)) {
+      throw new ApiRequestError('统一 API Key 的分组类型不一致，请重新加载', { code: 'API_KEY_UNAVAILABLE' });
+    }
+    return requireUsableSharedKey({ ...matchingKey, group: keyGroup });
+  }
   const created = await createApiKey('CheapBuddy Shared', group.id, authToken);
   // The create endpoint may omit status; it never omits the newly issued key.
   return requireUsableSharedKey({ status: 'active', group_id: group.id, ...created, group });
 }
 
-async function verifyApiKeyModels(apiKey, baseUrl, models) {
+async function readApiKeyModelCatalog(apiKey, baseUrl) {
   const endpoint = String(baseUrl || `${MEDIA_USAGE_API_BASE_URL}/v1`).replace(/\/+$/, '');
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timeoutId = controller ? setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS) : null;
@@ -361,6 +406,7 @@ async function verifyApiKeyModels(apiKey, baseUrl, models) {
   try {
     response = await fetch(`${endpoint}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
+      cache: 'no-store',
       signal: controller?.signal,
     });
     body = await response.json().catch(() => ({})) || {};
@@ -370,13 +416,18 @@ async function verifyApiKeyModels(apiKey, baseUrl, models) {
   if (!response.ok || (typeof body.code === 'number' && body.code !== 0)) {
     const errorBody = body.error && typeof body.error === 'object' ? body.error : body;
     throw new ApiRequestError(errorBody.message || `模型权限检查失败（${response.status}）`, {
-      status: response.status, code: errorBody.code, reason: errorBody.reason,
+      status: response.status, code: errorBody.code ?? errorBody.type, reason: errorBody.reason,
     });
   }
   const catalog = Array.isArray(body.data) ? body.data : body.data?.data;
   if (!Array.isArray(catalog)) {
     throw new ApiRequestError('模型目录响应无效，无法确认 API Key 权限', { code: 'INVALID_MODEL_CATALOG' });
   }
+  return catalog;
+}
+
+async function verifyApiKeyModels(apiKey, baseUrl, models) {
+  const catalog = await readApiKeyModelCatalog(apiKey, baseUrl);
   const visibleModels = new Set(catalog.map((item) => String(item?.id || '').trim()));
   // Client configurations export the public ID; provider aliases are translated downstream.
   const selectedIds = (models || []).map((model) => String(model?.id || '').trim());
@@ -389,9 +440,10 @@ async function verifyApiKeyModels(apiKey, baseUrl, models) {
 }
 
 export async function getOrCreateSharedApiKey({ baseUrl, models = [], apiKey, validateModels = true } = {}) {
+  const authToken = getAuthToken();
   let key = String(apiKey || '').trim();
-  if (!key) {
-    const authToken = getAuthToken();
+  if (key) key = await resolveSharedApiKey(authToken, key);
+  else {
     let pending = pendingSharedApiKeys.get(authToken);
     if (!pending) {
       pending = resolveSharedApiKey(authToken).finally(() => {
@@ -411,9 +463,9 @@ async function resolveGptPromoGroup(authToken) {
   if (configured && (!Number.isSafeInteger(configuredGroupId) || configuredGroupId <= 0)) {
     throw new ApiRequestError('GPT 活动分组配置无效', { code: 'INVALID_GPT_PROMO_API_KEY_GROUP' });
   }
-  const groups = await request('/groups/available', { authToken });
-  const available = Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];
+  const available = await listAvailableGroups(authToken);
   const matching = available.filter((group) => group?.status === 'active'
+    && isWalletGroup(group)
     && ['openai', 'composite'].includes(group.platform) && Number(group.rate_multiplier) === 0.1
     && Number.isSafeInteger(Number(group.id)) && Number(group.id) > 0
     && (configuredGroupId ? Number(group.id) === configuredGroupId : /gpt/i.test(String(group.name || ''))));
@@ -437,7 +489,7 @@ async function resolveGptPromoApiKey(authToken, apiKey) {
   const withGroup = (key) => {
     const keyGroup = { ...group, ...key.group };
     if (Number(keyGroup.id) !== Number(group.id) || keyGroup.status !== 'active'
-      || keyGroup.platform !== group.platform || Number(keyGroup.rate_multiplier) !== 0.1) {
+      || keyGroup.platform !== group.platform || !isWalletGroup(keyGroup) || Number(keyGroup.rate_multiplier) !== 0.1) {
       throw new ApiRequestError('GPT 0.1 活动 API Key 分组信息不一致或已停用', { code: 'API_KEY_UNAVAILABLE' });
     }
     return { ...key, group: keyGroup };
@@ -487,6 +539,90 @@ export async function getOrCreateGptPromoApiKey({ baseUrl, models = [], apiKey, 
   }
   if (validateModels !== false) await verifyApiKeyModels(key, baseUrl, models);
   return key;
+}
+
+function findMembershipGroup(groups, mode) {
+  const id = membershipGroupIds.get(mode);
+  return groups.find((group) => Number(group?.id) === id && group.status === 'active'
+    && group.platform === 'composite' && group.subscription_type === 'subscription');
+}
+
+export async function listMembershipAccessModes(authToken = getAuthToken()) {
+  if (!authToken || !configuredMembershipModes.length) return [];
+  const groups = await listAvailableGroups(authToken);
+  return configuredMembershipModes.filter((mode) => findMembershipGroup(groups, mode));
+}
+
+function requireCurrentAccount(authToken) {
+  if (!authToken || getAuthToken() !== authToken) {
+    throw new ApiRequestError('登录状态已变更', { code: 'STALE_API_KEY_REQUEST' });
+  }
+}
+
+function requireMembershipKey(key, group) {
+  const keyGroup = { ...group, ...key?.group };
+  if (keyGroup.platform !== 'composite' || keyGroup.subscription_type !== 'subscription'
+    || Number(keyGroup.id) !== Number(group.id) || Number(key?.group_id) !== Number(group.id)) {
+    throw new ApiRequestError('当前 API Key 不属于本档会员组', { code: 'MEMBER_API_KEY_GROUP_MISMATCH' });
+  }
+  if (typeof key.key !== 'string' || !key.key.trim() || (key.expires_at && !Number.isFinite(Date.parse(key.expires_at)))) {
+    throw new ApiRequestError('会员 API Key 已不可用，请重新加载', { code: 'API_KEY_UNAVAILABLE' });
+  }
+  return requireUsableSharedKey({ ...key, group: keyGroup });
+}
+
+async function resolveMembershipKey(authToken, mode, apiKey, createIfMissing) {
+  requireCurrentAccount(authToken);
+  const group = configuredMembershipModes.includes(mode)
+    ? findMembershipGroup(await listAvailableGroups(authToken), mode) : null;
+  if (!group) {
+    throw new ApiRequestError('当前账户没有本档可用的会员订阅', { code: 'MEMBER_API_KEY_GROUP_UNAVAILABLE' });
+  }
+  requireCurrentAccount(authToken);
+  const keys = await listAllApiKeys(authToken);
+  const matching = keys.filter((key) => Number(key?.group_id) === Number(group.id));
+  if (apiKey) return requireMembershipKey(matching.find((key) => key.key === apiKey), group);
+
+  for (const key of matching) {
+    try {
+      return requireMembershipKey(key, group);
+    } catch (error) {
+      if (!['API_KEY_UNAVAILABLE', 'MEMBER_API_KEY_GROUP_MISMATCH'].includes(error.code)) throw error;
+    }
+  }
+  if (matching.length) return requireMembershipKey(matching[0], group);
+  if (!createIfMissing) {
+    throw new ApiRequestError('会员 API Key 已不可用，请重新加载', { code: 'API_KEY_UNAVAILABLE' });
+  }
+  requireCurrentAccount(authToken);
+  const created = await createApiKey('CheapBuddy Website Membership', group.id, authToken);
+  return requireMembershipKey(created, group);
+}
+
+export async function getMembershipTextAccess({
+  mode, baseUrl, apiKey, createIfMissing = true, authToken = getAuthToken(),
+} = {}) {
+  const slot = JSON.stringify([authToken, mode]);
+  let key;
+  if (apiKey || !createIfMissing) {
+    if (!createIfMissing && !apiKey) await pendingMembershipKeys.get(slot);
+    key = await resolveMembershipKey(authToken, mode, apiKey, false);
+  } else {
+    let pending = pendingMembershipKeys.get(slot);
+    if (!pending) {
+      const resolve = () => resolveMembershipKey(authToken, mode, '', true);
+      const locks = globalThis.navigator?.locks;
+      // Re-read keys under the same-origin lock before deciding to create one.
+      pending = (locks ? locks.request(`cheapbuddy-membership-key-${membershipGroupIds.get(mode)}`, resolve) : resolve())
+        .finally(() => pendingMembershipKeys.delete(slot));
+      pendingMembershipKeys.set(slot, pending);
+    }
+    key = await pending;
+  }
+  requireCurrentAccount(authToken);
+  const catalog = await readApiKeyModelCatalog(key, baseUrl);
+  requireCurrentAccount(authToken);
+  return { apiKey: key, catalog };
 }
 
 export function getCheckoutInfo() {

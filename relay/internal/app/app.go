@@ -315,8 +315,9 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		s.proxyText(w, r, apiKey, requestID, preparedIn, time.Since(rateStart))
 		return
 	}
-	checkModel := route == routeMediaSubmission && r.Method == http.MethodPost
-	if checkModel && !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
+	mediaSubmission := route == routeMediaSubmission && r.Method == http.MethodPost
+	checkMembership := mediaSubmission && s.Config.MembershipInternalURL != ""
+	if mediaSubmission && !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
 		return
 	}
 	if !s.allowAnonymousRate(r.Context(), r) {
@@ -325,8 +326,16 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, checkModel && s.Config.EnforceMediaModelPermissions)
+	// Membership authorization needs the live user/key pair even after a legacy model check.
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, mediaSubmission && s.Config.EnforceMediaModelPermissions && !checkMembership)
 	if err != nil {
+		if checkMembership {
+			var status *upstream.HTTPStatusError
+			if !errors.As(err, &status) || status.StatusCode != http.StatusUnauthorized {
+				writeMembershipMediaUnavailable(w)
+				return
+			}
+		}
 		s.log("identity_failed", requestID, "error", err.Error())
 		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
@@ -335,6 +344,17 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded")
 		return
+	}
+	if checkMembership {
+		switch s.membershipMediaStatus(r.Context(), identity, requestID) {
+		case http.StatusNoContent:
+		case http.StatusForbidden:
+			writeError(w, http.StatusForbidden, "permission_error", "This membership API key cannot submit media tasks")
+			return
+		default:
+			writeMembershipMediaUnavailable(w)
+			return
+		}
 	}
 	if videoDownloadURLPath.MatchString(pathName) {
 		s.handleVideoDownloadURL(w, r, identity, taskIDFromVideoPath(pathName))

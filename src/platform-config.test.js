@@ -6,6 +6,7 @@ import {
   buildInstallPrompt,
   buildMediaMcpInstallPrompt,
   createPlatformArtifact,
+  getMembershipModelsForPlatform,
   MEDIA_MCPB_DOWNLOAD_PATH,
   mediaMcpPlatformOptions,
   platformOptions,
@@ -14,6 +15,28 @@ import mediaMcpPackage from '@cheapbuddy/media-mcp/package.json' with { type: 'j
 import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
 import { getModelsForAccessMode } from './key-groups.js';
 import * as platformHelpers from './platform-config.js';
+
+test('membership models intersect the Key catalog with text and the selected client protocol', () => {
+  const models = [
+    { id: 'gpt-6-sol', modality: 'text', endpointPath: '/chat/completions' },
+    { id: 'claude-sonnet-5-5', modality: 'text', protocols: ['anthropic', 'openai-compatible'] },
+    { id: 'gemini-helium', modality: 'text', endpointPath: '/chat/completions' },
+    { id: 'chat-only', modality: 'text', endpointPath: '/chat/completions' },
+    { id: 'not-entitled', modality: 'text', endpointPath: '/chat/completions' },
+    { id: 'gpt-image-2.6', modality: 'image', endpointPath: '/chat/completions' },
+    { id: 'MiniMax-H3', modality: 'video' },
+  ];
+  const catalog = [
+    { id: 'gpt-6-sol' }, { id: 'claude-sonnet-5-5' },
+    { id: 'gemini-helium', supported_endpoint_types: ['openai-response'] },
+    { id: 'chat-only' }, { id: 'gpt-image-2.6' }, { id: 'MiniMax-H3' }, { id: 'unknown' },
+  ];
+  const ids = (platform, protocol) => getMembershipModelsForPlatform(platform, models, catalog, protocol).map(({ id }) => id);
+  assert.deepEqual(ids('workbuddy', 'openai-compatible'), ['gpt-6-sol', 'claude-sonnet-5-5', 'chat-only']);
+  assert.deepEqual(ids('opencode', 'anthropic'), ['claude-sonnet-5-5']);
+  assert.deepEqual(ids('claude', 'anthropic'), ['claude-sonnet-5-5']);
+  assert.deepEqual(ids('codex', 'openai-compatible'), ['gpt-6-sol', 'gemini-helium']);
+});
 
 const selectedModels = [
   {

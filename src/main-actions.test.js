@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
-import { buildConnectionTestRequest, parseConnectionTestResponse, readConnectionStream } from './platform-config.js';
+import { buildConnectionTestRequest, getMembershipModelsForPlatform, parseConnectionTestResponse, readConnectionStream } from './platform-config.js';
+import { isMembershipAccessMode } from './api.js';
 import { getRegistrationVerificationPayload, hasValidRegistrationVerification } from './auth-registration.js';
 
 const appSource = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
@@ -59,7 +60,7 @@ test('first key acquisition preserves a probe but key rotation, revocation and c
   let index, resets = 0;
   const context = {
     homepageModels: [], showGenerator: true, activeApiKey: '', platformId: 'workbuddy', grokLow: false,
-    openCodeProtocol: 'openai-compatible', selected: ['grok-4.7'], accessMode: 'shared', session: { token: 'test' },
+    openCodeProtocol: 'openai-compatible', chosenModelIds: ['grok-4.7'], accessMode: 'shared', session: { token: 'test' },
     connectionTestController: { current: null },
     setTestState: () => resets++, setTesting() {}, setTestLatency() {}, setTestTimings() {}, setGrokLow() {},
     useEffect(effect, deps) {
@@ -159,6 +160,8 @@ function fixture() {
     activePlatform: { name: 'WorkBuddy' }, apiKeyRequestVersion: { current: 0 }, keyRotation: { current: null },
     rotationChannel: { current: { postMessage: (mode) => { state.invalidated = mode; } } },
     getAuthToken: () => state.token,
+    isMembershipAccessMode, getMembershipModelsForPlatform,
+    resetConnectionTest() {},
     setApiKeyLoading: (value) => state.loading.push(value),
     setApiKeyError: (value) => state.errors.push(value),
     setSelected() {},
@@ -215,7 +218,7 @@ test('an uncertain rotation discards the stale value so reload can fetch the ser
   assert.equal(state.session.gptPromoApiKey, '');
   assert.equal(state.session.apiKey, 'standard');
   assert.equal(state.errors.at(-1), 'apiKeyRotationFailed');
-  assert.equal(state.invalidated, undefined);
+  assert.equal(state.invalidated, 'gpt-promo');
   assert.equal(state.loading.at(-1), false);
   assert.ok(!state.notices.includes('apiKeyRotated'));
   context.session = state.session;
@@ -270,6 +273,85 @@ test('changing the config context while resolving a key cancels the old clipboar
   assert.equal(state.session.gptPromoApiKey, '');
 });
 
+test('closing the config window cancels a pending clipboard export', async () => {
+  const { state, context } = fixture();
+  const pending = deferred();
+  context.getOrCreateGptPromoApiKey = () => pending.promise;
+  context.setShowGenerator = (value) => { state.generatorOpen = value; };
+  const copy = handler('copyConfig', context)();
+  handler('closeGenerator', context)();
+  pending.resolve('promo-key');
+  await copy;
+  assert.deepEqual(state.clipboard, []);
+  assert.equal(state.generatorOpen, false);
+});
+
+test('switching from Standard to Pro ignores a late Standard catalog, including its credential', async () => {
+  const { state, context } = fixture();
+  const standard = deferred();
+  const pro = deferred();
+  Object.assign(context, {
+    accessMode: 'member-standard',
+    getMembershipTextAccess: ({ mode }) => mode === 'member-standard' ? standard.promise : pro.promise,
+  });
+  const first = context.ensureApiKey({ validateModels: false });
+  const second = context.ensureApiKey({ validateModels: false, mode: 'member-pro' });
+  pro.resolve({ apiKey: 'pro-key', catalog: [{ id: 'pro-model' }] });
+  assert.equal(await second, 'pro-key');
+  standard.resolve({ apiKey: 'standard-key', catalog: [{ id: 'standard-model' }] });
+  await assert.rejects(first, { code: 'STALE_API_KEY_REQUEST' });
+  assert.deepEqual({ ...state.session.memberAccess }, { mode: 'member-pro', apiKey: 'pro-key', catalog: [{ id: 'pro-model' }] });
+  assert.equal(state.session.apiKey, '');
+});
+
+test('the generator never rotates a membership Key reused from onesagent', async () => {
+  const { state, context } = fixture();
+  const calls = [];
+  Object.assign(context, {
+    accessMode: 'member-standard', activeApiKey: 'onesagent-key', apiKeyLoading: false,
+    rotateApiKey: (...args) => { calls.push(args); },
+  });
+  await handler('refreshUserApiKey', context)();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(state.loading, []);
+});
+
+test('a membership clipboard export rechecks the target protocol and blocks a removed permission', async () => {
+  const { state, context } = fixture();
+  const member = { mode: 'member-standard', apiKey: 'standard-key', catalog: [{ id: 'gpt-6-sol' }] };
+  state.session.memberAccess = member;
+  Object.assign(context, {
+    accessMode: member.mode, platformId: 'codex',
+    selectedModels: [{ id: 'gpt-6-sol', modality: 'text', endpointPath: '/chat/completions' }],
+    getMembershipTextAccess: async ({ mode, apiKey }) => {
+      assert.equal(mode, member.mode);
+      assert.equal(apiKey, member.apiKey);
+      return { apiKey, catalog: [{ id: 'gpt-6-sol', supported_endpoint_types: ['openai'] }] };
+    },
+  });
+  await handler('copyConfig', context)();
+  assert.deepEqual(state.clipboard, []);
+  assert.equal(state.errors.at(-1), 'membershipModelAccessChanged');
+  assert.deepEqual(state.session.memberAccess.catalog[0].supported_endpoint_types, ['openai']);
+});
+
+test('a rotation that completes after the modal closes still invalidates the old Key in other windows', async () => {
+  const { state, context } = fixture();
+  const pending = deferred();
+  state.session.gptPromoApiKey = 'promo';
+  Object.assign(context, {
+    activeApiKey: 'promo', apiKeyLoading: false, setShowGenerator() {},
+    rotateApiKey: () => pending.promise,
+  });
+  const result = handler('refreshUserApiKey', context)();
+  handler('closeGenerator', context)();
+  pending.resolve('fresh');
+  await result;
+  assert.equal(state.session.gptPromoApiKey, 'fresh');
+  assert.equal(state.invalidated, 'gpt-promo');
+  assert.deepEqual(state.notices, []);
+});
+
 test('the GPT offer still selects the promo group before opening sign-in or config', async () => {
   for (const token of [null, 'account-token']) {
     const events = [];
@@ -284,8 +366,8 @@ test('the GPT offer still selects the promo group before opening sign-in or conf
   }
 });
 
-for (const accessMode of ['shared', 'gpt-promo']) {
-  test(`registration initializes the ${accessMode} group key and opens the generator`, async () => {
+for (const [accessMode, defaultMode] of [['shared', 'shared'], ['gpt-promo', 'gpt-promo'], ['member-standard', 'shared']]) {
+  test(`registration from ${accessMode} initializes the ${defaultMode} group key and opens the generator`, async () => {
     const { state, context } = fixture();
     const calls = [];
     state.token = null;
@@ -297,6 +379,7 @@ for (const accessMode of ['shared', 'gpt-promo']) {
       verificationEmail: '', verificationCode: '', turnstileToken: '', referralCode: '',
       getRegistrationVerificationPayload, hasValidRegistrationVerification,
       setAuthLoading() {}, setAuthError() {}, setBalance() {}, setShowAuth() {},
+      setAccessMode: (value) => { state.mode = value; },
       setShowGenerator: (value) => { state.generatorOpen = value; },
       registerUser: async () => ({ access_token: 'new-token', user: { balance: 1 } }),
       saveSession: (result) => { state.token = result.access_token; },
@@ -305,8 +388,9 @@ for (const accessMode of ['shared', 'gpt-promo']) {
       getOrCreateSharedApiKey: async () => { calls.push('shared'); return 'shared-key'; },
     });
     await handler('submitLogin', context)({ preventDefault() {} });
-    assert.deepEqual(calls, [accessMode]);
-    assert.equal(state.session[accessMode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey'], accessMode === 'gpt-promo' ? 'promo-key' : 'shared-key');
+    assert.deepEqual(calls, [defaultMode]);
+    assert.equal(state.session[defaultMode === 'gpt-promo' ? 'gptPromoApiKey' : 'apiKey'], defaultMode === 'gpt-promo' ? 'promo-key' : 'shared-key');
+    if (accessMode !== defaultMode) assert.equal(state.mode, defaultMode);
     assert.equal(state.generatorOpen, true);
     assert.equal(state.errors.filter(Boolean).length, 0);
   });
