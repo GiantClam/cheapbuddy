@@ -14,6 +14,7 @@ test('llms.txt is generated from modelCatalog and matches the committed file', a
   assert.match(text, /^# CheapBuddy\n\n> OpenAI-compatible multi-model API gateway/);
   assert.match(text, /https:\/\/api\.cheapbuddy\.cc\/v1/);
   assert.match(text, new RegExp(`all ${modelCatalog.length} public ids`));
+  assert.doesNotMatch(text, /gpt-5\.6-sol/i);
   assert.match(text, /not operated by DeepSeek, Anthropic, OpenAI/);
   assert.doesNotMatch(text, /CheapBuddy is the official/i);
   assert.equal(text.endsWith('\n'), true);

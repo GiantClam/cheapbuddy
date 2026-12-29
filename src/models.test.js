@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getHomepageFeaturedModels, getHomepageModels, isModelRecentlyLaunched, localizeModels, modelCatalog } from './models.js';
 import { CLAUDE_API_KEY_GROUP_ID, getModelApiKeyGroupId } from './key-groups.js';
+import { mapUsageRecords, mergeUsageModels } from './usage.js';
 
 test('Nano Banana 3 publishes image output via Chat Completions without invented prices', () => {
   const model = modelCatalog.find(({ id }) => id === 'gemini-nano-banana-3');
@@ -29,7 +30,7 @@ test('model catalog contains unique ids and generator metadata', () => {
   assert.ok(ids.includes('gpt-6.1-terra'));
   assert.ok(ids.includes('gpt-6-luna'));
   assert.ok(ids.includes('kimi-k3.1-pro'));
-  assert.ok(ids.includes('gpt-5.6-sol'));
+  assert.ok(!ids.includes('gpt-5.6-sol'));
   assert.ok(ids.includes('gpt-5.6-terra'));
   assert.ok(ids.includes('deepseek-flash'));
   assert.ok(!ids.includes('deepseek/deepseek-v4.1-flash'));
@@ -53,14 +54,13 @@ test('model catalog contains unique ids and generator metadata', () => {
   assert.deepEqual([deepseek.input, deepseek.output], ['$0.003–$0.006 cached · $0.15–$0.30 uncached', '$0.60–$1.20']);
   assert.equal(deepseek.priceCheckedAt, '2026-12-21');
   assert.deepEqual(
-    Object.fromEntries(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra'].map((id) => {
+    Object.fromEntries(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-5.6-terra'].map((id) => {
       const model = modelCatalog.find((item) => item.id === id);
       return [id, { input: model.input, output: model.output, maxInputTokens: model.maxInputTokens, maxOutputTokens: model.maxOutputTokens }];
     })),
     {
       'gpt-6-astra': { input: '$10.00', output: '$50.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
       'gpt-6.1-sol': { input: '$2.00', output: '$10.00', maxInputTokens: 922000, maxOutputTokens: 128000 },
-      'gpt-5.6-sol': { input: '$5.00', output: '$30.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
       'gpt-5.6-terra': { input: '$2.00', output: '$12.00', maxInputTokens: 1050000, maxOutputTokens: 128000 },
     },
   );
@@ -73,6 +73,17 @@ test('model catalog contains unique ids and generator metadata', () => {
     assert.ok(Number.isSafeInteger(model.maxInputTokens) && model.maxInputTokens > 0);
     assert.ok(Number.isSafeInteger(model.maxOutputTokens) && model.maxOutputTokens > 0);
   }
+});
+
+test('preserves recorded usage and billing for retired GPT-5.6 Sol', () => {
+  const model = 'gpt-5.6-sol';
+  const [summary] = mergeUsageModels([{ model, total_requests: 1, total_tokens: 1500, actual_cost: 0.01 }]);
+  const [record] = mapUsageRecords([{
+    id: 1, model, input_tokens: 1000, output_tokens: 500, actual_cost: 0.01, reference_cost: 0.02,
+  }], modelCatalog);
+
+  assert.deepEqual([summary.model, summary.total_requests, summary.total_tokens, summary.actual_cost], [model, 1, 1500, 0.01]);
+  assert.deepEqual([record.model, record.totalTokens, record.actualCost, record.effectiveDiscount], [model, 1500, 0.01, 0.5]);
 });
 
 test('model catalog contains published text and media models', () => {
@@ -92,7 +103,6 @@ test('model catalog contains published text and media models', () => {
     'gpt-6.3-astra',
     'gpt-6-luna',
     'kimi-k3.1-pro',
-    'gpt-5.6-sol',
     'gpt-5.6-terra',
     'deepseek-flash',
     'deepseek-v4.1-flash-1017',
