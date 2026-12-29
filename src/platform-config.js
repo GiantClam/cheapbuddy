@@ -190,17 +190,41 @@ function workBuddyVendor(model) {
   return 'CheapBuddy';
 }
 
-function makeWorkBuddyConfig(models, apiKey, apiBaseUrl) {
-  const textModels = models.filter(isTextModel).map((model) => {
-    if (model.id !== 'gpt-6-astra') return model;
+const workBuddyClaudeReasoningProfiles = new Map([
+  ['claude-fable-5', { effort: 'high', manual: true }],
+  ['claude-fable-5-1', { effort: 'high', manual: true }],
+  ['claude-fable-5-2', { effort: 'high' }],
+  ['claude-opus-5', { effort: 'high', manual: true }],
+  ['claude-opus-5-5', { effort: 'medium' }],
+  ['claude-opus-5-5-MAX', { effort: 'medium' }],
+  ['claude-opus-5-6', { effort: 'medium' }],
+  ['claude-sonnet-5', { effort: 'high', manual: true }],
+  ['claude-sonnet-5-5', { effort: 'high', canDisableThinking: true }],
+  ['claude-sonnet-5-6', { effort: 'medium' }],
+  ['claude-haiku-5-5', { effort: 'medium', canDisableThinking: true }],
+]);
+const workBuddyRequiredThinkingModels = new Set(['gpt-6-astra', 'gpt-6-sol']);
 
-    return {
-      ...model,
-      supportsReasoning: true,
-      onlyReasoning: true,
-      reasoning: { ...model.reasoning, effort: 'high', defaultEffort: 'high', canDisableThinking: false },
-    };
-  });
+function configureWorkBuddyReasoning(model) {
+  const claudeProfile = workBuddyClaudeReasoningProfiles.get(model.id);
+  if (!claudeProfile && !workBuddyRequiredThinkingModels.has(model.id)) return model;
+
+  const { effort, canDisableThinking = false } = claudeProfile ?? { effort: 'high' };
+  // The gateway's manual Claude bridge leaves thinking off at low and maps
+  // xhigh to max. List only the distinct levels that activate thinking.
+  const supportedEfforts = claudeProfile?.manual
+    ? ['medium', 'high', 'max']
+    : ['low', 'medium', 'high', 'xhigh', 'max'];
+  return {
+    ...model,
+    supportsReasoning: true,
+    onlyReasoning: !canDisableThinking,
+    reasoning: { ...model.reasoning, effort, defaultEffort: effort, supportedEfforts, canDisableThinking },
+  };
+}
+
+function makeWorkBuddyConfig(models, apiKey, apiBaseUrl) {
+  const textModels = models.filter(isTextModel).map(configureWorkBuddyReasoning);
   if (textModels.length === 0) throw new Error('WorkBuddy requires at least one text model');
   return {
     models: textModels.map((model) => ({
