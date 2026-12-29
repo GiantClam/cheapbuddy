@@ -20,7 +20,10 @@ test('Grok low effort is explicit, applies to WorkBuddy config and probe only, a
   assert.equal(first.reasoning.defaultEffort, 'low');
   assert.equal(first.reasoning.effort, 'low');
   assert.deepEqual(first.reasoning.supportedEfforts, grok.reasoning.supportedEfforts);
-  assert.deepEqual(second.reasoning, other.reasoning);
+  assert.equal(first.reasoning.canDisableThinking, false);
+  assert.equal(first.thinkingLevelMap.off, null);
+  const otherArtifact = helpers.createPlatformArtifact('workbuddy', { baseUrl, models: [other], apiKey: 'fixture' });
+  assert.deepEqual(second, JSON.parse(otherArtifact.content).models[0]);
   assert.equal(probe(configured[0]).body.reasoning_effort, 'low');
   assert.equal(probe(grok).body.reasoning_effort, undefined);
   assert.equal(probe(configured[0], 'opencode').body.reasoning_effort, undefined);
