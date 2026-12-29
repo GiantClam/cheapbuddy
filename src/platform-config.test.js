@@ -203,17 +203,19 @@ test('normalizes localized vendor objects for WorkBuddy', () => {
   assert.equal(JSON.parse(artifact.content).models[0].vendor, '智谱');
 });
 
-test('keeps reasoning enabled for the WorkBuddy GPT-5.6 Sol route', () => {
-  const model = modelCatalog.find(({ id }) => id === 'gpt-5.6-sol');
-  const artifact = createPlatformArtifact('workbuddy', { ...options, models: [model] });
-  const [configured] = JSON.parse(artifact.content).models;
+test('a stale membership catalog cannot restore GPT-5.6 Sol to generated configs', () => {
+  const catalog = ['gpt-5.6-sol', 'gpt-5.6-terra'].map((id) => ({
+    id, supported_endpoint_types: ['openai', 'openai-response'],
+  }));
+  const displayModels = localizeModels(modelCatalog, 'en');
 
-  assert.equal(configured.id, 'gpt-5.6-sol');
-  assert.equal(configured.supportsReasoning, true);
-  assert.equal(configured.onlyReasoning, true);
-  assert.equal(configured.reasoning.canDisableThinking, false);
-  assert.deepEqual(configured.reasoning.supportedEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
-  assert.ok(configured.reasoning.supportedEfforts.includes(configured.reasoning.defaultEffort));
+  for (const platform of ['workbuddy', 'opencode', 'codex']) {
+    const models = getMembershipModelsForPlatform(platform, displayModels, catalog, 'openai-compatible');
+    assert.deepEqual(models.map(({ id }) => id), ['gpt-5.6-terra'], platform);
+    const { content } = createPlatformArtifact(platform, { ...options, models });
+    assert.match(content, /gpt-5\.6-terra/);
+    assert.doesNotMatch(content, /gpt-5\.6-sol/i);
+  }
 });
 
 test('builds a Claude Code user gateway config using the Messages endpoint base', () => {

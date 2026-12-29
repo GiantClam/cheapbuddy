@@ -2181,24 +2181,46 @@ func rewriteJSONModelAlias(body []byte, contentType string, aliases map[string]s
 	if len(body) == 0 || len(aliases) == 0 || !strings.Contains(strings.ToLower(contentType), "application/json") {
 		return body
 	}
-	var payload map[string]any
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
 		return body
 	}
-	model, ok := payload["model"].(string)
-	if !ok {
+	var model string
+	if err := json.Unmarshal(payload["model"], &model); err != nil {
 		return body
 	}
 	mapped := resolveModelAlias(aliases, model)
 	if mapped == model {
 		return body
 	}
-	payload["model"] = mapped
+	payload["model"], _ = json.Marshal(mapped)
+	if model == "gpt-5.6-sol" && mapped == "gpt-6.2-sol" {
+		normalizeGPT56SolReasoningEffort(payload)
+	}
 	rewritten, err := json.Marshal(payload)
 	if err != nil {
 		return body
 	}
 	return rewritten
+}
+
+// Older clients can send none when thinking is off. Use the least reasoning
+// accepted by the replacement model for both OpenAI request formats.
+func normalizeGPT56SolReasoningEffort(payload map[string]json.RawMessage) {
+	if isDisabledReasoningEffort(payload["reasoning_effort"]) {
+		payload["reasoning_effort"] = json.RawMessage(`"low"`)
+	}
+	var reasoning map[string]json.RawMessage
+	if err := json.Unmarshal(payload["reasoning"], &reasoning); err != nil || !isDisabledReasoningEffort(reasoning["effort"]) {
+		return
+	}
+	reasoning["effort"] = json.RawMessage(`"low"`)
+	payload["reasoning"], _ = json.Marshal(reasoning)
+}
+
+func isDisabledReasoningEffort(raw json.RawMessage) bool {
+	var effort string
+	return json.Unmarshal(raw, &effort) == nil && strings.EqualFold(strings.TrimSpace(effort), "none")
 }
 
 func (s *Server) readRouteBody(r *http.Request, pathName string) (preparedRouteBody, error) {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -63,8 +64,10 @@ func TestCheckedInDeepSeekFlashAliasesUseCanonicalUpstream(t *testing.T) {
 		"deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash",
 		"deepseek/deepseek-v4.1-flash-1017", "deepseek-v4-pro", "deepseek/deepseek-v4-pro",
 	}
-	for alias := range aliases {
-		models = append(models, alias)
+	for alias, target := range aliases {
+		if target == canonical {
+			models = append(models, alias)
+		}
 	}
 	for _, endpoint := range []string{"/v1/chat/completions", "/v1/responses"} {
 		for _, model := range models {
@@ -99,6 +102,59 @@ func TestCheckedInDeepSeekFlashAliasesUseCanonicalUpstream(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRetiredGPT56SolRequestsUseSupportedUpstreamEffort(t *testing.T) {
+	data, err := os.ReadFile("../../config/model-aliases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.MaxBodyBytes = 4096
+	if err := json.Unmarshal(data, &cfg.ModelAliases); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer upstream.Close()
+	cfg.Sub2APIURL = upstream.URL
+	server := (&Server{Config: cfg}).Router()
+
+	for _, tc := range []struct {
+		name, path, payload, want string
+	}{
+		{"WorkBuddy request", "/v1/chat/completions", `{"model":"gpt-5.6-sol","reasoning_effort":"none","messages":[{"role":"user","content":"hello"}],"stream":true}`, `{"model":"gpt-6.2-sol","reasoning_effort":"low","messages":[{"role":"user","content":"hello"}],"stream":true}`},
+		{"Responses request", "/v1/responses", `{"model":"gpt-5.6-sol","reasoning":{"effort":"none","summary":"auto"},"input":"hello"}`, `{"model":"gpt-6.2-sol","reasoning":{"effort":"low","summary":"auto"},"input":"hello"}`},
+		{"Explicit high", "/v1/chat/completions", `{"model":"gpt-5.6-sol","reasoning_effort":"high","messages":[]}`, `{"model":"gpt-6.2-sol","reasoning_effort":"high","messages":[]}`},
+		{"Effort omitted", "/v1/responses", `{"model":"gpt-5.6-sol","input":"hello"}`, `{"model":"gpt-6.2-sol","input":"hello"}`},
+		{"Canonical model", "/v1/chat/completions", `{"model":"gpt-6.2-sol","reasoning_effort":"none","messages":[]}`, `{"model":"gpt-6.2-sol","reasoning_effort":"none","messages":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.payload))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer fixture")
+			response := httptest.NewRecorder()
+			server.ServeHTTP(response, req)
+			if response.Code != http.StatusOK {
+				t.Fatalf("unexpected status %d: %s", response.Code, response.Body)
+			}
+			var got, want any
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("forwarded payload = %s, want %s", response.Body, tc.want)
+			}
+		})
 	}
 }
 

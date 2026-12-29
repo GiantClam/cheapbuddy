@@ -265,12 +265,6 @@ export const modelCatalog = [
     reasoning: { effort: 'medium', defaultEffort: 'medium', supportedEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], summary: 'auto', canDisableThinking: true },
   },
   {
-    id: 'gpt-5.6-sol', short: 'GPT-5.6 Sol', vendor: { zh: 'OpenAI', en: 'OpenAI' }, description: { zh: '高质量编程、推理与 Agent 工作流', en: 'High-quality coding, reasoning, and Agent workflows' }, input: '$5.00', output: '$30.00', priceStatus: 'verified', priceSourceUrl: 'https://developers.openai.com/api/docs/pricing', priceCheckedAt: '2026-12-21', priceUnit: { zh: '美元 / 百万 Token，缓存读取 $0.50，缓存写入 $6.25', en: 'USD / MTok, cache read $0.50, cache write $6.25' }, accent: 'orange', mark: 'S56', showInUsageExample: true, modality: 'text', endpointPath: '/chat/completions', billingUnit: { zh: 'Token 计费', en: 'Token billing' },
-    maxInputTokens: 1050000, maxOutputTokens: 128000, temperature: 1,
-    supportsToolCall: true, supportsImages: true, supportsReasoning: true, onlyReasoning: true,
-    reasoning: { effort: 'high', defaultEffort: 'high', supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], summary: 'auto', canDisableThinking: false },
-  },
-  {
     id: 'gpt-5.6-terra', short: 'GPT-5.6 Terra', vendor: { zh: 'OpenAI', en: 'OpenAI' }, description: { zh: '高性价比长上下文与推理', en: 'Efficient long-context reasoning and coding' }, input: '$2.00', output: '$12.00', priceStatus: 'verified', priceSourceUrl: 'https://developers.openai.com/api/docs/models/gpt-5.6-terra', priceCheckedAt: '2026-09-26', priceUnit: { zh: '美元 / 百万 Token；缓存 $0.20，缓存写入 $2.50；超过 272K 输入的长上下文加价', en: 'USD / MTok; cached $0.20, cache write $2.50; higher rates above 272K input tokens' }, accent: 'yellow', mark: 'T56', showInUsageExample: true, modality: 'text', endpointPath: '/chat/completions', billingUnit: { zh: 'Token 计费', en: 'Token billing' },
     maxInputTokens: 1050000, maxOutputTokens: 128000, temperature: 1,
     supportsToolCall: true, supportsImages: true, supportsReasoning: true, onlyReasoning: false,
