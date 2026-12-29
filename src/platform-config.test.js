@@ -194,6 +194,27 @@ test('builds the existing WorkBuddy models file', () => {
   assert.match(buildInstallPrompt(artifact), /vendor 是普通字符串/);
 });
 
+test('requires reasoning with a high default for GPT-6 Astra in WorkBuddy exports', () => {
+  const astra = modelCatalog.find(({ id }) => id === 'gpt-6-astra');
+  const sol = modelCatalog.find(({ id }) => id === 'gpt-6-sol');
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models: [astra, sol] });
+  const [configuredAstra, configuredSol] = JSON.parse(artifact.content).models;
+
+  assert.equal(configuredAstra.id, astra.id);
+  assert.equal(configuredAstra.supportsReasoning, true);
+  assert.equal(configuredAstra.onlyReasoning, true);
+  assert.deepEqual(configuredAstra.reasoning, {
+    ...astra.reasoning,
+    effort: 'high',
+    defaultEffort: 'high',
+    canDisableThinking: false,
+  });
+  assert.equal(astra.reasoning.canDisableThinking, true);
+  assert.equal(configuredSol.onlyReasoning, sol.onlyReasoning);
+  assert.deepEqual(configuredSol.reasoning, sol.reasoning);
+  assert.ok(buildInstallPrompt(artifact).endsWith(artifact.content));
+});
+
 test('WorkBuddy setup prompts cover the conversation thinking setting', () => {
   const artifact = createPlatformArtifact('workbuddy', options);
 

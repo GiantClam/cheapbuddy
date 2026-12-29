@@ -191,7 +191,16 @@ function workBuddyVendor(model) {
 }
 
 function makeWorkBuddyConfig(models, apiKey, apiBaseUrl) {
-  const textModels = models.filter(isTextModel);
+  const textModels = models.filter(isTextModel).map((model) => {
+    if (model.id !== 'gpt-6-astra') return model;
+
+    return {
+      ...model,
+      supportsReasoning: true,
+      onlyReasoning: true,
+      reasoning: { ...model.reasoning, effort: 'high', defaultEffort: 'high', canDisableThinking: false },
+    };
+  });
   if (textModels.length === 0) throw new Error('WorkBuddy requires at least one text model');
   return {
     models: textModels.map((model) => ({
