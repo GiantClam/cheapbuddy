@@ -194,24 +194,61 @@ test('builds the existing WorkBuddy models file', () => {
   assert.match(buildInstallPrompt(artifact), /vendor 是普通字符串/);
 });
 
-test('requires reasoning with a high default for GPT-6 Astra in WorkBuddy exports', () => {
+test('requires reasoning with a high default for GPT-6 Astra and Sol in WorkBuddy exports', () => {
   const astra = modelCatalog.find(({ id }) => id === 'gpt-6-astra');
   const sol = modelCatalog.find(({ id }) => id === 'gpt-6-sol');
-  const artifact = createPlatformArtifact('workbuddy', { ...options, models: [astra, sol] });
-  const [configuredAstra, configuredSol] = JSON.parse(artifact.content).models;
+  const luna = modelCatalog.find(({ id }) => id === 'gpt-6-luna');
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models: [astra, sol, luna] });
+  const [configuredAstra, configuredSol, configuredLuna] = JSON.parse(artifact.content).models;
 
-  assert.equal(configuredAstra.id, astra.id);
-  assert.equal(configuredAstra.supportsReasoning, true);
-  assert.equal(configuredAstra.onlyReasoning, true);
-  assert.deepEqual(configuredAstra.reasoning, {
-    ...astra.reasoning,
-    effort: 'high',
-    defaultEffort: 'high',
-    canDisableThinking: false,
-  });
+  for (const [configured, original] of [[configuredAstra, astra], [configuredSol, sol]]) {
+    assert.equal(configured.id, original.id);
+    assert.equal(configured.supportsReasoning, true);
+    assert.equal(configured.onlyReasoning, true);
+    assert.deepEqual(configured.reasoning, {
+      ...original.reasoning,
+      effort: 'high',
+      defaultEffort: 'high',
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      canDisableThinking: false,
+    });
+  }
   assert.equal(astra.reasoning.canDisableThinking, true);
-  assert.equal(configuredSol.onlyReasoning, sol.onlyReasoning);
-  assert.deepEqual(configuredSol.reasoning, sol.reasoning);
+  assert.equal(sol.reasoning.canDisableThinking, true);
+  assert.equal(configuredLuna.onlyReasoning, luna.onlyReasoning);
+  assert.deepEqual(configuredLuna.reasoning, luna.reasoning);
+  assert.ok(buildInstallPrompt(artifact).endsWith(artifact.content));
+});
+
+test('WorkBuddy Claude exports include the gateway-supported effort controls', () => {
+  const manual = ['medium', 'high', 'max'];
+  const adaptive = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const profiles = [
+    ['claude-fable-5', 'high', manual, false],
+    ['claude-fable-5-1', 'high', manual, false],
+    ['claude-fable-5-2', 'high', adaptive, false],
+    ['claude-opus-5', 'high', manual, false],
+    ['claude-opus-5-5', 'medium', adaptive, false],
+    ['claude-opus-5-5-MAX', 'medium', adaptive, false],
+    ['claude-opus-5-6', 'medium', adaptive, false],
+    ['claude-sonnet-5', 'high', manual, false],
+    ['claude-sonnet-5-5', 'high', adaptive, true],
+    ['claude-sonnet-5-6', 'medium', adaptive, false],
+    ['claude-haiku-5-5', 'medium', adaptive, true],
+  ];
+  const models = profiles.map(([id]) => modelCatalog.find((model) => model.id === id));
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models });
+  const exported = JSON.parse(artifact.content).models;
+  assert.equal(exported.length, profiles.length);
+
+  for (const [index, model] of exported.entries()) {
+    const [id, effort, supportedEfforts, canDisableThinking] = profiles[index];
+    assert.equal(model.id, id);
+    assert.equal(model.url, 'https://api.cheapbuddy.cc/v1/chat/completions', id);
+    assert.equal(model.supportsReasoning, true, id);
+    assert.equal(model.onlyReasoning, !canDisableThinking, id);
+    assert.deepEqual(model.reasoning, { effort, defaultEffort: effort, supportedEfforts, canDisableThinking }, id);
+  }
   assert.ok(buildInstallPrompt(artifact).endsWith(artifact.content));
 });
 
