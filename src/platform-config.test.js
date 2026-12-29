@@ -194,6 +194,14 @@ test('builds the existing WorkBuddy models file', () => {
   assert.match(buildInstallPrompt(artifact), /vendor 是普通字符串/);
 });
 
+test('WorkBuddy setup prompts cover the conversation thinking setting', () => {
+  const artifact = createPlatformArtifact('workbuddy', options);
+
+  assert.match(buildInstallPrompt(artifact, 'zh'), /会话.*思考强度.*思考模式.*reasoning\.defaultEffort/s);
+  assert.match(buildInstallPrompt(artifact, 'en'), /conversation.*Thinking Intensity.*Thinking Mode.*reasoning\.defaultEffort/s);
+  assert.doesNotMatch(buildInstallPrompt(createPlatformArtifact('opencode', options), 'en'), /Thinking Intensity/);
+});
+
 test('normalizes localized vendor objects for WorkBuddy', () => {
   const artifact = createPlatformArtifact('workbuddy', {
     ...singleModelOptions,
