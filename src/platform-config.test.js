@@ -274,6 +274,10 @@ test('the full WorkBuddy catalog exports coherent reasoning controls', () => {
     assert.equal(model.compat.supportsReasoningEffort, true, model.id);
     assert.deepEqual(model.thinkingLevelMap, {
       off: model.reasoning.canDisableThinking ? 'none' : null,
+      minimal: null,
+      low: null,
+      medium: null,
+      high: null,
       ...Object.fromEntries(levels.map((level) => [level, level])),
     }, model.id);
   }
