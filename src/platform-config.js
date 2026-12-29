@@ -203,23 +203,48 @@ const workBuddyClaudeReasoningProfiles = new Map([
   ['claude-sonnet-5-6', { effort: 'medium' }],
   ['claude-haiku-5-5', { effort: 'medium', canDisableThinking: true }],
 ]);
-const workBuddyRequiredThinkingModels = new Set(['gpt-6-astra', 'gpt-6-sol']);
+const workBuddyStandardEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+const workBuddyRequiredHighReasoning = {
+  defaultEffort: 'high', supportedEfforts: workBuddyStandardEfforts, canDisableThinking: false,
+};
+const workBuddyGLMReasoning = { supportedEfforts: ['low', 'high', 'max'], canDisableThinking: false };
+const workBuddyReasoningOverrides = new Map([
+  ['gpt-6-astra', workBuddyRequiredHighReasoning],
+  ['gpt-6-sol', workBuddyRequiredHighReasoning],
+  ['glm-5.3', workBuddyGLMReasoning],
+  ['glm-5.3-flash', workBuddyGLMReasoning],
+  ['grok-4.7', { canDisableThinking: false }],
+  ['qwen3.8-max', { supportedEfforts: ['low', 'medium', 'xhigh'] }],
+]);
 
 function configureWorkBuddyReasoning(model) {
   const claudeProfile = workBuddyClaudeReasoningProfiles.get(model.id);
-  if (!claudeProfile && !workBuddyRequiredThinkingModels.has(model.id)) return model;
+  const reasoning = { ...model.reasoning, ...workBuddyReasoningOverrides.get(model.id) };
 
-  const { effort, canDisableThinking = false } = claudeProfile ?? { effort: 'high' };
-  // The gateway's manual Claude bridge leaves thinking off at low and maps
-  // xhigh to max. List only the distinct levels that activate thinking.
-  const supportedEfforts = claudeProfile?.manual
-    ? ['medium', 'high', 'max']
-    : ['low', 'medium', 'high', 'xhigh', 'max'];
+  if (claudeProfile) {
+    reasoning.defaultEffort = claudeProfile.effort;
+    reasoning.canDisableThinking = claudeProfile.canDisableThinking ?? false;
+    // The manual Claude bridge leaves thinking off at low and maps xhigh to max.
+    reasoning.supportedEfforts = claudeProfile.manual ? ['medium', 'high', 'max'] : workBuddyStandardEfforts;
+  }
+
+  // WorkBuddy exposes Off through its thinking switch, separate from the effort picker.
+  const supportedEfforts = reasoning.supportedEfforts?.filter((effort) => effort !== 'none');
+  if (!supportedEfforts?.length) return model;
+
+  const effort = reasoning.defaultEffort ?? reasoning.effort ?? supportedEfforts[0];
+  const canDisableThinking = reasoning.canDisableThinking ?? !model.onlyReasoning;
   return {
     ...model,
     supportsReasoning: true,
     onlyReasoning: !canDisableThinking,
-    reasoning: { ...model.reasoning, effort, defaultEffort: effort, supportedEfforts, canDisableThinking },
+    reasoning: { ...reasoning, effort, defaultEffort: effort, supportedEfforts, canDisableThinking },
+    compat: { ...model.compat, thinkingFormat: 'openai', supportsReasoningEffort: true },
+    // WorkBuddy uses this map to encode Off on the wire and keep xhigh/max distinct.
+    thinkingLevelMap: {
+      off: canDisableThinking ? 'none' : null,
+      ...Object.fromEntries(supportedEfforts.map((level) => [level, level])),
+    },
   };
 }
 
@@ -242,6 +267,8 @@ function makeWorkBuddyConfig(models, apiKey, apiBaseUrl) {
       supportsReasoning: model.supportsReasoning,
       onlyReasoning: model.onlyReasoning,
       reasoning: model.reasoning,
+      compat: model.compat,
+      thinkingLevelMap: model.thinkingLevelMap,
       useCustomProtocol: false,
     })),
     // Keep the generated models visible in WorkBuddy's model selector.
@@ -595,8 +622,8 @@ export function buildInstallPrompt(artifact, language = 'zh') {
   const platform = platformOptions.find(({ id }) => id === artifact.platformId)?.name || artifact.platformId;
   const workBuddyNote = artifact.platformId === 'workbuddy'
     ? language === 'en'
-      ? ' For WorkBuddy 5.5.x, keep each vendor value as a plain string and replace the selected model entry instead of nesting localized vendor objects.'
-      : 'WorkBuddy 5.5.x 要求每个模型的 vendor 是普通字符串；请替换对应模型条目，不要把 vendor 嵌套成中英文对象。'
+      ? ' Replace each selected model entry in full, including reasoning, compat, and thinkingLevelMap when present. Keep vendor as a plain string for WorkBuddy 5.5.x.'
+      : '请完整替换对应模型条目，保留条目中的 reasoning、compat 和 thinkingLevelMap 字段。WorkBuddy 5.5.x 要求每个模型的 vendor 是普通字符串。'
     : '';
   const workBuddySessionNote = artifact.platformId === 'workbuddy'
     ? language === 'en'

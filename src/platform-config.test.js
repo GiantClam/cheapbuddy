@@ -216,7 +216,10 @@ test('requires reasoning with a high default for GPT-6 Astra and Sol in WorkBudd
   assert.equal(astra.reasoning.canDisableThinking, true);
   assert.equal(sol.reasoning.canDisableThinking, true);
   assert.equal(configuredLuna.onlyReasoning, luna.onlyReasoning);
-  assert.deepEqual(configuredLuna.reasoning, luna.reasoning);
+  assert.deepEqual(configuredLuna.reasoning, {
+    ...luna.reasoning,
+    supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  });
   assert.ok(buildInstallPrompt(artifact).endsWith(artifact.content));
 });
 
@@ -252,9 +255,70 @@ test('WorkBuddy Claude exports include the gateway-supported effort controls', (
   assert.ok(buildInstallPrompt(artifact).endsWith(artifact.content));
 });
 
+test('the full WorkBuddy catalog exports coherent reasoning controls', () => {
+  const models = platformHelpers.getModelsForPlatform('workbuddy', modelCatalog);
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models });
+  const config = JSON.parse(artifact.content);
+
+  for (const model of config.models) {
+    const levels = model.reasoning?.supportedEfforts ?? [];
+    if (!levels.length) continue;
+
+    assert.equal(model.supportsReasoning, true, model.id);
+    assert.equal(model.onlyReasoning, model.reasoning.canDisableThinking === false, model.id);
+    assert.equal(model.reasoning.effort, model.reasoning.defaultEffort, model.id);
+    assert.ok(levels.includes(model.reasoning.defaultEffort), model.id);
+    assert.ok(!levels.includes('none'), model.id);
+    assert.equal(new Set(levels).size, levels.length, model.id);
+    assert.equal(model.compat.thinkingFormat, 'openai', model.id);
+    assert.equal(model.compat.supportsReasoningEffort, true, model.id);
+    assert.deepEqual(model.thinkingLevelMap, {
+      off: model.reasoning.canDisableThinking ? 'none' : null,
+      ...Object.fromEntries(levels.map((level) => [level, level])),
+    }, model.id);
+  }
+  assert.deepEqual(config.availableModels, models.filter(({ modality }) => modality === 'text').map(({ id }) => id));
+});
+
+test('WorkBuddy exports audited provider effort levels without guessing Gemini supplier controls', () => {
+  const models = platformHelpers.getModelsForPlatform('workbuddy', modelCatalog);
+  const artifact = createPlatformArtifact('workbuddy', { ...options, models });
+  const exported = new Map(JSON.parse(artifact.content).models.map((model) => [model.id, model]));
+  const threeLevels = ['low', 'high', 'max'];
+  const fullLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const profiles = [
+    ['gpt-6.1-sol', 'high', fullLevels, false],
+    ['gpt-5.6-terra', 'high', fullLevels, true],
+    ['glm-5.3', 'high', threeLevels, false],
+    ['glm-5.3-flash', 'max', threeLevels, false],
+    ['kimi-k3', 'max', threeLevels, false],
+    ['kimi-k3.1-pro', 'max', threeLevels, false],
+    ['deepseek-flash', 'high', threeLevels, true],
+    ['deepseek-v4.1-flash-1017', 'high', threeLevels, true],
+    ['grok-4.7', 'medium', ['low', 'medium', 'high', 'xhigh'], false],
+    ['minimax-m4', 'max', fullLevels, false],
+    ['qwen3.8-max', 'medium', ['low', 'medium', 'xhigh'], true],
+  ];
+  for (const [id, effort, supportedEfforts, canDisableThinking] of profiles) {
+    const { reasoning } = exported.get(id);
+    assert.equal(reasoning.defaultEffort, effort, id);
+    assert.deepEqual(reasoning.supportedEfforts, supportedEfforts, id);
+    assert.equal(reasoning.canDisableThinking, canDisableThinking, id);
+  }
+
+  const gemini = [...exported.values()].filter(({ id }) => id.startsWith('gemini-'));
+  assert.ok(gemini.length > 0);
+  for (const model of gemini) {
+    assert.equal(model.reasoning, undefined, model.id);
+    assert.equal(model.thinkingLevelMap, undefined, model.id);
+  }
+});
+
 test('WorkBuddy setup prompts cover the conversation thinking setting', () => {
   const artifact = createPlatformArtifact('workbuddy', options);
 
+  assert.match(buildInstallPrompt(artifact, 'zh'), /完整替换对应模型条目.*reasoning、compat 和 thinkingLevelMap/);
+  assert.match(buildInstallPrompt(artifact, 'en'), /Replace each selected model entry in full.*reasoning, compat, and thinkingLevelMap/);
   assert.match(buildInstallPrompt(artifact, 'zh'), /会话.*思考强度.*思考模式.*reasoning\.defaultEffort/s);
   assert.match(buildInstallPrompt(artifact, 'en'), /conversation.*Thinking Intensity.*Thinking Mode.*reasoning\.defaultEffort/s);
   assert.doesNotMatch(buildInstallPrompt(createPlatformArtifact('opencode', options), 'en'), /Thinking Intensity/);
@@ -419,7 +483,8 @@ test('GPT-6.1 Terra exports its public ID, limits and capabilities to supported 
   assert.equal(workbuddy.models[0].supportsImages, true);
   assert.equal(workbuddy.models[0].supportsToolCall, true);
   assert.equal(workbuddy.models[0].reasoning.defaultEffort, 'medium');
-  assert.deepEqual(workbuddy.models[0].reasoning.supportedEfforts, ['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual(workbuddy.models[0].reasoning.supportedEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(workbuddy.models[0].thinkingLevelMap.off, 'none');
   assert.equal(opencode.model, 'cheapbuddy/gpt-6.1-terra');
   const openCodeModel = opencode.provider.cheapbuddy.models['gpt-6.1-terra'];
   assert.equal(openCodeModel.id, 'gpt-6.1-terra');
