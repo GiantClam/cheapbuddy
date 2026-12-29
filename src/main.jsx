@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { getRegistrationInbox, getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
 import { createRoot } from 'react-dom/client';
+import { creationLogin } from './creation-entry';
 import { subscriptionLogin } from './subscription-entry';
 import { mainCustomer, topupEnabled } from './main-customer';
 import { baseUrl, imageLaunchModel, updateSeoMetadata, writeClipboard } from './public-page.js';
@@ -108,6 +109,7 @@ function TurnstileWidget({ siteKey, action, resetKey, onToken, onError, t = (key
 }
 
 function AuthModal({
+  creationIntro,
   authMode, authForm, authLoading, authError, turnstileRequired, turnstileSiteKey, turnstileToken,
   turnstileError, turnstileResetKey, verificationCode, verificationEmail, verificationSending, emailVerificationEnabled,
   isAdminPortalHost, referralCode, onClose, onSwitchMode, onEmailChange, onPasswordChange,
@@ -127,7 +129,7 @@ function AuthModal({
         <button className={authMode === 'login' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('login')} role="tab" aria-selected={authMode === 'login'}>{t('loginTab')}</button>
         {!isAdminPortalHost && <button className={authMode === 'register' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('register')} role="tab" aria-selected={authMode === 'register'}>{t('registerTab')}</button>}
       </div>
-      <p className="auth-intro">{t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification')}</p>
+      <p className="auth-intro">{(authMode === 'login' && creationIntro) || t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification')}</p>
       {authMode === 'register' && referralCode && <p className="affiliate-registration-notice">{t('affiliateRegistrationNotice', { code: referralCode })}</p>}
       <form className="auth-form" onSubmit={onSubmit}>
         <label>{t('email')}
@@ -625,7 +627,11 @@ function UsageExamples({ models, t }) {
 }
 
 export function HomePage() {
-  const [entry, setEntry] = useState(() => !import.meta.env.SSR && topupEnabled && !isAdminPortalHost ? subscriptionLogin(window.location.hash) : null);
+  const [entry, setEntry] = useState(() => {
+    if (import.meta.env.SSR || isAdminPortalHost) return null;
+    const hash = window.location.hash;
+    return creationLogin(hash) || (topupEnabled ? subscriptionLogin(hash) : null);
+  });
   const [language, setLanguage] = useState(() => entry?.lang || getInitialLanguage());
   const [campaignNow, setCampaignNow] = useState(() => new Date());
   const [selected, setSelected] = useState(() => models.map((model) => model.id));
@@ -1519,7 +1525,7 @@ export function HomePage() {
   return <div id="top" className="app-shell">
     <div className="noise" />
     {!import.meta.env.SSR && !isAdminPortalHost && <LaunchNotice promotion={homepagePromotion} model={displayModels.find(({ id }) => id === 'gemini-helium')} language={language} t={t} />}
-    <SiteHeader home language={language} onLanguageChange={setLanguage} signedIn={Boolean(session.token)}
+    <SiteHeader home showCreation={!isAdminPortalHost} language={language} onLanguageChange={setLanguage} signedIn={Boolean(session.token)}
       openAccount={openAccount} openGenerator={openGenerator} />
 
     <main>
@@ -1595,6 +1601,9 @@ export function HomePage() {
 
     {showGenerator && <ConfigGeneratorModal platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} onAccessModeChange={changeAccessMode} selectedModels={selectedModels} displayModels={configDisplayModels} selected={selected} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={openGenerator} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} testTimings={testTimings} grokLow={grokLow} onGrokLow={setGrokLow} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={() => setShowGenerator(false)} t={t} />}
     {showAuth && <AuthModal
+      creationIntro={entry?.href.startsWith('/create/') && (language === 'en'
+        ? 'Sign in to create images and videos and view your recent work.'
+        : '登录后即可进入 AI 创作，生成图片、视频并查看最近作品。')}
       authMode={authMode}
       authForm={authForm}
       authLoading={authLoading}

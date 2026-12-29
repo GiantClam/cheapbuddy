@@ -73,7 +73,7 @@ function visitGenerator() {
   location.assign('/#generator');
 }
 
-export function SiteHeader({ language, onLanguageChange, home = false, signedIn, openAccount, openGenerator = visitGenerator }) {
+export function SiteHeader({ language, onLanguageChange, home = false, showCreation = false, signedIn, openAccount, openGenerator = visitGenerator }) {
   const t = key => translate(language, key);
   const prefix = home ? '' : '/';
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -146,6 +146,7 @@ export function SiteHeader({ language, onLanguageChange, home = false, signedIn,
         <Logo t={t} homeHref={home ? '#top' : '/'} />
         <nav className={mobileOpen ? 'nav-links is-open' : 'nav-links'}>
           <a href={prefix + '#models'} onClick={closeNav}>{t('navModels')}</a>
+          {showCreation && <a href={'/create/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Studio' : 'AI 创作'}</a>}
           <a href={prefix + '#how'} onClick={closeNav}>{t('navHow')}</a>
           <a href={prefix + '#pricing'} onClick={closeNav}>{t('navPricing')}</a>
           <a href={'/topup/?lang=' + language} aria-current={home ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>

@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { studioRoute } from '../create/server/route.mjs';
 
 const root = resolve('dist');
 const port = Number(process.env.PORT || 4173);
@@ -57,8 +58,10 @@ function isSpaDocumentRoute(pathname) {
   return pathname.startsWith('/blog/') && extname(pathname) === '';
 }
 
+const studio = studioRoute();
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+  if (requestUrl.pathname.startsWith('/create/api/')) return studio(request, response);
 
   if (requestUrl.pathname.startsWith('/api/')) {
     response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
