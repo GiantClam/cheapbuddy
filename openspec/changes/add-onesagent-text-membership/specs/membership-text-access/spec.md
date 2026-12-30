@@ -8,11 +8,11 @@
 
 ### Requirement: 两档文本月额配置
 
-CheapBuddy SHALL 通过两个独立的原生订阅分组提供 Standard 每月窗口 5 USD 和 Pro 每月窗口 10 USD。两个分组 SHALL 使用相同的显式文本白名单，并以 Sub2API 实际计价、倍率、权限和原生窗口计量。
+CheapBuddy SHALL 通过两个独立的原生订阅分组提供 Standard（组 8）每月窗口 5 USD 和 Pro（组 9）每月窗口 10 USD。两个分组 SHALL 使用相同的显式文本白名单，并以 Sub2API 实际计价、倍率、权限和原生窗口计量。
 
 #### Scenario: 账期和媒体范围
 
-- **WHEN** 使用 Standard 或 Pro 的会员 Key 查询模型目录与订阅状态
+- **WHEN** 使用本人 OAuth 授权查询订阅并使用对应组的会员 Key 查询模型目录
 - **THEN** 原生月限额分别为 5 USD 和 10 USD，实际目录完整列出该协议已授权且实际支持的套餐文本模型，排除范围之外的模型
 - **AND** 可核对当前实际价格、倍率、日周限制、并发及已知重置窗口
 
@@ -49,7 +49,7 @@ onesagent 和官网 SHALL 以对应会员 Key 的模型发现结果和目标协�
 
 ### Requirement: 文本会员和媒体支付隔离
 
-会员 Key SHALL 在所有公开媒体提交路径上，于钱包冻结和创建付费任务前被拒绝。onesagent SHALL 允许用户单独配置媒体地址和凭据。已有的媒体任务 SHALL 使用提交时的费用身份和原有结算规则完成。
+所有公开媒体提交路径 SHALL 使用现有原生媒体权限检查，在冻结钱包和创建付费任务前拒绝会员 Key。onesagent SHALL 允许用户单独配置媒体地址和凭据。已有的媒体任务 SHALL 使用提交时的费用身份和原有结算规则完成。
 
 #### Scenario: 会员 Key 尝试发起媒体任务
 
