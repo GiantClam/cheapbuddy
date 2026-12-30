@@ -31,6 +31,19 @@ export function Logo({ t = (key) => translate('zh', key), homeHref = '#top' }) {
   return <a className="logo" href={homeHref} aria-label={t('homeAria')}><span className="logo-mark"><span /><span /><span /></span><span>cheap<span className="logo-accent">buddy</span><small>.cc</small></span></a>;
 }
 
+export function ModelMark({ model }) {
+  return <span className={`model-mark mark-${model.accent}`}>{model.mark}</span>;
+}
+
+export function pricingPath(language) {
+  return language === 'en' ? '/en/pricing' : '/pricing';
+}
+
+export function pricingLanguageFromPath(path) {
+  const normalized = path.replace(/\/(?:index\.html)?$/, '');
+  return ['zh', 'en'].find(language => pricingPath(language) === normalized);
+}
+
 export function LanguageToggle({ language, onChange }) {
   return <div className="language-switch" aria-label={translate(language, 'languageLabel')}>
     <Icon name="globe" size={14} />
@@ -73,9 +86,10 @@ function visitGenerator() {
   location.assign('/#generator');
 }
 
-export function SiteHeader({ language, onLanguageChange, home = false, signedIn, openAccount, openGenerator = visitGenerator }) {
+export function SiteHeader({ language, onLanguageChange, home = false, pricing = false, referralCode, signedIn, openAccount, openGenerator = visitGenerator }) {
   const t = key => translate(language, key);
   const prefix = home ? '' : '/';
+  const pricingHref = pricingPath(language) + (referralCode ? '?aff=' + encodeURIComponent(referralCode) : '');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showAnnouncements, setShowAnnouncements] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
@@ -147,8 +161,8 @@ export function SiteHeader({ language, onLanguageChange, home = false, signedIn,
         <nav className={mobileOpen ? 'nav-links is-open' : 'nav-links'}>
           <a href={prefix + '#models'} onClick={closeNav}>{t('navModels')}</a>
           <a href={prefix + '#how'} onClick={closeNav}>{t('navHow')}</a>
-          <a href={prefix + '#pricing'} onClick={closeNav}>{t('navPricing')}</a>
-          <a href={'/topup/?lang=' + language} aria-current={home ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>
+          <a href={pricingHref} aria-current={pricing ? 'page' : undefined} onClick={closeNav}>{t('navPricing')}</a>
+          <a href={'/topup/?lang=' + language} aria-current={home || pricing ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>
           <a href={prefix + '#guide'} onClick={closeNav}>{t('navGuide')}</a>
           <a href="/blog" onClick={closeNav}>Blog</a>
           <div className="nav-menu">

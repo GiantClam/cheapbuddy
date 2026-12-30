@@ -15,6 +15,7 @@ const MODALITY_LABELS = { text: 'Text', image: 'Image', video: 'Video' };
 const DOC_LINKS = [
   ['API docs', `${SITE}/api-docs`, 'Text, image, and video request shapes. Production base URL is https://api.cheapbuddy.cc/v1.'],
   ['Homepage', `${SITE}/`, 'Account, model shelf, and the config generator for WorkBuddy, Claude Code, OpenCode, and Codex.'],
+  ['Pricing', `${SITE}/en/pricing`, 'Text model input and output rates in USD per million tokens, cache pricing and top-up options.'],
   ['Model shelf', `${SITE}/#models`, 'Live model cards. A card shows either a vendor reference rate or the CheapBuddy customer rate; use the card for current numbers.'],
   ['Blog', `${SITE}/blog`, 'Client setup notes that point at the same base URL and model ids.'],
   ['Claude Opus 5.6 and Claude Sonnet 5.6', SITE + '/blog/claude-5-6', 'Model IDs, standard rates, Claude Code setup, and a Messages example.'],

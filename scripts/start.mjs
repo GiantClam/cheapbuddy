@@ -26,7 +26,7 @@ const fallback = (await stat(join(root, 'app-shell.html')).catch(() => null))?.i
   ? join(root, 'app-shell.html') : join(root, 'index.html');
 
 function publicHtmlTtl(path) {
-  if (path === '/' || /^[/]blog[/]?$/.test(path)) return 300;
+  if (path === '/' || /^[/](?:blog|(?:en[/])?pricing)[/]?$/.test(path)) return 300;
   if (/^[/]api-docs[/]?$/.test(path)) return 1800;
   if (/^[/](?:comfyui|hypit|blog[/][a-z0-9-]+)[/]?$/.test(path)) return 3600;
   return 0;

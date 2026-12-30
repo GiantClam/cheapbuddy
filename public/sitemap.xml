@@ -4,6 +4,16 @@
     <loc>https://cheapbuddy.cc/</loc>
   </url>
   <url>
+    <loc>https://cheapbuddy.cc/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://cheapbuddy.cc/pricing" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://cheapbuddy.cc/en/pricing" />
+  </url>
+  <url>
+    <loc>https://cheapbuddy.cc/en/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://cheapbuddy.cc/pricing" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://cheapbuddy.cc/en/pricing" />
+  </url>
+  <url>
     <loc>https://cheapbuddy.cc/api-docs</loc>
   </url>
   <url>

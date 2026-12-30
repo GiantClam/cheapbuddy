@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'vite';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
+import { applyModelCampaign } from './pricing.js';
 
 test('public pages have a static first paint and a lean home script graph', { timeout: 30000 }, async () => {
   const result = await build({ logLevel: 'error', build: { write: false, reportCompressedSize: false } });
@@ -45,6 +47,41 @@ test('public pages have a static first paint and a lean home script graph', { ti
     for (const button of buttons) assert.match(button, /\sdisabled(?:=|\s|>)/);
   }
   checkStaticButtons(home);
+  assert.match(home, /href="\/pricing"/);
+  assert.match(home, /id="pricing"/);
+  const pricing = files.get('pricing/index.html')?.source;
+  assert.ok(pricing, 'The build must emit a standalone pricing document');
+  assert.match(pricing, /<title>[^<]*Pricing[^<]*<\/title>/);
+  assert.ok(pricing.includes('rel="canonical" href="https://cheapbuddy.cc/pricing"'));
+  assert.ok(pricing.includes('property="og:url" content="https://cheapbuddy.cc/pricing"'));
+  assert.match(pricing, /<h1[^>]*>[^<]*模型价格/);
+  assert.doesNotMatch(pricing, /class="hero-copy|id="models"|id="generator"/);
+  assert.match(pricing, /class="pricing-plan-card/);
+  checkStaticButtons(pricing);
+  const tables = [...pricing.matchAll(/<table\b[^>]*>(.*?)<\/table>/gs)].map(match => match[1]);
+  const visible = getHomepageModels(localizeModels(modelCatalog, 'zh')).map(model => applyModelCampaign(model));
+  const standard = visible.filter(model => model.modality === 'text' && model.showPricing !== false && model.retailInput && model.retailOutput);
+  const special = standard.filter(model => model.campaignActive);
+  function checkRows(table, models, rate) {
+    const rows = [...table.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)].map(match => match[1]).filter(row => row.includes('<td'));
+    assert.equal(rows.length, models.length);
+    for (const model of models) {
+      const row = rows.find(html => html.includes('>' + model.id + '<'));
+      assert.ok(row, model.id);
+      const prices = [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(match => match[1]);
+      assert.deepEqual(prices, [model[rate + 'Input'], model[rate + 'Output']], model.id);
+    }
+  }
+  checkRows(tables[0], standard, 'retail');
+  if (special.length) checkRows(tables[1], special, 'campaign');
+  const sitemap = await readFile(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
+  assert.ok(sitemap.includes('<loc>https://cheapbuddy.cc/pricing</loc>'));
+  assert.ok(sitemap.includes('<loc>https://cheapbuddy.cc/en/pricing</loc>'));
+  const english = files.get('en/pricing/index.html')?.source;
+  assert.ok(english?.includes('<html lang="en">'));
+  assert.ok(english.includes('rel="canonical" href="https://cheapbuddy.cc/en/pricing"'));
+  assert.match(english, /<h1[^>]*>Model pricing<\/h1>/);
+  assert.match(english, /<table\b.*?gemini-helium.*?\$0\.75.*?\$3\.75/s);
   assert.doesNotMatch(home, /modulepreload[^>]*(?:BlogPage|DocsPages|react-markdown)/);
   for (const route of ['api-docs', 'comfyui', 'hypit', 'blog']) {
     const html = files.get(route + '/index.html').source;

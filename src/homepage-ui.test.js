@@ -16,10 +16,21 @@ async function loadLayout() {
   const layout = readFileSync(new URL('./SiteLayout.jsx', import.meta.url), 'utf8');
   const { code } = await transformWithOxc(layout.replace(/^import .*$/gm, '').replace(/^export /gm, ''),
     'SiteLayout.jsx', { jsx: { runtime: 'classic' } });
-  return vm.runInNewContext(`${code}\n({ SiteHeader, SiteFooter, FooterContact })`, {
+  return vm.runInNewContext(`${code}\n({ SiteHeader, SiteFooter, FooterContact, pricingLanguageFromPath })`, {
     React, useState: React.useState, useEffect: React.useEffect, languages, translate,
   });
 }
+
+test('pricing links keep the invitation and match the locale of the static document', async () => {
+  const { SiteHeader, pricingLanguageFromPath } = await loadLayout();
+  for (const [language, path] of [['zh', '/pricing'], ['en', '/en/pricing']]) {
+    for (const suffix of ['', '/', '/index.html']) assert.equal(pricingLanguageFromPath(path + suffix), language);
+    const header = renderToStaticMarkup(React.createElement(SiteHeader, { language, pricing: true, referralCode: 'ABCD2345' }));
+    assert.ok(header.includes(`href="${path}?aff=ABCD2345" aria-current="page"`));
+    assert.ok(header.includes('href="/#models"'));
+  }
+  for (const path of ['/', '/pricing/missing', '/blog/pricing']) assert.equal(pricingLanguageFromPath(path), undefined);
+});
 
 test('home and subscriptions share navigation and footer with working home section links', async () => {
   const { SiteHeader, SiteFooter } = await loadLayout();
@@ -30,7 +41,8 @@ test('home and subscriptions share navigation and footer with working home secti
       const header = renderToStaticMarkup(React.createElement(SiteHeader, props));
       const footer = renderToStaticMarkup(React.createElement(SiteFooter, props));
       const prefix = home ? '' : '/';
-      for (const id of ['models', 'how', 'pricing', 'guide']) assert.ok(header.includes(`href="${prefix}#${id}"`));
+      for (const id of ['models', 'how', 'guide']) assert.ok(header.includes(`href="${prefix}#${id}"`));
+      assert.ok(header.includes(`href="${language === 'en' ? '/en/pricing' : '/pricing'}"`));
       for (const id of ['models', 'guide']) assert.ok(footer.includes(`href="${prefix}#${id}"`));
       for (const html of [header, footer]) {
         assert.ok(html.includes(`href="${home ? '#top' : '/'}"`));

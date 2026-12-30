@@ -35,7 +35,7 @@ test('production static server serves model pages and preserves missing-resource
   await writeFile(join(directory, 'dist', 'model-pages.css'), 'model styles', 'utf8');
   const appHtml = '<!doctype html><div id="root">App shell</div>';
   await writeFile(join(directory, 'dist', 'index.html'), appHtml, 'utf8');
-  for (const route of ['blog', 'blog/one-balance-model-routing', 'api-docs', 'comfyui', 'hypit']) {
+  for (const route of ['blog', 'blog/one-balance-model-routing', 'api-docs', 'comfyui', 'hypit', 'pricing', 'en/pricing']) {
     await mkdir(join(directory, 'dist', route), { recursive: true });
     await writeFile(join(directory, 'dist', route, 'index.html'), appHtml, 'utf8');
   }
@@ -72,9 +72,11 @@ test('production static server serves model pages and preserves missing-resource
 
   await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {
     const url = 'http://127.0.0.1:' + port;
-    for (const [path, ttl] of [['/', 300], ['/blog', 300], ['/blog/', 300], ['/api-docs', 1800],
+    for (const [path, ttl] of [['/', 300], ['/pricing', 300], ['/pricing/', 300], ['/en/pricing', 300], ['/en/pricing/', 300],
+      ['/blog', 300], ['/blog/', 300], ['/api-docs', 1800],
       ['/api-docs/', 1800], ['/comfyui', 3600], ['/hypit/', 3600], ['/blog/one-balance-model-routing', 3600]]) {
       const response = await fetch(url + path, { method: 'HEAD' });
+      assert.equal(response.status, 200, path);
       assert.equal(response.headers.get('cache-control'), 'no-cache');
       assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'public, max-age=' + ttl, path);
       for (const options of [{ headers: { Cookie: 'session=test' } }, { headers: { Authorization: 'Bearer test' } }]) {
@@ -85,7 +87,7 @@ test('production static server serves model pages and preserves missing-resource
         ? '</assets/network-AbCdEf12.webp>; rel=preload; as=image; fetchpriority=high' : null);
     }
     for (const path of ['/payment/result', '/api/v1/settings/public', '/v1/models', '/blog/post', '/?code=x',
-      '/blog/one-balance-model-routing?ref=abc', '/blog/missing/other', '/comfyui?token=test', '/blog/index.html']) {
+      '/pricing?ref=abc', '/blog/one-balance-model-routing?ref=abc', '/blog/missing/other', '/comfyui?token=test', '/blog/index.html']) {
       const response = await fetch(url + path);
       assert.equal(response.headers.has('cloudflare-cdn-cache-control'), false, path);
     }
@@ -148,7 +150,7 @@ test('production static server serves model pages and preserves missing-resource
     });
   }
 
-  for (const path of ['/blogger', '/blog.js', '/assets/missing.js']) {
+  for (const path of ['/blogger', '/blog.js', '/pricing/missing', '/pricing.js', '/assets/missing.js']) {
     await t.test(`${path} remains a 404`, async () => {
       const response = await fetch(`http://127.0.0.1:${port}${path}`);
       assert.equal(response.status, 404);

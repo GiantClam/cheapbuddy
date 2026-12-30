@@ -52,14 +52,22 @@ function preloadRoute(template, bundle, route, slug) {
   return template.replace('</head>', () => tags.join('\n') + '</head>');
 }
 
-function blogTemplate(shell, post) {
-  const url = 'https://cheapbuddy.cc/blog' + (post ? '/' + post.slug : '');
+function pageTemplate(shell, metadata) {
+  const url = 'https://cheapbuddy.cc' + metadata.path;
   const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-  const title = escape(post ? post.title.zh + ' | CheapBuddy Blog' : 'CheapBuddy Blog｜模型、API 与工作流');
-  const description = escape(post ? post.excerpt.zh : '产品笔记、工程实践和可以直接复制的工作流。');
+  const title = escape(metadata.title);
+  const description = escape(metadata.description);
   return shell.replace(/<title>.*?<[/]title>/s, () => '<title>' + title + '</title>')
     .replace(/(<link rel="canonical" href="|<meta property="og:url" content=")[^"]*/g, (_, prefix) => prefix + url)
-    .replace(/(<meta (?:name|property)="(?:og:|twitter:)?(title|description)" content=")[^"]*/g, (_, prefix, key) => prefix + (key === 'title' ? title : description))
+    .replace(/(<meta (?:name|property)="(?:og:|twitter:)?(title|description)" content=")[^"]*/g, (_, prefix, key) => prefix + (key === 'title' ? title : description));
+}
+
+function blogTemplate(shell, post) {
+  return pageTemplate(shell, {
+    path: '/blog' + (post ? '/' + post.slug : ''),
+    title: post ? post.title.zh + ' | CheapBuddy Blog' : 'CheapBuddy Blog｜模型、API 与工作流',
+    description: post ? post.excerpt.zh : '产品笔记、工程实践和可以直接复制的工作流。',
+  })
     .replace('property="og:type" content="website"', 'property="og:type" content="article"');
 }
 
@@ -79,10 +87,21 @@ export function publicPages() {
       });
       try {
         const { HomePage } = await server.ssrLoadModule('/src/main.jsx');
+        const { pricingMetadata } = await server.ssrLoadModule('/src/PricingPage.jsx');
         const { ApiDocsPage, ComfyUIDocsPage, HypitDocsPage } = await server.ssrLoadModule('/src/DocsPages.jsx');
         const { BlogPage, blogPosts, loadBlogPost } = await server.ssrLoadModule('/src/BlogPage.jsx');
         this.emitFile({ type: 'asset', fileName: 'app-shell.html', source: shell });
         home.source = render(shell, HomePage);
+        for (const pricingLanguage of ['zh', 'en']) {
+          const metadata = pricingMetadata(pricingLanguage);
+          const localized = pricingLanguage === 'en' ? shell
+            .replace('<html lang="zh-CN">', '<html lang="en">')
+            .replace('property="og:locale" content="zh_CN"', 'property="og:locale" content="en_US"') : shell;
+          this.emitFile({
+            type: 'asset', fileName: metadata.path.slice(1) + '/index.html',
+            source: render(pageTemplate(localized, metadata), HomePage, { pricingLanguage }),
+          });
+        }
         for (const [route, Page] of Object.entries({ 'api-docs': ApiDocsPage, comfyui: ComfyUIDocsPage, hypit: HypitDocsPage })) {
           const entry = bundle[route + '/index.html'];
           entry.source = render(preloadRoute(entry.source, bundle, 'DocsPages'), Page);

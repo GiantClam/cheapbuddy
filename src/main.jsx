@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { subscriptionLogin } from './subscription-entry';
 import { mainCustomer, topupEnabled } from './main-customer';
 import { baseUrl, imageLaunchModel, updateSeoMetadata, writeClipboard } from './public-page.js';
-import { Icon, SiteFooter, SiteHeader } from './SiteLayout.jsx';
+import { Icon, ModelMark, pricingLanguageFromPath, pricingPath, SiteFooter, SiteHeader } from './SiteLayout.jsx';
+import { PricingPage, pricingMetadata } from './PricingPage.jsx';
 import './styles.css';
 import './home-offers.css';
 import './paywall.css';
@@ -179,10 +180,6 @@ function AuthModal({
       <p className="auth-footnote">{t(emailVerificationEnabled ? 'authFootnote' : 'authFootnoteEmailVerificationDisabled')}</p>
     </div>
   </div>;
-}
-
-function ModelMark({ model }) {
-  return <span className={`model-mark mark-${model.accent}`}>{model.mark}</span>;
 }
 
 function formatAmount(value) {
@@ -643,9 +640,20 @@ function UsageExamples({ models, t }) {
   </div>;
 }
 
-export function HomePage() {
-  const [entry, setEntry] = useState(() => !import.meta.env.SSR && topupEnabled && !isAdminPortalHost ? subscriptionLogin(window.location.hash) : null);
-  const [language, setLanguage] = useState(() => entry?.lang || getInitialLanguage());
+export function HomePage({ pricingLanguage }) {
+  const pricing = Boolean(pricingLanguage);
+  const [entry, setEntry] = useState(() => !pricing && !import.meta.env.SSR && topupEnabled && !isAdminPortalHost ? subscriptionLogin(window.location.hash) : null);
+  const [language, setLanguage] = useState(() => pricingLanguage || entry?.lang || getInitialLanguage());
+  const changeLanguage = (next) => {
+    if (pricing) window.history.replaceState(null, '', pricingPath(next) + window.location.search + window.location.hash);
+    setLanguage(next);
+  };
+  useEffect(() => {
+    if (!pricing) return;
+    const syncLanguage = () => setLanguage(pricingLanguageFromPath(window.location.pathname));
+    window.addEventListener('popstate', syncLanguage);
+    return () => window.removeEventListener('popstate', syncLanguage);
+  }, [pricing]);
   const [campaignNow, setCampaignNow] = useState(() => new Date());
   const [selected, setSelected] = useState(() => models.map((model) => model.id));
   const [memberSelected, setMemberSelected] = useState(() => models.map((model) => model.id));
@@ -722,12 +730,12 @@ export function HomePage() {
     // A checkout may be in a different language from the user's home-page preference.
     if (entry) document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
     else setStoredLanguage(language);
-    updateSeoMetadata({
+    updateSeoMetadata(pricing ? pricingMetadata(language) : {
       title: `CheapBuddy | ${t('homeTitle')}`,
       description: t('homeDescription'),
       path: '/',
     });
-  }, [language, entry]);
+  }, [language, entry, pricing]);
 
   useEffect(() => {
     let boundaryTimer;
@@ -1167,7 +1175,7 @@ export function HomePage() {
   useEffect(() => {
     // The home sections mount after the browser first resolves a cross-page fragment.
     const section = window.location.hash.slice(1);
-    if (['models', 'how', 'pricing', 'guide', 'generator'].includes(section)) {
+    if (['models', 'how', 'pricing', 'guide', 'generator', 'special'].includes(section)) {
       document.getElementById(section)?.scrollIntoView({ behavior: 'instant' });
     }
   }, []);
@@ -1636,13 +1644,17 @@ export function HomePage() {
     notify(t('loggedOut'));
   };
 
+  const rechargePlans = <RechargePlanCards checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans}
+    selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} />;
+
   return <div id="top" className="app-shell">
     <div className="noise" />
-    {!import.meta.env.SSR && !isAdminPortalHost && <LaunchNotice promotion={homepagePromotion} model={displayModels.find(({ id }) => id === 'gemini-helium')} language={language} t={t} />}
-    <SiteHeader home language={language} onLanguageChange={setLanguage} signedIn={Boolean(session.token)}
+    {!pricing && !import.meta.env.SSR && !isAdminPortalHost && <LaunchNotice promotion={homepagePromotion} model={displayModels.find(({ id }) => id === 'gemini-helium')} language={language} t={t} />}
+    <SiteHeader home={!pricing} pricing={pricing} referralCode={referralCode}
+      language={language} onLanguageChange={changeLanguage} signedIn={Boolean(session.token)}
       openAccount={openAccount} openGenerator={openGenerator} />
 
-    <main>
+    <main>{pricing ? <PricingPage models={homepageModels} t={t}>{rechargePlans}</PricingPage> : <>
       {imageLaunchActive && <aside className="model-launch-banner" aria-labelledby="image-launch-title">
         <div className="model-launch-inner section-wrap">
           <div className="model-launch-copy"><span className="model-new-badge">NEW</span><div><strong id="image-launch-title">{t('imageLaunchTitle')}</strong><p>{t('imageLaunchDescription')}</p></div></div>
@@ -1688,7 +1700,7 @@ export function HomePage() {
 
       <section id="pricing" className="pricing-section section-wrap">
         <div className="pricing-head"><div><span className="section-index">04</span><h2>{t('pricingTitle')}<br /><em>{t('pricingTitleAccent')}</em></h2></div><p>{t('pricingLead')}</p></div>
-        <RechargePlanCards checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} />
+        {rechargePlans}
         <p className="pricing-footnote"><span className="pricing-footnote-dot" />{t('pricingFootnote')}</p>
         <PricingComparison plan={selectedPricingPlan} language={language} t={t} />
         <div className="pricing-grid">
@@ -1703,9 +1715,9 @@ export function HomePage() {
       </section>
 
           <section id="guide" className="guide-section section-wrap"><div className="guide-copy"><span className="section-index">05</span><h2>{t('guideTitle')}<br />{t('guideTitleAccent')}</h2><p>{t('guideLead')}</p><button className="button button-primary guide-config-button" type="button" onClick={openGenerator}>{t('choosePlatformAndGenerate')} <Icon name="arrow" size={15} /></button><p className="guide-prompt-hint">{t('promptDescription')}</p><a className="text-link" href="/blog/deepseek-harness-cheapbuddy">{t('harnessGuideLink')} <Icon name="arrow" size={15} /></a></div><div className="guide-detail"><div className="guide-method"><span className="guide-method-mark">01</span><div><b>{t('guideStepDownload')}</b><p>{t('guideStepDownloadText')}</p></div></div><div className="guide-method"><span className="guide-method-mark">02</span><div><b>{t('guideStepRestart')}</b><p>{t('guideStepRestartText')}</p></div></div><div className="os-list platform-guide-list">{platformOptions.map((platform) => <button className={platform.id === platformId ? 'os-row active' : 'os-row'} key={platform.id} type="button" onClick={() => { changePlatform(platform.id); openGenerator(); }}><span className="os-icon">{platform.mark}</span><div><b>{platform.name}</b><small>{t(`platform_${platform.id}`)}</small></div><Icon name="arrow" size={17} /></button>)}</div></div></section>
-    </main>
+    </>}</main>
 
-    <SiteFooter home language={language} />
+    <SiteFooter home={!pricing} language={language} />
 
     {showAccount && <AccountPanel user={session.user} balance={balance} usageSummary={usageSummary} usageModels={usageModels} usageRecords={usageRecords} usageLoading={usageLoading} usageError={usageError} language={language} onAffiliate={() => { setShowAccount(false); openAffiliate(); }} onOrders={openPaymentOrders} onClose={() => setShowAccount(false)} onRefresh={loadUsage} onRecharge={openPaywall} onConfig={() => { setShowAccount(false); openGenerator(); }} onLogout={logout} t={t} />}
     {showPaywall && <PaywallPanel checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} onClose={() => setShowPaywall(false)} language={language} t={t} />}
@@ -1765,8 +1777,9 @@ async function mount() {
     const Page = path.startsWith('/api-docs') ? docs.ApiDocsPage : path.startsWith('/comfyui') ? docs.ComfyUIDocsPage : docs.HypitDocsPage;
     page = <Page />;
   } else {
-    if (!isAdminPortalHost && path === '/') await mainCustomer?.start();
-    page = <HomePage />;
+    const pricingLanguage = pricingLanguageFromPath(path);
+    if (!isAdminPortalHost && (path === '/' || pricingLanguage)) await mainCustomer?.start();
+    page = <HomePage pricingLanguage={pricingLanguage} />;
   }
   createRoot(document.getElementById('root')).render(<StrictMode>{page}</StrictMode>);
 }

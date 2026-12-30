@@ -12,6 +12,7 @@ The Models list is generated from the site catalog and includes all 42 public id
 
 - [API docs](https://cheapbuddy.cc/api-docs): Text, image, and video request shapes. Production base URL is https://api.cheapbuddy.cc/v1.
 - [Homepage](https://cheapbuddy.cc/): Account, model shelf, and the config generator for WorkBuddy, Claude Code, OpenCode, and Codex.
+- [Pricing](https://cheapbuddy.cc/en/pricing): Text model input and output rates in USD per million tokens, cache pricing and top-up options.
 - [Model shelf](https://cheapbuddy.cc/#models): Live model cards. A card shows either a vendor reference rate or the CheapBuddy customer rate; use the card for current numbers.
 - [Blog](https://cheapbuddy.cc/blog): Client setup notes that point at the same base URL and model ids.
 - [Claude Opus 5.6 and Claude Sonnet 5.6](https://cheapbuddy.cc/blog/claude-5-6): Model IDs, standard rates, Claude Code setup, and a Messages example.
