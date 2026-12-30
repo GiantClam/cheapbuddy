@@ -56,7 +56,11 @@ test('production static server serves model pages and preserves missing-resource
 
   child = spawn(process.execPath, [fileURLToPath(new URL('../scripts/start.mjs', import.meta.url))], {
     cwd: directory,
-    env: { ...process.env, PORT: String(port) },
+    env: {
+      ...process.env, PORT: String(port), RAILWAY_ENVIRONMENT_ID: '',
+      SUB2API_URL: 'http://127.0.0.1:1', CHEAPBUDDY_RELAY_URL: 'http://127.0.0.1:1',
+      CHEAPBUDDY_STUDIO_DIR: join(directory, 'test-results', 'creation', 'private'),
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   await new Promise((resolve, reject) => {
@@ -68,6 +72,15 @@ test('production static server serves model pages and preserves missing-resource
       output += chunk;
       if (output.includes(`listening on ${port}`)) resolve();
     });
+  });
+
+  await t.test('anonymous Studio requests reach the authenticated API instead of the static 404 page', async () => {
+    for (const endpoint of ['session', 'tasks']) {
+      const response = await fetch('http://127.0.0.1:' + port + '/create/api/' + endpoint);
+      assert.equal(response.status, 401, endpoint);
+      assert.match(response.headers.get('cache-control'), /no-store/);
+      assert.deepEqual(await response.json(), { code: 'LOGIN_REQUIRED' });
+    }
   });
 
   await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {

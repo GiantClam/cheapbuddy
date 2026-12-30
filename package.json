@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "generate:llms": "node scripts/generate-llms-txt.mjs",
-    "prebuild": "node scripts/generate-llms-txt.mjs",
+    "prebuild": "node scripts/generate-llms-txt.mjs && node scripts/studio-source.mjs",
     "build": "vite build",
     "pretest": "node scripts/check-llms-txt.mjs",
     "test": "node --test src/*.test.js",

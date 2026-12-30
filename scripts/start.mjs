@@ -1,9 +1,27 @@
 import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, rmdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { studioRoute } from '../create/server/route.mjs';
 
 const root = resolve('dist');
+// Fail before the platform switches traffic if the private volume or media
+// tooling was omitted. Local static previews have no Railway environment.
+if (process.env.RAILWAY_ENVIRONMENT_ID) {
+  const { SUB2API_URL, CHEAPBUDDY_RELAY_URL, CHEAPBUDDY_STUDIO_DIR: dir,
+    RAILWAY_VOLUME_MOUNT_PATH: mount, CHEAPBUDDY_FFPROBE_PATH: probe, VITE_STUDIO_MOCK } = process.env;
+  if (!mount || !dir || !resolve(dir).startsWith(resolve(mount) + sep) ||
+      resolve(dir).startsWith(resolve('.') + sep) || VITE_STUDIO_MOCK === 'true' ||
+      ![SUB2API_URL, CHEAPBUDDY_RELAY_URL].every(value => /^https:\/\/[\w.-]+(:\d+)?\/?$/.test(value))) {
+    throw new Error('Missing or unsafe AI Studio configuration');
+  }
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await rmdir(await mkdtemp(join(dir, '.check-')));
+  execFileSync(probe, ['-version'], { stdio: 'ignore', timeout: 8000 });
+  await stat(join(root, 'create/index.html'));
+  await stat(join(root, 'studio-source.tar.gz'));
+}
 const port = Number(process.env.PORT || 4173);
 const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
@@ -12,6 +30,7 @@ const mimeTypes = {
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.gz': 'application/gzip',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
@@ -57,8 +76,10 @@ function isSpaDocumentRoute(pathname) {
   return pathname.startsWith('/blog/') && extname(pathname) === '';
 }
 
+const studio = studioRoute();
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+  if (requestUrl.pathname.startsWith('/create/api/')) return studio(request, response);
 
   if (requestUrl.pathname.startsWith('/api/')) {
     response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -136,4 +157,8 @@ const server = createServer(async (request, response) => {
 
 server.listen(port, '0.0.0.0', () => {
   console.log(`CheapBuddy static server listening on ${port}`);
+});
+
+process.once('SIGTERM', () => {
+  server.close(async () => { await studio.close(); process.exit(0); });
 });

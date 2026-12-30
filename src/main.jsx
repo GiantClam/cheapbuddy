@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { getRegistrationInbox, getRegistrationVerificationPayload, hasValidRegistrationVerification, isEmailVerificationEnabled, isEmailVerificationRequiredError } from './auth-registration.js';
 import { createRoot } from 'react-dom/client';
+import { creationLogin } from './creation-entry';
 import { subscriptionLogin } from './subscription-entry';
 import { mainCustomer, topupEnabled } from './main-customer';
 import { baseUrl, imageLaunchModel, updateSeoMetadata, writeClipboard } from './public-page.js';
@@ -126,6 +127,7 @@ function TurnstileWidget({ siteKey, action, resetKey, onToken, onError, t = (key
 }
 
 function AuthModal({
+  creationIntro,
   authMode, authForm, authLoading, authError, turnstileRequired, turnstileSiteKey, turnstileToken,
   turnstileError, turnstileResetKey, verificationCode, verificationEmail, verificationSending, emailVerificationEnabled,
   isAdminPortalHost, referralCode, onClose, onSwitchMode, onEmailChange, onPasswordChange,
@@ -145,7 +147,7 @@ function AuthModal({
         <button className={authMode === 'login' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('login')} role="tab" aria-selected={authMode === 'login'}>{t('loginTab')}</button>
         {!isAdminPortalHost && <button className={authMode === 'register' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('register')} role="tab" aria-selected={authMode === 'register'}>{t('registerTab')}</button>}
       </div>
-      <p className="auth-intro">{t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification')}</p>
+      <p className="auth-intro">{(authMode === 'login' && creationIntro) || t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification')}</p>
       {authMode === 'register' && referralCode && <p className="affiliate-registration-notice">{t('affiliateRegistrationNotice', { code: referralCode })}</p>}
       <form className="auth-form" onSubmit={onSubmit}>
         <label>{t('email')}
@@ -642,7 +644,11 @@ function UsageExamples({ models, t }) {
 
 export function HomePage({ pricingLanguage }) {
   const pricing = Boolean(pricingLanguage);
-  const [entry, setEntry] = useState(() => !pricing && !import.meta.env.SSR && topupEnabled && !isAdminPortalHost ? subscriptionLogin(window.location.hash) : null);
+  const [entry, setEntry] = useState(() => {
+    if (import.meta.env.SSR || isAdminPortalHost || pricing) return null;
+    const hash = window.location.hash;
+    return creationLogin(hash) || (topupEnabled ? subscriptionLogin(hash) : null);
+  });
   const [language, setLanguage] = useState(() => pricingLanguage || entry?.lang || getInitialLanguage());
   const changeLanguage = (next) => {
     if (pricing) window.history.replaceState(null, '', pricingPath(next) + window.location.search + window.location.hash);
@@ -1650,7 +1656,7 @@ export function HomePage({ pricingLanguage }) {
   return <div id="top" className="app-shell">
     <div className="noise" />
     {!pricing && !import.meta.env.SSR && !isAdminPortalHost && <LaunchNotice promotion={homepagePromotion} model={displayModels.find(({ id }) => id === 'gemini-helium')} language={language} t={t} />}
-    <SiteHeader home={!pricing} pricing={pricing} referralCode={referralCode}
+    <SiteHeader home={!pricing} pricing={pricing} referralCode={referralCode} showCreation={!isAdminPortalHost}
       language={language} onLanguageChange={changeLanguage} signedIn={Boolean(session.token)}
       openAccount={openAccount} openGenerator={openGenerator} />
 
@@ -1727,6 +1733,9 @@ export function HomePage({ pricingLanguage }) {
 
     {showGenerator && <ConfigGeneratorModal key={accessMode} platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} membershipModes={membershipOptions?.token === session.token ? membershipOptions.modes : []} onAccessModeChange={changeAccessMode} rotating={Boolean(session.token && keyRotation.current === session.token)} selectedModels={selectedModels} displayModels={configDisplayModels} selected={chosenModelIds} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={() => openGenerator({ reload: true })} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} testTimings={testTimings} grokLow={grokLow} onGrokLow={setGrokLow} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={closeGenerator} t={t} />}
     {showAuth && <AuthModal
+      creationIntro={entry?.href.startsWith('/create/') && (import.meta.env.VITE_STUDIO_MOCK === 'true'
+        ? (language === 'en' ? 'Demo only. Use a test account and a made-up password. No charges.' : '模拟创作不扣款。请使用测试账号和虚构密码。')
+        : (language === 'en' ? 'Image and video generation uses your CheapBuddy wallet. Check the estimate before generating.' : '生成图片和视频会从当前账户的钱包扣费。请在生成前核对预估费用。'))}
       authMode={authMode}
       authForm={authForm}
       authLoading={authLoading}

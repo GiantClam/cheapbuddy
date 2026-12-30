@@ -47,6 +47,10 @@ test('public pages have a static first paint and a lean home script graph', { ti
     for (const button of buttons) assert.match(button, /\sdisabled(?:=|\s|>)/);
   }
   checkStaticButtons(home);
+  assert.match(home, /href="\/create\/\?lang=zh"/);
+  const studio = files.get('create/index.html')?.source;
+  assert.ok(studio, 'The production build must include AI Studio alongside pricing');
+  assert.match(studio, /src="\/assets\/create-[\w-]+\.js"/);
   assert.match(home, /href="\/pricing"/);
   assert.match(home, /id="pricing"/);
   const pricing = files.get('pricing/index.html')?.source;

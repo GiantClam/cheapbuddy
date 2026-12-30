@@ -1,5 +1,6 @@
 node_modules/
 dist/
+public/studio-source.tar.gz
 .omx/
 .playwright-cli/
 test-results/

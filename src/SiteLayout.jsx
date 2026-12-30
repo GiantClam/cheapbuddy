@@ -86,7 +86,7 @@ function visitGenerator() {
   location.assign('/#generator');
 }
 
-export function SiteHeader({ language, onLanguageChange, home = false, pricing = false, referralCode, signedIn, openAccount, openGenerator = visitGenerator }) {
+export function SiteHeader({ language, onLanguageChange, home = false, pricing = false, referralCode, showCreation = false, signedIn, openAccount, openGenerator = visitGenerator }) {
   const t = key => translate(language, key);
   const prefix = home ? '' : '/';
   const pricingHref = pricingPath(language) + (referralCode ? '?aff=' + encodeURIComponent(referralCode) : '');
@@ -160,6 +160,7 @@ export function SiteHeader({ language, onLanguageChange, home = false, pricing =
         <Logo t={t} homeHref={home ? '#top' : '/'} />
         <nav className={mobileOpen ? 'nav-links is-open' : 'nav-links'}>
           <a href={prefix + '#models'} onClick={closeNav}>{t('navModels')}</a>
+          {showCreation && <a href={'/create/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Studio' : 'AI 创作'}</a>}
           <a href={prefix + '#how'} onClick={closeNav}>{t('navHow')}</a>
           <a href={pricingHref} aria-current={pricing ? 'page' : undefined} onClick={closeNav}>{t('navPricing')}</a>
           <a href={'/topup/?lang=' + language} aria-current={home || pricing ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>

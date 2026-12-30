@@ -31,6 +31,24 @@
   --orange: #ffad72;
 }
 
+@media (forced-colors: none) {
+  :root:has(.topbar) { --scroll-thumb: #54758a; }
+  .nav-links { --scroll-thumb: #498e89; }
+  :where(:root:has(.topbar), .nav-links)::-webkit-scrollbar { width: 12px; background: #07111f; }
+  :where(:root:has(.topbar), .nav-links)::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    border: 3px solid transparent;
+    border-radius: 12px;
+    background: var(--scroll-thumb) padding-box;
+  }
+  .nav-links::-webkit-scrollbar-thumb { border-width: 4px; }
+  :where(:root:has(.topbar), .nav-links)::-webkit-scrollbar-thumb:hover { background-color: var(--blue); }
+  :where(:root:has(.topbar), .nav-links)::-webkit-scrollbar-thumb:active { background-color: var(--green); }
+  @supports not selector(::-webkit-scrollbar) {
+    :root:has(.topbar), .nav-links { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) #07111f; }
+  }
+}
+
 .section-wrap, .nav-wrap { width: min(1180px, calc(100% - 64px)); margin: 0 auto; }
 .topbar { position: relative; z-index: 10; border-bottom: 1px solid rgba(181, 213, 226, .1); background: rgba(7, 17, 31, .78); backdrop-filter: blur(18px); }
 .nav-wrap { height: 78px; display: flex; align-items: center; justify-content: space-between; gap: 30px; }
@@ -46,27 +64,33 @@
 .nav-links a { transition: color .2s; }
 .nav-links a:hover { color: var(--ink); }
 .nav-links > a[href^="/topup/"] { color: var(--green); white-space: nowrap; }
+.nav-links > a[href^="/create/"] { color: #bddaf6; white-space: nowrap; }
+@media (min-width: 1121px) {
+  .nav-wrap .nav-links:has(> a[href^="/create/"]) { gap: clamp(12px, calc(6vw - 55px), 22px); white-space: nowrap; }
+}
 @media (min-width: 1121px) and (max-width: 1249px) {
   .nav-wrap, .nav-links { gap: 16px; }
 }
 @media (max-width: 650px) {
   .nav-wrap { gap: 6px; }
-  .nav-wrap .nav-links { max-height: calc(100dvh - 68px); overflow-y: auto; }
-  .nav-links .nav-menu::after { display: none; }
+  .nav-wrap .nav-links { max-height: calc(100dvh - 68px); }
 }
 @media (max-width: 359px) {
   .nav-wrap .logo { gap: 6px; font-size: 16px; }
   .nav-wrap .logo small { display: none; }
 }
 .nav-menu { position: relative; }
-.nav-menu::after { position: absolute; top: 100%; right: -100px; left: -100px; height: 15px; content: ''; }
+@media (width > 1120px) {
+  /* Only the floating desktop panel needs a hover bridge and horizontal centering. */
+  .nav-menu::after { position: absolute; top: 100%; right: -100px; left: -100px; height: 15px; content: ''; }
+  .nav-menu:hover .nav-menu-trigger .icon, .nav-menu:focus-within .nav-menu-trigger .icon { transform: rotate(180deg); }
+  .nav-menu:hover .nav-menu-panel, .nav-menu:focus-within .nav-menu-panel { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+}
 .nav-menu-trigger { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; color: inherit; background: transparent; font-size: inherit; }
 .nav-menu-trigger:hover, .nav-menu:focus-within .nav-menu-trigger { color: var(--ink); }
 .nav-menu-trigger .icon { transition: transform .2s ease; }
-.nav-menu:hover .nav-menu-trigger .icon, .nav-menu:focus-within .nav-menu-trigger .icon { transform: rotate(180deg); }
 .nav-menu-panel { position: absolute; top: calc(100% + 15px); left: 50%; display: grid; min-width: 235px; padding: 7px; border: 1px solid rgba(144, 199, 215, .18); border-radius: 10px; background: #0b2030; box-shadow: 0 18px 38px rgba(2, 9, 17, .42); opacity: 0; pointer-events: none; transform: translate(-50%, -5px); transition: opacity .18s ease, transform .18s ease; }
 .nav-menu-panel::before { position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; border-top: 1px solid rgba(144, 199, 215, .18); border-left: 1px solid rgba(144, 199, 215, .18); background: #0b2030; content: ''; transform: translateX(-50%) rotate(45deg); }
-.nav-menu:hover .nav-menu-panel, .nav-menu:focus-within .nav-menu-panel { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
 .nav-menu-panel a { display: grid; gap: 4px; padding: 11px 12px; border-radius: 7px; }
 .nav-menu-panel a:hover { background: rgba(80, 227, 164, .08); }
 .nav-menu-panel a span { color: #c6d7da; font: 11px 'DM Mono'; }
