@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { subscriptionPayments, listPaymentOrders, cancelPaymentOrder } from './api.js';
+import { subscriptionPayments, listPaymentOrders, cancelPaymentOrder, clearSession, saveSession } from './api.js';
 import { subscriptionLogin } from './subscription-entry.js';
 import { mainCustomer, topupEnabled } from './main-customer.js';
 import { targetEmail } from '../topup/live/target-email.js';
+import * as catalog from '../topup/live/catalog.js';
 import {
   alipayEntry, canBuy, checkOrder, currencyFor, gatewayURL, isClosed, matchesCheckout, newAttempt, oneParam,
   orderQuery, orderType, quotePrice, quotesFor, validAttempt, validId,
@@ -20,6 +21,90 @@ const row = {
   currency: 'CNY', payment_type: 'alipay', pay_amount: 123.45, out_trade_no: 'order-11',
   expires_at: '2026-12-16T10:30:00Z',
 };
+
+const offer = { ...cn, delivery: 'code', offer_id: 'ab12'.repeat(8), instructions: '自行兑换\nUse once' };
+const delivered = { ...row, status: 'PAID', topup_delivery: 'code', topup_instructions: offer.instructions };
+
+test('code quotes require one valid offer per plan and currency and plain instructions', () => {
+  const usd = { ...offer, ...us, plan: 'plus' };
+  assert.deepEqual(quotesFor({ quotes: [offer, usd] }, 'zh'), { plus: offer });
+  assert.deepEqual(quotesFor({ quotes: [offer, usd] }, 'en'), { plus: usd });
+  assert.deepEqual(quotesFor({ quotes: [offer, cn] }, 'zh'), {});
+  for (const bad of [{ delivery: 'other' }, { delivery: null }, { offer_id: 'A'.repeat(32) },
+    { offer_id: 'abc' }, { instructions: ' ' }, { instructions: '<img src=x>' }, { instructions: 1 }]) {
+    assert.deepEqual(quotesFor({ quotes: [{ ...offer, ...bad }] }, 'zh'), {});
+  }
+});
+
+test('only the owner of a paid, completed and delivered code order can reveal', () => {
+  const ready = { stage: 'completed', procurement: 'delivered' };
+  assert.equal(catalog.canReveal(checkOrder(delivered, 11, 91), ready, 91), true);
+  assert.equal(catalog.canReveal(delivered, ready, 92), false);
+  assert.equal(catalog.canReveal({ ...row, status: 'PAID' }, ready, 91), false);
+  assert.equal(catalog.canReveal({ ...delivered, status: 'PENDING' }, ready, 91), false);
+  for (const stage of ['waiting', 'processing', 'refunded']) {
+    assert.equal(catalog.canReveal(delivered, { ...ready, stage }, 91), false);
+  }
+  for (const procurement of [undefined, 'queued', 'checking', 'review']) {
+    assert.equal(catalog.canReveal(delivered, { ...ready, procurement }, 91), false);
+  }
+  for (const bad of [{ topup_delivery: 'other' }, { topup_instructions: '<b>x</b>' }, { topup_instructions: null }]) {
+    assert.throws(() => checkOrder({ ...delivered, ...bad }, 11, 91));
+  }
+});
+
+test('same-tab logout and session replacement notify the code viewer immediately', t => {
+  const original = globalThis.window;
+  globalThis.window = new EventTarget();
+  globalThis.window.localStorage = { removeItem() {}, setItem() {} };
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  const reset = t.mock.fn();
+  window.addEventListener('cheapbuddy:session-change', reset);
+  saveSession({ access_token: 'replacement' });
+  clearSession();
+  assert.equal(reset.mock.callCount(), 2);
+});
+
+test('code purchase and reveal whitelist fields and discard mismatched or stale responses', async t => {
+  const original = globalThis.window;
+  let token = 'fixture';
+  globalThis.window = { localStorage: { getItem: () => token } };
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  const calls = [];
+  let reply = { order_id: 11, code: 'fixture-only' };
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({ path, ...options });
+    return Response.json({ code: 0, data: reply });
+  });
+  const purchase = { ...offer, request_id: newAttempt(), return_url: '/payment/result', code_consent: true };
+  for (const bad of [{ code_consent: false }, { delivery: 'other' }, { offer_id: 'bad' }]) {
+    await assert.rejects(subscriptionPayments.create({ ...purchase, ...bad }));
+  }
+  assert.equal(calls.length, 0);
+  await subscriptionPayments.create({ ...purchase, target_email: 'ignore', target_consent: true });
+  const { instructions, ...expected } = purchase;
+  assert.deepEqual(JSON.parse(calls[0].body), expected);
+  assert.deepEqual(await subscriptionPayments.reveal(11), reply);
+  assert.ok(calls[1].path.endsWith('/payment/chatgpt-topup/11/reveal'));
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(calls[1].cache, 'no-store');
+  assert.ok(calls[1].headers.Authorization);
+  await assert.rejects(subscriptionPayments.reveal(12));
+  const controller = new AbortController();
+  const late = subscriptionPayments.reveal(11, controller.signal);
+  controller.abort();
+  await assert.rejects(late);
+  const stale = subscriptionPayments.reveal(11);
+  token = 'changed';
+  await assert.rejects(stale);
+  reply = { order_id: 11, code: ' ' };
+  await assert.rejects(subscriptionPayments.reveal(11));
+  reply = { order_id: [11], code: 'wrong-id-type' };
+  await assert.rejects(subscriptionPayments.reveal(11));
+  reply = { order_id: 11, code: 'fixture-only' };
+  token = '';
+  await assert.rejects(subscriptionPayments.reveal(11));
+});
 
 test('account review keeps a single email intact, including aliases and private relay addresses', () => {
   for (const email of ['client+test@example.com', 'Test.Name@sub.example.co.uk', 'anon@privaterelay.appleid.com',

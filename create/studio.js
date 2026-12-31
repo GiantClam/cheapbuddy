@@ -60,6 +60,15 @@ export function activeInputs(draft) {
 }
 
 export const busyTask = task => ['pending', 'running', 'unknown'].includes(task?.status);
+export function clearLegacyDrafts(storage) {
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+  for (const key of keys) if (/^cb-creation-\d+(?:-pending)?$/.test(key)) storage.removeItem(key);
+}
+export function imageBlob(image) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(image?.type) || typeof image.data !== 'string' || !image.data) throw Error('Invalid image');
+  const bytes = Uint8Array.from(atob(image.data), character => character.charCodeAt(0));
+  return new Blob([bytes], { type: image.type });
+}
 export const errors = {
   UNAVAILABLE: ['创作服务暂时不可用，请稍后重试。', 'The studio is unavailable. Try again later.'],
   NO_KEY: ['没有可用的 API Key，请到控制台开通或检查额度。', 'Create an API key or check your quota in the console.'],
@@ -69,9 +78,11 @@ export const errors = {
   INSUFFICIENT_BALANCE: ['账户余额不足，请充值后再生成。', 'Insufficient balance. Top up before generating.'],
   RESERVATION_FAILED: ['无法预留本次费用，可能是余额不足或计费服务暂时不可用。请核对钱包余额和用量。', 'Could not reserve funds. Check your wallet balance and usage. Billing may be temporarily unavailable.'],
   INVALID_INPUT: ['请检查提示词、画幅和素材设置。', 'Check the prompt, aspect ratio and media settings.'],
-  ID_CONFLICT: ['已有同编号任务，请刷新最近作品。', 'This task already exists. Refresh recent creations.'],
-  TASK_ACTIVE: ['已有任务正在处理，请先查看最近作品。', 'A task is in progress. Check recent creations first.'],
-  NOT_FOUND: ['找不到该作品，请刷新列表。', 'Creation unavailable. Refresh the list.'],
+  ID_CONFLICT: ['任务编号已被使用，请核对当前结果和用量。', 'This task ID is already in use. Check the current result and usage.'],
+  TASK_ACTIVE: ['已有任务正在处理，请先查看本次结果。', 'A task is in progress. Check the current result.'],
+  NOT_FOUND: ['本次结果已不可用，请核对账户用量。', 'This result is unavailable. Check account usage.'],
+  RECEIPT_UNAVAILABLE: ['临时任务回执已失效。请先核对账户用量，避免重复生成。', 'The temporary receipt is unavailable. Check usage before generating again.'],
+  RESULT_UNAVAILABLE: ['图片已返回，但原响应未能保留在当前页面。平台不保存副本，请先核对用量。', 'The image response is no longer available on this page. No copy is stored. Check usage before generating again.'],
   EXPIRED: ['文件已过期，无法预览或下载。', 'This file has expired and can no longer be viewed or downloaded.'],
   INVALID_MEDIA: ['素材不符合要求，请核对格式、尺寸、时长和大小。', 'Check the file format, dimensions, duration and size.'],
   MEDIA_UNAVAILABLE: ['素材已失效，请移除后重新上传。', 'Remove the unavailable media and upload it again.'],
@@ -99,7 +110,7 @@ export function studioClient(token, getToken, onEnd) {
     if (file) headers['Content-Type'] = fileMime(file);
     const scope = new AbortController();
     const abort = () => scope.abort();
-    const timeout = setTimeout(abort, file || data || binary ? 180000 : 35000);
+    const timeout = setTimeout(abort, data ? 360000 : file || binary ? 180000 : 35000);
     for (const s of [signal, session.signal]) {
       if (s?.aborted) abort();
       else s?.addEventListener('abort', abort, { once: true });

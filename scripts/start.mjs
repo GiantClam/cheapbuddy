@@ -1,23 +1,19 @@
 import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rmdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { studioRoute } from '../create/server/route.mjs';
 
 const root = resolve('dist');
-// Fail before the platform switches traffic if the private volume or media
-// tooling was omitted. Local static previews have no Railway environment.
+// Fail before traffic switches if upstreams or media tooling are missing.
+// Studio is a relay and does not require a persistent volume.
 if (process.env.RAILWAY_ENVIRONMENT_ID) {
-  const { SUB2API_URL, CHEAPBUDDY_RELAY_URL, CHEAPBUDDY_STUDIO_DIR: dir,
-    RAILWAY_VOLUME_MOUNT_PATH: mount, CHEAPBUDDY_FFPROBE_PATH: probe, VITE_STUDIO_MOCK } = process.env;
-  if (!mount || !dir || !resolve(dir).startsWith(resolve(mount) + sep) ||
-      resolve(dir).startsWith(resolve('.') + sep) || VITE_STUDIO_MOCK === 'true' ||
+  const { SUB2API_URL, CHEAPBUDDY_RELAY_URL, CHEAPBUDDY_FFPROBE_PATH: probe, VITE_STUDIO_MOCK } = process.env;
+  if (VITE_STUDIO_MOCK === 'true' ||
       ![SUB2API_URL, CHEAPBUDDY_RELAY_URL].every(value => /^https:\/\/[\w.-]+(:\d+)?\/?$/.test(value))) {
     throw new Error('Missing or unsafe AI Studio configuration');
   }
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await rmdir(await mkdtemp(join(dir, '.check-')));
   execFileSync(probe, ['-version'], { stdio: 'ignore', timeout: 8000 });
   await stat(join(root, 'create/index.html'));
   await stat(join(root, 'studio-source.tar.gz'));
@@ -60,6 +56,7 @@ function isContentHashedAsset(filePath) {
 }
 
 function cacheControlFor(filePath) {
+  if (basename(filePath) === 'studio-source.tar.gz') return 'no-store';
   const extension = extname(filePath);
   // HTML picks the current bundle. llms.txt, robots.txt, and sitemap.xml are
   // unhashed and change on deploy, so they revalidate. Year-long immutable
@@ -147,6 +144,9 @@ const server = createServer(async (request, response) => {
   }
   if (hero && requestUrl.pathname === '/') {
     response.setHeader('Link', `</assets/${hero}>; rel=preload; as=image; fetchpriority=high`);
+  }
+  if (basename(servedPath) === 'studio-source.tar.gz') {
+    response.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
   }
   response.writeHead(200, {
     'Cache-Control': cacheControlFor(servedPath),

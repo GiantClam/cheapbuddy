@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fields, fileMime, formats, media, message, modelName, modes, money, ratios } from './studio.js';
 import { Icon } from './ui.jsx';
 
-// Keep raw files out of serialised drafts. On reload the server checks the
-// current owner and expiry again before providing bytes for a saved media ID.
+// Original files live only in this page and are released with their draft.
 const originals = new WeakMap();
 function Attachment({ api, item, kind, t }) {
   const [url, setUrl] = useState('');
@@ -117,7 +116,7 @@ function Uploads({ api, draft, locked, t, update, setUploading }) {
   </div>;
 }
 
-export function Editor({ api, t, draft, update, inputs, models, hasKey, estimate, available, locked, retry, submit, uploading, setUploading, balance, disabled }) {
+export function Editor({ api, t, draft, update, inputs, models, hasKey, estimate, available, locked, retry, submit, uploading, setUploading, balance, disabled, onSaveTemplate }) {
   const { kind, mode, uploads } = draft;
   const video = kind === 'video';
   const limit = video ? 7000 : 10000;
@@ -136,71 +135,76 @@ export function Editor({ api, t, draft, update, inputs, models, hasKey, estimate
       (expiry <= now ? 'MEDIA_UNAVAILABLE' : null);
   const allowed = !disabled && !locked && !problem && Number.isFinite(estimate.amount)
     && inputs.prompt.trim() && count <= limit && !needsMedia;
-  return <form className="composer" onSubmit={e => {
-    if (allowed && expiry > Date.now()) submit(e);
-    else e.preventDefault();
+  return <form className="composer" onSubmit={event => {
+    if (allowed && expiry > Date.now()) submit(event);
+    else event.preventDefault();
   }}>
-    <div className="composer-heading">
-      <div className="kind-tabs" role="group" aria-label={t('创作类型', 'Creation type')}>
-        {['image', 'video'].map(id => <button key={id} type="button" disabled={locked}
-          aria-pressed={kind === id} onClick={() => update({ kind: id })}>
-          <Icon name={id === 'image' ? 'image' : 'film'} />{id === 'image' ? t('图片', 'Image') : t('视频', 'Video')}
-        </button>)}
-      </div>
-      {video ? <span className="model"><i />MiniMax-H3</span>
-        : <label className="model"><i />
-          <select id="studio-model" aria-label={t('图片模型', 'Image model')} disabled={locked || !available}
-            value={inputs.model || ''} onChange={e => update({ imageModel: e.target.value })}>
-            {!inputs.model && <option value="">GPT Image</option>}
-            {models.filter(id => id.startsWith('gpt-image-')).map(id => <option value={id} key={id}>{modelName(id)}</option>)}
-          </select><Icon name="down" size={14} />
-        </label>}
+    <h2>{t('生成参数', 'Generation parameters')}</h2>
+    <div className="kind-tabs" role="group" aria-label={t('创作类型', 'Creation type')}>
+      {['image', 'video'].map(id => <button key={id} type="button" disabled={locked}
+        aria-pressed={kind === id} onClick={() => update({ kind: id })}>
+        {id === 'image' ? t('图片', 'Image') : t('视频', 'Video')}
+      </button>)}
     </div>
+    <label className="panel-field">{t('模型', 'Model')}
+      <span className="select-wrap"><select id="studio-model" aria-label={t('生成模型', 'Generation model')} disabled={locked || video || !available}
+        value={inputs.model || ''} onChange={event => update({ imageModel: event.target.value })}>
+        {video ? <option value="MiniMax-H3">MiniMax-H3</option> : <>
+          {!inputs.model && <option value="">GPT Image</option>}
+          {models.filter(id => id.startsWith('gpt-image-')).map(id => <option value={id} key={id}>{modelName(id)}</option>)}
+        </>}
+      </select><Icon name="down" size={15}/></span>
+    </label>
     {video && <div className="mode-tabs" role="group" aria-label={t('视频模式', 'Video mode')}>
       {modes.map((id, i) => <button key={id} type="button" disabled={locked}
         aria-pressed={mode === id} onClick={() => update({ mode: id, ratio: id === 'text' && draft.ratio === 'adaptive' ? '16:9' : draft.ratio })}>
         {t(['文生视频', '首尾帧', '混合参考'][i], ['Text to video', 'Frames', 'References'][i])}
       </button>)}
     </div>}
-    {video && mode !== 'text' && <Uploads key={mode} {...{ api, draft, locked: locked || !available, t, update, setUploading }} />}
-    <div className="prompt-box">
-      <textarea id="prompt" aria-label={t('提示词', 'Prompt')} value={inputs.prompt} rows="3"
-        readOnly={locked && !uploading}
-        placeholder={video ? t('描述主体、动作、场景和镜头运动…', 'Describe your subject, motion, scene and camera…')
-          : t('描述你想生成的画面、构图和光线…', 'Describe your image, composition and lighting…')}
-        onChange={e => update({ [video ? 'prompt' : 'imagePrompt']: e.target.value })} />
-      <small className={count > limit ? 'over' : ''}>{count} / {limit}</small>
+    {video && mode !== 'text' && <Uploads key={mode} {...{ api, draft, locked: locked || !available, t, update, setUploading }}/>}
+    <div className="prompt-field">
+      <div className="field-heading"><label htmlFor="prompt">{t('提示词', 'Prompt')}</label>
+        <button type="button" disabled={locked} onClick={() => update({ [video ? 'prompt' : 'imagePrompt']: '' })}>{t('清空', 'Clear')}</button></div>
+      <div className="prompt-box">
+        <textarea id="prompt" value={inputs.prompt} rows="4" readOnly={locked && !uploading}
+          placeholder={video ? t('描述主体、动作、场景和镜头运动…', 'Describe your subject, motion, scene and camera…')
+            : t('描述你想生成的画面、构图和光线…', 'Describe your image, composition and lighting…')}
+          onChange={event => update({ [video ? 'prompt' : 'imagePrompt']: event.target.value })}/>
+        <small className={count > limit ? 'over' : ''}>{count} / {limit}</small>
+      </div>
     </div>
-    {problem && <div className="editor-note" role="alert">
-      {message(problem, t)}
-      {['NO_KEY', 'MODEL_UNAVAILABLE'].includes(problem) &&
-        <a href="https://console.cheapbuddy.cc/keys" target="_blank" rel="noreferrer">{t('管理 API Key', 'Manage API keys')} ↗</a>}
+    {video ? <>
+      <div className="parameter-grid">
+        <label className="panel-field">{t('时长', 'Duration')}<span className="select-wrap">
+          <select id="duration" disabled={locked} value={inputs.seconds} onChange={event => update({ seconds: Number(event.target.value) })}>
+            {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 4}>{i + 4}{t(' 秒', 's')}</option>)}
+          </select><Icon name="down" size={15}/></span></label>
+        <label className="panel-field">{t('画幅', 'Aspect ratio')}<span className="select-wrap">
+          <select id="ratio" disabled={locked} value={inputs.ratio} onChange={event => update({ ratio: event.target.value })}>
+            {[...ratios, ...(mode === 'text' ? [] : ['adaptive'])].map(value => <option value={value} key={value}>
+              {value === 'adaptive' ? t('自适应', 'Auto') : value}</option>)}
+          </select><Icon name="down" size={15}/></span></label>
+      </div>
+      <div className="parameter-readout"><span>{t('分辨率', 'Resolution')}</span><span>768P</span></div>
+    </> : <div className="parameter-readout"><span>{t('请求尺寸 / 数量', 'Requested size / count')}</span><span>1024 × 1024 · {t('1 张', '1 image')}</span></div>}
+    <details className="advanced-settings"><summary>{t('参数说明', 'Parameter details')}<Icon name="down" size={14}/></summary>
+      <p>{video ? t('视频为 768P，支持 4–15 秒。首尾帧和混合参考模式需上传对应素材。', 'Video is 768P and 4–15 seconds long. Frames and references require uploads.')
+        : t('每次请求一张 1024 × 1024 图片，模型可能返回不同尺寸，预览显示原图实际尺寸。', 'Request one 1024 × 1024 image. Models may return different dimensions; the preview shows the original size.')}</p></details>
+    <button className="save-template" type="button" disabled={locked} onClick={onSaveTemplate}><Icon name="bookmark"/>{t('保存为模板', 'Save as template')}</button>
+    {problem && <div className="editor-note" role="alert">{message(problem, t)}
+      {['NO_KEY', 'MODEL_UNAVAILABLE'].includes(problem) && <a href="https://console.cheapbuddy.cc/keys" target="_blank" rel="noreferrer">{t('管理 API Key', 'Manage API keys')} ↗</a>}
       {problem === 'INSUFFICIENT_BALANCE' && <a href="/#account">{t('账户充值', 'Top up')}</a>}
       {problem !== 'MEDIA_UNAVAILABLE' && <button type="button" onClick={retry}>{t('刷新', 'Refresh')}</button>}
     </div>}
     <div className="composer-bottom">
-      {video ? <div className="parameters">
-        <label><Icon name="clock" size={15}/><select id="duration" aria-label={t('时长', 'Duration')} disabled={locked}
-          value={inputs.seconds} onChange={e => update({ seconds: Number(e.target.value) })}>
-          {Array.from({ length: 12 }, (_, i) => <option key={i} value={i+4}>{i+4}{t(' 秒', 's')}</option>)}
-        </select><Icon name="down" size={13}/></label>
-        <label><Icon name="frame" size={15}/><select id="ratio" aria-label={t('画幅比例', 'Aspect ratio')} disabled={locked}
-          value={inputs.ratio} onChange={e => update({ ratio: e.target.value })}>
-          {[...ratios, ...(mode === 'text' ? [] : ['adaptive'])].map(value => <option value={value} key={value}>
-            {value === 'adaptive' ? t('自适应', 'Auto') : value}
-          </option>)}
-        </select><Icon name="down" size={13}/></label>
-        <span>768P</span>
-      </div> : <div className="parameters"><span><Icon name="frame" />1024 × 1024</span><span>{t('1 张', '1 image')}</span></div>}
-      <div className="submit-row">
-        {available && !estimate.error && <span className="quote" aria-live="polite">
-          {import.meta.env.VITE_STUDIO_MOCK === 'true' ? t('模拟费用（不扣款）', 'Demo · no charge') : t('钱包预计扣费', 'Estimated charge')}
-          {' '}<strong>{estimate.amount != null ? money(estimate.amount) : '…'}</strong>
-        </span>}
-        <button className="generate" type="submit" disabled={!allowed} title={needsMedia ? t('请先上传素材', 'Upload your files first') : undefined}>
-          <Icon name="sparkle" size={18}/>{video ? t('生成视频', 'Generate video') : t('生成图片', 'Generate image')}
-        </button>
-      </div>
+      {available && !estimate.error && <div className="quote" aria-live="polite">
+        <span>{import.meta.env.VITE_STUDIO_MOCK === 'true' ? t('模拟费用（不扣款）', 'Demo · no charge') : t('预计费用', 'Estimated charge')}</span>
+        <strong>{estimate.amount != null ? money(estimate.amount) : '…'}</strong>
+      </div>}
+      <button className="generate" type="submit" disabled={!allowed} title={needsMedia ? t('请先上传素材', 'Upload your files first') : undefined}>
+        <Icon name="sparkle" size={18}/>{video ? t('生成视频', 'Generate video') : t('生成图片', 'Generate image')}
+      </button>
+      <small>{t('按实际用量扣费', 'Billed by actual usage')}</small>
     </div>
   </form>;
 }

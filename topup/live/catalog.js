@@ -46,6 +46,8 @@ function matchesChannel(currency, method) {
     currency === 'CNY' && ['alipay', 'alipay_direct', 'easypay'].includes(method);
 }
 
+const plainInstructions = value => typeof value === 'string' && value.trim().length > 0 && !/<[^>]*>/.test(value);
+
 // Do not accept duplicate offers, demo prices, malformed payloads or prices in the other currency.
 export function quotesFor(response, lang) {
   const currency = currencyFor(lang);
@@ -54,9 +56,13 @@ export function quotesFor(response, lang) {
   for (const plan of Object.keys(products)) {
     const filtered = quotes.filter(q => q?.plan === plan && q.currency === currency);
     if (filtered.length !== 1) continue;
-    const { payment_type, amount_minor } = filtered[0];
+    const { payment_type, amount_minor, delivery, offer_id, instructions } = filtered[0];
     if (Number.isSafeInteger(amount_minor) && amount_minor > 0 && matchesChannel(currency, payment_type)) {
-      result[plan] = { plan, currency, amount_minor, payment_type };
+      const price = { plan, currency, amount_minor, payment_type };
+      if (delivery === undefined) result[plan] = price;
+      else if (delivery === 'code' && validAttempt(offer_id) && plainInstructions(instructions)) {
+        result[plan] = { ...price, delivery, offer_id, instructions };
+      }
     }
   }
   return result;
@@ -69,6 +75,7 @@ export function newAttempt() {
 
 export function checkOrder(order, id, userId) {
   if (order?.order_type !== orderType || !validId(order.id) || (id && String(order.id) !== String(id))
+    || (order.topup_delivery !== undefined && (order.topup_delivery !== 'code' || !plainInstructions(order.topup_instructions)))
     || !validId(userId) || !validId(order.user_id) || Number(order.user_id) !== Number(userId) || !canBuy(order.topup_plan)
     || !matchesChannel(order.currency, order.payment_type) || !(order.pay_amount > 0)
     || !Number.isFinite(order.pay_amount) || typeof order.out_trade_no !== 'string' || !order.out_trade_no
@@ -76,6 +83,12 @@ export function checkOrder(order, id, userId) {
     throw Object.assign(new Error('Invalid subscription order'), { status: 403 });
   }
   return order;
+}
+
+export function canReveal(order, progress, userId) {
+  return order?.topup_delivery === 'code' && order.status === 'PAID'
+    && validId(userId) && String(order.user_id) === String(userId)
+    && progress?.stage === 'completed' && progress.procurement === 'delivered';
 }
 
 export function matchesCheckout(data, order) {

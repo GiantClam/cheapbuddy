@@ -60,22 +60,22 @@ export const waiting = t('已支付，待客服处理', 'Paid · Awaiting suppor
 export const disclaimer = t('付款后由客服处理，支付成功不代表会员已开通。', 'Support handles your order after payment. Payment alone does not activate a membership.');
 export const steps = [
   [t('选套餐，看合计', 'Compare plans'), t('选择套餐，核对月度报价和币种，点击「立即购买」。', 'Choose a plan, check the monthly price and currency, then select Buy now.')],
-  [t('登录并核对订单', 'Sign in and review'), t('核对 ChatGPT 目标邮箱、套餐和支付宝金额，授权保存邮箱后下单。', 'Check the ChatGPT email, plan and Stripe total in USD. Approve email storage before ordering.')],
-  [t('查看办理进度', 'Track your order'), t('付款后由管理员手动办理。在「代充订单」查看进度，下单邮箱也会收到提醒。', 'After payment, an administrator handles your order. Follow progress in My orders and your CheapBuddy email.')],
+  [t('登录并核对订单', 'Sign in and review'), t('核对套餐、金额和交付方式。购买自兑码前请阅读兑换说明。', 'Check the plan, total and delivery method. For codes, read the redemption instructions.')],
+  [t('查看订单进度', 'Track your order'), t('付款后在「订阅订单」查看人工办理进度或领取授权码自行兑换。', 'Open My orders after payment to track manual processing or get your code for self-redemption.')],
 ];
 
 const orderQuestions = [
-  [t('订阅代充会增加 API 余额吗？', 'Does this add API credit?'), t('不会。代充订单只用于 ChatGPT 个人订阅。需要充值 API 钱包时，请返回 CheapBuddy 首页。', 'No. Subscription orders are separate from your API wallet. Visit the CheapBuddy home page for API credit.')],
-  [t('需要提供账号或登录凭据吗？', 'What account details do I need?'), t('只需核对 ChatGPT「设置 → 账号」里的邮箱。同意下单后，邮箱加密保存，管理员在确认收款后查看。请勿提供密码、验证码或登录会话。', 'Check the email shown under Settings → Account in ChatGPT. With your consent, we save it encrypted. An administrator can view it after payment. Never share passwords, codes or session data.')],
+  [t('订阅代充会增加 API 余额吗？', 'Does this add API credit?'), t('不会。订阅订单只用于 ChatGPT 个人订阅。需要充值 API 钱包时，请返回 CheapBuddy 首页。', 'No. Subscription orders are separate from your API wallet. Visit the CheapBuddy home page for API credit.')],
+  [t('需要提供账号或登录凭据吗？', 'What account details do I need?'), t('自兑码由本人领取并兑换。仅人工代充需要核对目标邮箱。请勿提供密码、验证码或登录会话。', 'Redeem codes yourself. Only manual orders require a target email. Never share passwords, verification codes or session data.')],
   [t('为什么有些套餐暂时不能购买？', 'Why is a plan unavailable?'), t('只有当前有报价且通道可用的套餐才能下单。你可以稍后刷新报价，或联系微信客服。', 'Checkout requires a current quote and an available payment method. Refresh later or ask support.')],
-  [t('支付后怎么查单？断网了怎么办？', 'Where can I check a payment after a lost connection?'), t('用原 CheapBuddy 账号进入「代充订单」，打开本单并刷新状态。待确认期间请勿重复付款，原单确认已取消或已过期后再下单。', 'Open My orders with the same CheapBuddy account. Refresh the original order before paying again. Only reorder once it is confirmed canceled or expired.')],
-  [t('付款成功后会员会自动开通吗？', 'Does payment activate my membership?'), t('付款成功后先进入待处理。管理员手动办理，进度会显示在「代充订单」。如需帮助，请凭订单号联系客服。', 'Your paid order enters the queue for manual processing. See My orders for updates. If you need help, contact support with the order number.')],
+  [t('支付后怎么查单？断网了怎么办？', 'Where can I check a payment after a lost connection?'), t('用原 CheapBuddy 账号进入「订阅订单」，打开本单并刷新状态。待确认期间请勿重复付款，原单确认已取消或已过期后再下单。', 'Open My orders with the same CheapBuddy account. Refresh the original order before paying again. Only reorder once it is confirmed canceled or expired.')],
+  [t('付款后如何查看进度？', 'What happens after payment?'), t('请打开「订阅订单」。人工代充由管理员办理，自兑码采购完成后需自行兑换。', 'Open My orders. An administrator handles manual orders. For codes, follow the instructions to redeem yours once it is ready.')],
 ];
 export const planQuestions = [
   [t('我该选 Plus 还是 Pro？', 'Should I choose Plus or Pro?'), t('写作、学习和轻量编程可以从 Plus 开始。经常做长文档研究、长时间使用 Codex，或想在 Mac 上使用 Skydive，可查看上方权益对比。', 'Try Plus for writing, study and light coding. Compare the Pro tiers above for frequent research, extended Codex tasks or Skydive on Mac.')],
   [t('能用哪种方式付款？', 'How can I pay?'), t('中文站使用支付宝，以人民币结算。创建订单后应付金额和渠道固定。', 'The English store uses Stripe and charges in USD. Your amount and payment method are fixed when you place the order.')],
   [t('Pro 100 和 Pro 200 怎么选？', 'How do Pro 100 and Pro 200 differ?'), t('先看近几周的实际用量。如果经常在重置前用到上限，优先比较更高用量档。每项任务的消耗随模型和复杂度变化。', 'Review your usage over the past few weeks. If you frequently reach the limit early, look at the higher tier. Usage varies by model and task.')],
-  [t('Pro 500 怎么办理？', 'How do I get Pro 500?'), t('选择 Pro 500，点击「立即购买」，登录后核对充值邮箱和金额。付款确认后由管理员手动办理，可在「代充订单」查看进度。', 'Select Pro 500 and Buy now. Sign in and confirm your target email and total. After payment, an administrator handles your order. Track progress in Orders.')],
+  [t('Pro 500 怎么办理？', 'How do I get Pro 500?'), t('选择 Pro 500，登录后核对金额和交付方式。付款后在「订阅订单」查看进度。', 'Select Pro 500, sign in and check the total and delivery method. Track progress in My orders.')],
   [t('已有 Plus，如何升级？', 'I already have Plus. Can I upgrade?'), t('请先在 ChatGPT 核对当前订阅和到期日，向客服确认现有订阅如何处理，再决定是否购买。', 'Check your current subscription and renewal date in ChatGPT. Ask support how your remaining time would be handled before ordering.')],
   ...orderQuestions,
 ];

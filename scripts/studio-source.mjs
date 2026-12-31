@@ -16,7 +16,8 @@ const sources = [
   ...files('scripts', 'generate-llms-txt.mjs public-pages.mjs start.mjs studio-source.mjs'),
   ...files('create', `
     LICENSE NOTICE README.md index.html main.jsx editor.jsx gallery.jsx
-    studio.css studio.js ui.jsx workspace.jsx
+    studio.css studio.js templates.js templates.jsx ui.jsx workspace.jsx
+    assets/README.md assets/landscape.webp assets/product.webp assets/portrait.webp assets/city.webp
   `),
   ...files('create/server', `
     media-store.mjs media-validation.mjs payload.mjs route.mjs
@@ -41,7 +42,7 @@ const sources = [
   `),
   ...files('topup/live', `
     cashier.jsx catalog.js checkout.jsx content.js inbox.jsx live.css order-ui.jsx orders.css
-    orders.jsx plan-emblem.css plan-emblem.jsx plan-pass.css plan-pass.jsx store.css store.jsx
+    orders.jsx plan-emblem.css plan-emblem.jsx plan-pass.css plan-pass.jsx redeem-code.jsx store.css store.jsx
     target-account.jsx target-email.js ui.jsx
   `),
   ...files('content/blog', `

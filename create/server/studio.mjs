@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto'
-import { isAbsolute } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { uploadMedia, buildPayload, cleanupUploads } from './payload.mjs'
-import { loadUpload } from './media-store.mjs'
+import { loadUpload, uuid } from './media-store.mjs'
 import { limits } from './media-validation.mjs'
 import { failure, authenticate, catalog, quote, readJson, receiptKey } from './studio-account.mjs'
 import { decodeImage } from './studio-image.mjs'
-import { createIndex } from './studio-index.mjs'
+import { createIndex, receiptLifetime } from './studio-index.mjs'
 
-const imageLifetime = 30 * 60_000
 const submissionWindow = 30 * 60_000
 const videoStatus = new Map([
   ['queued', 'pending'], ['in_progress', 'running'], ['completed', 'succeeded'], ['failed', 'failed']
@@ -54,13 +52,13 @@ function blocking(task, now) {
 }
 
 function view(task, now) {
-  const { id, model, kind, prompt, status, createdAt, amount, seconds, ratio, expiresAt } = task
-  return { id, model, kind, prompt, status, createdAt, amount, seconds, ratio, expiresAt, blocking: blocking(task, now) }
+  const { id, model, kind, status, createdAt, amount, seconds, ratio, expiresAt } = task
+  return { id, model, kind, status, createdAt, amount, seconds, ratio, expiresAt, blocking: blocking(task, now) }
 }
 
 async function createTask(input, context) {
-  const { dir, user: { id: owner }, now, store } = context
-  const { id, model, kind, prompt } = input
+  const { uploads, user: { id: owner }, now, store } = context
+  const { id, model, kind } = input
   const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
   let submission
   const task = await store.run(owner, async tasks => {
@@ -70,7 +68,7 @@ async function createTask(input, context) {
       return previous
     }
     if (tasks.some(item => blocking(item, now))) throw failure(409, 'TASK_ACTIVE')
-    let body = await buildPayload(input, { owner, dir, now })
+    let body = await buildPayload(input, { owner, uploads, now })
     // An empty wallet can make /v1/models return 403 even for a valid key.
     // Check only new submissions so an existing paid receipt stays accessible.
     if (context.user.balance <= 0) throw failure(402, 'INSUFFICIENT_BALANCE')
@@ -79,10 +77,11 @@ async function createTask(input, context) {
     if (context.user.balance < amount) throw failure(402, 'INSUFFICIENT_BALANCE')
     // Key discovery and pricing may have taken longer than the remaining
     // lifetime of a reference. Recheck before the paid request is committed.
-    if (body.content) body = await buildPayload(input, { owner, dir, now })
-    // A crash between the durable write and the response is ambiguous. Never
-    // start another POST to discover whether the first one was accepted.
-    const record = { id, model, kind, prompt: prompt.trim(), amount, fingerprint, status: 'unknown', createdAt: new Date(now()).toISOString() }
+    if (body.content) body = await buildPayload(input, { owner, uploads, now })
+    // Commit duplicate protection before the paid request. An unknown result
+    // must never cause an automatic retry during this receipt's lifetime.
+    const record = { id, model, kind, amount, fingerprint, status: 'unknown',
+      createdAt: new Date(now()).toISOString(), expiresAt: new Date(now() + receiptLifetime).toISOString() }
     if (kind === 'video') Object.assign(record, { seconds: body.seconds, ratio: body.ratio, keyId })
     tasks.unshift(record)
     submission = { key, body }
@@ -94,8 +93,10 @@ async function createTask(input, context) {
   // if the browser/proxy disconnects. Never make a second billable request.
   const { jobs, responseWaitMs } = context
   const jobKey = owner + ':' + id
-  const work = finishSubmission(task, submission, context).finally(() => jobs.delete(jobKey))
-  jobs.set(jobKey, work)
+  const work = finishSubmission(task, submission, context)
+  // Track completion only; never retain image bytes in the job map.
+  jobs.set(jobKey, work.then(() => {}, () => {}).finally(() => jobs.delete(jobKey)))
+  if (kind === 'image') return await work
   let timeout
   try {
     const early = new Promise(resolve => {
@@ -145,54 +146,48 @@ async function finishSubmission(task, submission, context) {
   await store.run(owner, async tasks => {
     const entry = tasks.find(item => item.id === id)
     if (!entry) throw failure(503, 'UNAVAILABLE')
-    if (image) {
-      await store.writeImage(owner, id, image.bytes)
-      task.status = 'succeeded'
-      task.extension = image.extension
-      task.expiresAt = new Date(now() + imageLifetime).toISOString()
-    }
+    if (image) task.status = 'succeeded'
     Object.assign(entry, task)
   })
   if (rejection) throw rejection
-  return view(task, now)
+  const result = view(task, now)
+  if (image) result.image = { data: image.bytes.toString('base64'),
+    type: image.extension === 'jpg' ? 'image/jpeg' : 'image/' + image.extension }
+  return result
 }
 
-async function listTasks(context) {
+async function getTask(context, id) {
   const { store, user, now } = context
-  const history = await store.run(user.id, tasks => tasks)
+  const task = await store.run(user.id, tasks => tasks.find(item => item.id === id))
+  if (!task) throw failure(404, 'NOT_FOUND')
   const display = task => task.status === 'unknown' && context.jobs.has(user.id + ':' + task.id)
     ? { ...view(task, now), status: 'pending' } : view(task, now)
-  const pending = history.filter(task => task.upstream && active.has(task.status))
-  if (!pending.length) return history.map(display)
+  if (!task.upstream || !active.has(task.status)) return display(task)
 
-  // Do not hold the storage queue open while polling slow video jobs. A
+  // Poll only this owner's requested task, outside the submission queue. A
   // concurrent refresh that has already reached a terminal state wins.
-  let key
-  try { key = await receiptKey(context, pending[0].keyId) }
-  catch (error) {
-    if (error.status === 401) throw error
-    return history.map(display)
-  }
-  const updates = new Map()
-  await Promise.allSettled(pending.map(async task => {
+  let update
+  try {
+    const key = await receiptKey(context, task.keyId)
     const response = await relay(context, 'videos/' + task.upstream, key)
-    if (response.ok) videoReceipt(task, await readJson(response.body), now)
+    const candidate = { ...task }
+    if (response.ok) videoReceipt(candidate, await readJson(response.body), now)
     else {
       await response.body?.cancel()
-      if (response.status !== 410) return
-      task.status = 'expired'
+      if (response.status === 410) candidate.status = 'expired'
     }
-    updates.set(task.id, task)
-  }))
+    update = candidate
+  } catch (error) {
+    if (error.status === 401) throw error
+  }
   return store.run(user.id, tasks => {
-    for (const entry of tasks) {
-      const update = updates.get(entry.id)
-      if (update && entry.upstream === update.upstream && active.has(entry.status)) {
-        if (entry.status === 'running' && update.status === 'pending') continue
-        Object.assign(entry, update)
-      }
+    const entry = tasks.find(item => item.id === id)
+    if (!entry) throw failure(404, 'NOT_FOUND')
+    if (update && entry.upstream === update.upstream && active.has(entry.status) &&
+        !(entry.status === 'running' && update.status === 'pending')) {
+      Object.assign(entry, update)
     }
-    return tasks.map(display)
+    return display(entry)
   })
 }
 
@@ -204,8 +199,8 @@ async function expire(context, id) {
   throw failure(410, 'EXPIRED')
 }
 
-async function uploadContent(res, { dir, user, now, relayBase }, kind, id) {
-  const receipt = await loadUpload({ dir, owner: user.id, now }, kind, id)
+async function uploadContent(res, { uploads, user, now, relayBase }, kind, id) {
+  const receipt = await loadUpload({ uploads, owner: user.id, now }, kind, id)
   // The public URL is a bearer capability. Use only its validated path on
   // our configured Relay, with no forwarded authorization or cookies.
   const path = new URL(receipt.url).pathname
@@ -244,22 +239,11 @@ async function uploadContent(res, { dir, user, now, relayBase }, kind, id) {
 async function content(req, res, context, id, download) {
   const { store, user } = context
   const task = await store.run(user.id, tasks => tasks.find(item => item.id === id))
-  if (!task) throw failure(404, 'NOT_FOUND')
+  if (!task || task.kind !== 'video') throw failure(404, 'NOT_FOUND')
   if (task.status === 'expired') throw failure(410, 'EXPIRED')
   if (task.status !== 'succeeded') throw failure(409, 'TASK_ACTIVE')
   const headers = { 'Content-Security-Policy': "default-src 'none'" }
-  if (download) headers['Content-Disposition'] = 'attachment; filename="cheapbuddy-' + id + '.' + (task.extension || 'mp4') + '"'
-  if (task.kind === 'image') {
-    let bytes
-    try { bytes = await store.readImage(user.id, id) }
-    catch (error) {
-      if (error.code === 'ENOENT') return expire(context, id)
-      throw error
-    }
-    const type = task.extension === 'jpg' ? 'image/jpeg' : 'image/' + task.extension
-    res.writeHead(200, { ...headers, 'Content-Type': type, 'Content-Length': bytes.length })
-    return res.end(req.method === 'HEAD' ? undefined : bytes)
-  }
+  if (download) headers['Content-Disposition'] = 'attachment; filename="cheapbuddy-' + id + '.mp4"'
   const key = await receiptKey(context, task.keyId)
   const upstream = await relay(context, 'videos/' + task.upstream + '/content', key, {
     headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) }
@@ -291,17 +275,15 @@ async function content(req, res, context, id, download) {
   await pipeline(Readable.fromWeb(upstream.body), res)
 }
 
-export function createStudioHandler({ accountBase, relayBase, dir, now = Date.now, responseWaitMs = 8000 } = {}) {
+export function createStudioHandler({ accountBase, relayBase, now = Date.now, responseWaitMs = 8000 } = {}) {
   const jobs = new Map()
+  const uploads = new Map()
   accountBase = trustedOrigin(accountBase)
   relayBase = trustedOrigin(relayBase)
-  const store = accountBase && relayBase && dir && isAbsolute(dir) ? createIndex(dir, now) : null
-  let sweeping
+  const store = accountBase && relayBase ? createIndex(now) : null
   const cleanup = () => {
-    if (!sweeping) {
-      sweeping = Promise.allSettled([store.cleanup(), cleanupUploads(dir, now)]).finally(() => { sweeping = null })
-    }
-    return sweeping
+    store.cleanup()
+    cleanupUploads(uploads, now)
   }
   const timer = store && setInterval(cleanup, 60_000)
   timer?.unref?.()
@@ -316,7 +298,7 @@ export function createStudioHandler({ accountBase, relayBase, dir, now = Date.no
       const url = new URL(req.url, 'http://localhost')
       const path = url.pathname
       const identity = await authenticate(req, accountBase)
-      const context = { accountBase, relayBase, dir, now, store, jobs, responseWaitMs, ...identity }
+      const context = { accountBase, relayBase, uploads, now, store, jobs, responseWaitMs, ...identity }
       if (req.method === 'GET' && path === '/create/api/session') return send(res, 200, await catalog(context))
       if (req.method === 'GET' && path === '/create/api/quote') {
         const seconds = url.searchParams.get('seconds')
@@ -325,7 +307,7 @@ export function createStudioHandler({ accountBase, relayBase, dir, now = Date.no
       }
       if (req.method === 'POST' && path === '/create/api/uploads') {
         const { key } = await catalog(context, 'MiniMax-H3')
-        const result = await uploadMedia(req, { kind: url.searchParams.get('kind'), owner: identity.user.id, dir, relayBase, key, now })
+        const result = await uploadMedia(req, { kind: url.searchParams.get('kind'), owner: identity.user.id, uploads, relayBase, key, now })
         return send(res, 201, result)
       }
       const preview = /^\/create\/api\/uploads\/(image|audio|video)\/([a-f0-9-]{36})\/content$/.exec(path)
@@ -339,7 +321,8 @@ export function createStudioHandler({ accountBase, relayBase, dir, now = Date.no
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw failure(400, 'INVALID_INPUT')
         return send(res, 200, { task: await createTask(input, context) })
       }
-      if (path === '/create/api/tasks' && req.method === 'GET') return send(res, 200, { tasks: await listTasks(context) })
+      const receipt = /^\/create\/api\/tasks\/([^/]+)$/.exec(path)
+      if (req.method === 'GET' && receipt && uuid.test(receipt[1])) return send(res, 200, { task: await getTask(context, receipt[1]) })
       const match = /^\/create\/api\/tasks\/([a-f0-9-]{36})\/content$/i.exec(path)
       if (match && ['GET', 'HEAD'].includes(req.method)) return await content(req, res, context, match[1], url.searchParams.get('download') === '1')
       throw failure(404, 'NOT_FOUND')
@@ -349,6 +332,6 @@ export function createStudioHandler({ accountBase, relayBase, dir, now = Date.no
       return send(res, 503, { code: 'UNAVAILABLE' })
     }
   }
-  handler.close = () => { clearInterval(timer); return Promise.allSettled([sweeping, ...jobs.values()]) }
+  handler.close = () => { clearInterval(timer); return Promise.allSettled([...jobs.values()]) }
   return handler
 }

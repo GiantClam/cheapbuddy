@@ -18,6 +18,8 @@ const paths = {
   layers: 'm12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.2',
   sparkle: 'M10 4c1.2 6.2 2.6 7.8 9 9-6.4 1.2-7.8 2.8-9 9-1.2-6.2-2.6-7.8-9-9 6.4-1.2 7.8-2.8 9-9ZM19 2v6m-3-3h6',
+  bookmark: 'M6 3h12v18l-6-4-6 4V3Z',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
 };
 export function Icon({ name, size = 17, className }) {
   return <svg aria-hidden="true" className={className} width={size} height={size} viewBox="0 0 24 24"

@@ -1,5 +1,875 @@
+diff --git a/backend/internal/acgfaka/client.go b/backend/internal/acgfaka/client.go
+new file mode 100644
+index 0000000..a970ab6
+--- /dev/null
++++ b/backend/internal/acgfaka/client.go
+@@ -0,0 +1,116 @@
++// Package acgfaka implements the single-card subset of acg-faka 3.9.2's shared API.
++package acgfaka
++
++import (
++	"context"
++	"crypto/md5" // Required by the upstream Str::generateSignature protocol.
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"maps"
++	"net/http"
++	"net/url"
++	"regexp"
++	"slices"
++	"strings"
++	"time"
++)
++
++const (
++	origin      = "http://acg-faka.railway.internal:80"
++	timeout     = 8 * time.Second
++	maxResponse = 256 << 10
++)
++
++var (
++	errResponse    = errors.New("acgfaka: invalid upstream response")
++	errNetwork     = errors.New("acgfaka: request failed")
++	errRejected    = errors.New("acgfaka: request rejected")
++	errCredentials = errors.New("acgfaka: invalid credentials")
++	userIDPattern  = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
++)
++
++// Client uses only the private service origin and is safe for concurrent use.
++type Client struct {
++	origin string
++	userID string
++	key    string
++	http   *http.Client
++}
++
++func New(userID, key string) (*Client, error) {
++	if !userIDPattern.MatchString(userID) || key == "" || strings.TrimSpace(key) != key || strings.ContainsAny(key, "\r\n\x00") {
++		return nil, errCredentials
++	}
++	// PHP appends the raw key *before* urldecode, unlike the encoded form fields.
++	decoded, err := url.QueryUnescape(key)
++	if err != nil {
++		return nil, errCredentials
++	}
++	return &Client{
++		origin: origin, userID: userID, key: decoded,
++		http: &http.Client{
++			Timeout:       timeout,
++			Transport:     &http.Transport{MaxResponseHeaderBytes: 32 << 10, IdleConnTimeout: 30 * time.Second},
++			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
++		},
++	}, nil
++}
++
++// Only scalar fields are supported. After PHP urldecode(http_build_query(...))
++// their sorted values are verbatim, including zeros. Empty fields stay on wire.
++func (c *Client) form(fields map[string]string) string {
++	fields = maps.Clone(fields)
++	fields["app_id"] = c.userID
++	form := make(url.Values, len(fields)+1)
++	var parts []string
++	for _, name := range slices.Sorted(maps.Keys(fields)) {
++		value := fields[name]
++		form.Set(name, value)
++		if value != "" && name != "sign" {
++			parts = append(parts, name+"="+value)
++		}
++	}
++	input := strings.Join(parts, "&") + "&key=" + c.key
++	form.Set("sign", fmt.Sprintf("%x", md5.Sum([]byte(input))))
++	return form.Encode()
++}
++
++func (c *Client) post(ctx context.Context, action string, fields map[string]string, out any) error {
++	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/shared/"+action, strings.NewReader(c.form(fields)))
++	if err != nil {
++		return errNetwork
++	}
++	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++	req.GetBody = nil // Never replay even if a reused connection fails before writing.
++	resp, err := c.http.Do(req)
++	if err != nil {
++		if ctx.Err() != nil {
++			return ctx.Err()
++		}
++		return errNetwork
++	}
++	defer func() { _ = resp.Body.Close() }()
++	if resp.StatusCode != http.StatusOK {
++		return errNetwork
++	}
++	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
++	if err != nil {
++		return errNetwork
++	}
++	var envelope struct {
++		Code int             `json:"code"`
++		Data json.RawMessage `json:"data"`
++	}
++	if len(body) > maxResponse || json.Unmarshal(body, &envelope) != nil {
++		return errResponse
++	}
++	if envelope.Code != 200 {
++		return errRejected
++	}
++	if len(envelope.Data) == 0 || envelope.Data[0] != '{' || json.Unmarshal(envelope.Data, out) != nil {
++		return errResponse
++	}
++	return nil
++}
+diff --git a/backend/internal/acgfaka/client_test.go b/backend/internal/acgfaka/client_test.go
+new file mode 100644
+index 0000000..731f061
+--- /dev/null
++++ b/backend/internal/acgfaka/client_test.go
+@@ -0,0 +1,185 @@
++package acgfaka
++
++import (
++	"context"
++	"crypto/md5"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"reflect"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++const (
++	testKey     = "test+key%21"
++	testRequest = "CB20261231abc"
++	testTrade   = "123260422101010888"
++	itemJSON    = `{"status":1,"code":"ABC","delivery_way":0,"draft_status":0,"minimum":1,"maximum":0,"widget":null,"config":[],"stock":5,"price":30,"factory_price":1.01}`
++	tradeJSON   = `{"tradeNo":"123260422101010888","amount":9.09,"delivery_status":1,"secret":"CARD-abc_123"}`
++	lookupJSON  = `{"found":true,"trade_no":"123260422101010888","request_no":"CB20261231abc","status":1,"delivery_status":1,"secret":"CARD-abc_123","widget":null,"files":null}`
++)
++
++var testProduct = Product{SharedCode: "ABC", MaxCostMinor: 1010}
++
++func serverClient(t *testing.T, h http.HandlerFunc) *Client {
++	t.Helper()
++	c, err := New("42", testKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := httptest.NewServer(h)
++	t.Cleanup(s.Close)
++	c.origin = s.URL
++	return c
++}
++
++func success(w http.ResponseWriter, data string) {
++	fmt.Fprintf(w, `{"code":200,"msg":"success","data":%s}`, data)
++}
++
++func TestProtocol(t *testing.T) {
++	// The signed column is the decoded PHP signature input, independent of form encoding.
++	steps := []struct{ path, form, signed, data string }{
++		{"authentication/connect", "", "", `{"shopName":"shop","balance":"10.10"}`},
++		{"commodity/item", "code=ABC", "code=ABC", itemJSON},
++		{"commodity/stock", "code=ABC&race=", "code=ABC", `{"stock":"3"}`},
++		{"commodity/valuation", "code=ABC&num=1&race=&card_id=0", "card_id=0&code=ABC&num=1", `{"price":"10.10","currency_code":"CNY"}`},
++		{"commodity/trade", "shared_code=ABC&num=1&race=&card_id=0&device=0&coupon=&password=&contact=system%40example.invalid&request_no=CB20261231abc",
++			"card_id=0&contact=system@example.invalid&device=0&num=1&request_no=CB20261231abc&shared_code=ABC", tradeJSON},
++		{"commodity/queryByRequest", "request_no=CB20261231abc", "request_no=CB20261231abc", lookupJSON},
++	}
++	var calls atomic.Int32
++	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
++		i := int(calls.Add(1)) - 1
++		if i >= len(steps) {
++			t.Error("unexpected retry")
++			return
++		}
++		step := steps[i]
++		if r.Method != "POST" || r.URL.RequestURI() != "/shared/"+step.path || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
++			t.Errorf("wrong request %s %s", r.Method, r.URL)
++		}
++		if err := r.ParseForm(); err != nil {
++			t.Error(err)
++			return
++		}
++		want, _ := url.ParseQuery(step.form)
++		want.Set("app_id", "42")
++		if step.signed != "" {
++			step.signed = "&" + step.signed
++		}
++		want.Set("sign", fmt.Sprintf("%x", md5.Sum([]byte("app_id=42"+step.signed+"&key=test key!"))))
++		if !reflect.DeepEqual(r.PostForm, want) {
++			t.Errorf("wrong %s form or signature", step.path)
++		}
++		success(w, step.data)
++	})
++	got, err := c.Buy(t.Context(), testProduct, testRequest)
++	want := Result{TradeNo: testTrade, CostMinor: 909, Code: "CARD-abc_123", Delivered: true}
++	if err != nil || got != want {
++		t.Fatalf("trade: %+v %v", got, err)
++	}
++	got, err = c.Lookup(t.Context(), testRequest)
++	want.CostMinor = 0 // The official query response omits the amount.
++	if err != nil || got != want || calls.Load() != int32(len(steps)) {
++		t.Fatalf("query: %+v %v", got, err)
++	}
++}
++
++func TestSettingsAndInput(t *testing.T) {
++	for _, pair := range [][2]string{{"", testKey}, {"0", testKey}, {"42", " "}, {"42", ""}, {"abc", testKey}, {"42", "secret\n"}} {
++		if c, err := New(pair[0], pair[1]); err == nil || c != nil || strings.Contains(err.Error(), "secret") {
++			t.Error("bad credentials accepted or exposed")
++		}
++	}
++	c, err := New("42", testKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	transport, ok := c.http.Transport.(*http.Transport)
++	if !ok || c.origin != "http://acg-faka.railway.internal:80" || c.http.Timeout != 8*time.Second || transport.Proxy != nil {
++		t.Fatal("unsafe settings")
++	}
++	c = serverClient(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected HTTP") })
++	for _, no := range []string{"", "0", "A-1", "123_4", "a\n", "编号", strings.Repeat("a", 33)} {
++		if _, err := c.Lookup(t.Context(), no); err == nil {
++			t.Error("lookup accepted bad request number")
++		}
++		if _, err := c.Buy(t.Context(), testProduct, no); err == nil {
++			t.Error("buy accepted bad request number")
++		}
++	}
++	for _, p := range []Product{{"", 1}, {"ABC", 0}, {"ABC", -1}, {"ab&c", 1}} {
++		if err := c.Check(t.Context(), p); err == nil {
++			t.Error("accepted invalid product")
++		}
++	}
++	ctx, cancel := context.WithCancel(t.Context())
++	cancel()
++	if _, err := c.Lookup(ctx, testRequest); !errors.Is(err, context.Canceled) {
++		t.Errorf("cancel: %v", err)
++	}
++}
++
++func TestHTTPFailures(t *testing.T) {
++	for _, mode := range []string{"redirect", "oversize", "http", "business", "trailing", "html", "disconnect"} {
++		t.Run(mode, func(t *testing.T) {
++			var calls atomic.Int32
++			c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
++				if calls.Add(1) > 1 {
++					t.Error("followed redirect or retried")
++					return
++				}
++				switch mode {
++				case "redirect":
++					http.Redirect(w, r, "/private", http.StatusTemporaryRedirect)
++				case "oversize":
++					success(w, lookupJSON)
++					_, _ = io.WriteString(w, strings.Repeat(" ", 1024*1024))
++				case "http":
++					w.WriteHeader(500)
++					success(w, lookupJSON)
++				case "business":
++					_, _ = io.WriteString(w, `{"code":0,"msg":"private","data":`+lookupJSON+"}")
++				case "trailing":
++					success(w, lookupJSON)
++					_, _ = io.WriteString(w, "{}")
++				case "html":
++					_, _ = io.WriteString(w, "<html>private</html>")
++				case "disconnect":
++					panic(http.ErrAbortHandler)
++				}
++			})
++			got, err := c.Lookup(t.Context(), testRequest)
++			if got != (Result{}) || err == nil || calls.Load() != 1 {
++				t.Fatalf("failure not handled: %+v %v", got, err)
++			}
++			for _, s := range []string{"private", testKey, testRequest, "CARD-", c.origin} {
++				if strings.Contains(err.Error(), s) {
++					t.Error("sensitive error")
++				}
++			}
++		})
++	}
++}
++
++func replaceField(t *testing.T, src, key string, value any) string {
++	t.Helper()
++	var obj map[string]any
++	if err := json.Unmarshal([]byte(src), &obj); err != nil {
++		t.Fatal(err)
++	}
++	obj[key] = value
++	b, err := json.Marshal(obj)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return string(b)
++}
+diff --git a/backend/internal/acgfaka/fixture_unit.go b/backend/internal/acgfaka/fixture_unit.go
+new file mode 100644
+index 0000000..2862268
+--- /dev/null
++++ b/backend/internal/acgfaka/fixture_unit.go
+@@ -0,0 +1,24 @@
++//go:build unit
++
++package acgfaka
++
++import (
++	"crypto/rand"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++// NewLocalFixture is only compiled for cross-package unit tests. Its origin
++// is always a local test server and cannot be set through configuration.
++func NewLocalFixture(t *testing.T, h http.HandlerFunc) *Client {
++	t.Helper()
++	srv := httptest.NewServer(h)
++	t.Cleanup(srv.Close)
++	c, err := New("42", rand.Text())
++	if err != nil {
++		t.Fatal(err)
++	}
++	c.origin = srv.URL
++	return c
++}
+diff --git a/backend/internal/acgfaka/orders.go b/backend/internal/acgfaka/orders.go
+new file mode 100644
+index 0000000..1dff913
+--- /dev/null
++++ b/backend/internal/acgfaka/orders.go
+@@ -0,0 +1,148 @@
++package acgfaka
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"regexp"
++	"strings"
++)
++
++// Result contains plaintext only when Delivered is true. CostMinor is the
++// actual amount from trade. A 3.9.2 lookup omits it and returns zero here.
++type Result struct {
++	TradeNo   string
++	Code      string
++	CostMinor int64
++	Delivered bool
++}
++
++var (
++	// ErrPreflight guarantees no trade was sent.
++	ErrPreflight = errors.New("acgfaka: preflight failed")
++	// ErrNotFound means the request is not currently visible. A prior trade
++	// may still be in flight, so this is not permission to repurchase.
++	ErrNotFound    = errors.New("acgfaka: order not found")
++	errRequestNo   = errors.New("acgfaka: invalid request number")
++	errDelivery    = errors.New("acgfaka: unrecognized delivery")
++	requestPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,32}$`)
++	tradePattern   = regexp.MustCompile(`^[1-9][0-9]{17}$`)
++	cardPattern    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_+/=-]{0,511}$`)
++)
++
++func validRequest(no string) bool {
++	// PHP skips the duplicate check and storage for the falsey string "0".
++	return no != "0" && requestPattern.MatchString(no)
++}
++
++type delivery struct {
++	Amount         json.Number `json:"amount"`
++	Status         json.Number `json:"status"`
++	DeliveryStatus json.Number `json:"delivery_status"`
++	Secret         string      `json:"secret"`
++	Files          any         `json:"files"`
++	Widget         any         `json:"widget"`
++}
++
++// Buy checks the current price, then sends at most one trade. Persist a unique
++// requestNo before calling. On ambiguous failure reconcile with Lookup only.
++func (c *Client) Buy(ctx context.Context, p Product, requestNo string) (Result, error) {
++	if !validRequest(requestNo) {
++		return Result{}, errRequestNo
++	}
++	ctx, cancel := context.WithTimeout(ctx, timeout)
++	defer cancel()
++	if err := c.Check(ctx, p); err != nil {
++		return Result{}, errors.Join(ErrPreflight, err)
++	}
++	var order struct {
++		delivery
++		TradeNo string `json:"tradeNo"`
++	}
++	err := c.post(ctx, "commodity/trade", map[string]string{
++		"shared_code": p.SharedCode, "request_no": requestNo, "num": "1", "card_id": "0",
++		"race": "", "password": "", "device": "0", "coupon": "", "contact": "system@example.invalid",
++	}, &order)
++	if err != nil {
++		return Result{}, err
++	}
++	if !tradePattern.MatchString(order.TradeNo) {
++		return Result{}, errResponse
++	}
++	result := Result{TradeNo: order.TradeNo}
++	result.CostMinor, err = minorUnits(order.Amount.String())
++	if err != nil {
++		return result, err
++	}
++	// trade accepts no price ceiling. Preserve actual cost for reconciliation.
++	if result.CostMinor > p.MaxCostMinor {
++		return result, errPrice
++	}
++	if order.Status != "" && order.Status != "1" {
++		return result, errResponse
++	}
++	return order.release(result)
++}
++
++// Lookup uses the owner's request number. Only a paid, delivered order
++// with a matching echoed request number may release a card.
++func (c *Client) Lookup(ctx context.Context, requestNo string) (Result, error) {
++	if !validRequest(requestNo) {
++		return Result{}, errRequestNo
++	}
++	var order struct {
++		delivery
++		Found     *bool  `json:"found"`
++		RequestNo string `json:"request_no"`
++		TradeNo   string `json:"trade_no"`
++	}
++	err := c.post(ctx, "commodity/queryByRequest", map[string]string{"request_no": requestNo}, &order)
++	if err != nil {
++		return Result{}, err
++	}
++	if order.Found == nil {
++		return Result{}, errResponse
++	}
++	if !*order.Found {
++		return Result{}, ErrNotFound
++	}
++	if order.RequestNo != requestNo || !tradePattern.MatchString(order.TradeNo) {
++		return Result{}, errResponse
++	}
++	result := Result{TradeNo: order.TradeNo}
++	if order.Amount != "" {
++		result.CostMinor, err = minorUnits(order.Amount.String())
++		if err != nil {
++			return result, err
++		}
++	}
++	if order.Status == "0" {
++		return result, nil
++	}
++	if order.Status != "1" {
++		return result, errResponse
++	}
++	return order.release(result)
++}
++
++func (d delivery) release(result Result) (Result, error) {
++	switch d.DeliveryStatus {
++	case "0":
++		return result, nil
++	case "1":
++		// Even a sold-out message can be marked delivered by pullCardForLocal.
++		// Limit this integration to single opaque tokens, never prose or files.
++		if !empty(d.Files) || !empty(d.Widget) || !cardPattern.MatchString(d.Secret) || strings.Contains(d.Secret, "//") {
++			return result, errDelivery
++		}
++		switch strings.ToLower(d.Secret) {
++		case "pending", "processing", "waiting", "null", "none", "undefined", "false", "error", "failed":
++			return result, errDelivery
++		}
++		result.Code = d.Secret
++		result.Delivered = true
++		return result, nil
++	default:
++		return result, errResponse
++	}
++}
+diff --git a/backend/internal/acgfaka/orders_test.go b/backend/internal/acgfaka/orders_test.go
+new file mode 100644
+index 0000000..cb717f6
+--- /dev/null
++++ b/backend/internal/acgfaka/orders_test.go
+@@ -0,0 +1,209 @@
++package acgfaka
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"strings"
++	"sync/atomic"
++	"testing"
++)
++
++func scenario(t *testing.T, replies map[string]string, trade func(http.ResponseWriter)) *Client {
++	t.Helper()
++	return serverClient(t, func(w http.ResponseWriter, r *http.Request) {
++		path := strings.TrimPrefix(r.URL.Path, "/shared/commodity/")
++		if path == "/shared/authentication/connect" {
++			path = "connect"
++		}
++		if data, ok := replies[path]; ok {
++			success(w, data)
++			return
++		}
++		switch path {
++		case "connect":
++			success(w, `{"balance":10.1}`)
++		case "item":
++			success(w, itemJSON)
++		case "stock":
++			success(w, `{"stock":2}`)
++		case "valuation":
++			success(w, `{"price":10.1,"currency_code":"CNY"}`)
++		case "trade":
++			if trade == nil {
++				t.Error("unexpected purchase")
++				return
++			}
++			trade(w)
++		default:
++			t.Errorf("unexpected call %s", path)
++		}
++	})
++}
++
++func TestCheck(t *testing.T) {
++	for _, data := range []string{itemJSON, strings.NewReplacer(`"widget":null`, `"widget":[]`, `"config":[]`, `"config":{"wholesale":{"50":1}}`).Replace(itemJSON)} {
++		c := scenario(t, map[string]string{"item": data}, nil)
++		if err := c.Check(t.Context(), testProduct); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++func TestPriceCeilingWithSufficientBalance(t *testing.T) {
++	c := scenario(t, map[string]string{
++		"connect":   `{"balance":"200.00"}`,
++		"valuation": `{"price":"10.11","currency_code":"CNY"}`,
++	}, nil)
++	if err := c.Check(t.Context(), testProduct); !errors.Is(err, errPrice) {
++		t.Fatalf("above ceiling: %v", err)
++	}
++}
++
++func TestEmptyConfig(t *testing.T) {
++	for _, cfg := range []string{`[]`, `{}`, `null`, `""`, `"  "`, `{"category":[],"sku":{},"wholesale":[]}`} {
++		data := strings.Replace(itemJSON, `"config":[]`, `"config":`+cfg, 1)
++		c := scenario(t, map[string]string{"item": data}, nil)
++		if err := c.Check(t.Context(), testProduct); err != nil {
++			t.Errorf("config %s: %v", cfg, err)
++		}
++	}
++}
++
++func TestBuyStopsBeforeTrade(t *testing.T) {
++	for _, tc := range []struct {
++		field string
++		value any
++	}{
++		{"code", "other"}, {"status", 0}, {"delivery_way", 1}, {"delivery_way", nil}, {"minimum", 2},
++		{"draft_status", 1}, {"seckill_status", 1}, {"widget", []string{"required"}}, {"widget", "form"},
++		{"config", map[string]any{"sku": []string{"large"}}}, {"config", map[string]any{"category": map[string]int{"A": 1}}},
++		{"config", "[sku]"}, {"config", []int{1}},
++	} {
++		t.Run(tc.field, func(t *testing.T) {
++			c := scenario(t, map[string]string{"item": replaceField(t, itemJSON, tc.field, tc.value)}, nil)
++			if _, err := c.Buy(t.Context(), testProduct, testRequest); err == nil {
++				t.Error("expected rejection")
++			}
++		})
++	}
++	for _, tc := range [][2]string{
++		{"stock", `{"stock":"0"}`}, {"stock", `{"stock":-1}`}, {"stock", "{}"},
++		{"valuation", `{"price":10.11,"currency_code":"CNY"}`}, {"valuation", `{"price":"10.101","currency_code":"CNY"}`}, {"valuation", "{}"},
++		{"valuation", `{"price":"1.00","currency_code":"USD"}`}, {"valuation", `{"price":"1.00"}`},
++		{"connect", `{"balance":10.09}`}, {"connect", `{"balance":"10.099"}`}, {"connect", `{"balance":-1}`}, {"connect", "{}"},
++		{"item", strings.Replace(itemJSON, `"status":1,`, "", 1)}, {"item", strings.Replace(itemJSON, `"config":[],`, "", 1)},
++		{"item", "null"},
++	} {
++		c := scenario(t, map[string]string{tc[0]: tc[1]}, nil)
++		if _, err := c.Buy(t.Context(), testProduct, testRequest); !errors.Is(err, ErrPreflight) {
++			t.Errorf("accepted %v", tc)
++		}
++	}
++}
++
++func TestTradeNotRetried(t *testing.T) {
++	for _, mode := range []string{"connection", "duplicate", "redirect"} {
++		t.Run(mode, func(t *testing.T) {
++			var calls atomic.Int32
++			c := scenario(t, nil, func(w http.ResponseWriter) {
++				calls.Add(1)
++				switch mode {
++				case "connection":
++					panic(http.ErrAbortHandler)
++				case "duplicate":
++					_, _ = io.WriteString(w, `{"code":0,"msg":"The request ID already exists private"}`)
++				case "redirect":
++					w.Header().Set("Location", "/shared/commodity/trade")
++					w.WriteHeader(307)
++				}
++			})
++			if got, err := c.Buy(t.Context(), testProduct, testRequest); err == nil || strings.Contains(err.Error(), "private") || got != (Result{}) || calls.Load() != 1 {
++				t.Errorf("calls=%d err=%v", calls.Load(), err)
++			}
++		})
++	}
++}
++
++func TestTradeResult(t *testing.T) {
++	for _, tc := range []struct {
++		key   string
++		value any
++		cost  int64
++		fail  bool
++	}{
++		{"delivery_status", 0, 909, false}, {"delivery_status", nil, 909, true}, {"status", 0, 909, true},
++		{"amount", "10.11", 1011, true}, {"amount", "9.001", 0, true}, {"amount", nil, 0, true},
++		{"secret", "很抱歉，有人在你付款之前抢走了商品，请联系客服。", 909, true},
++		{"secret", "https://example.com/card", 909, true},
++	} {
++		t.Run(tc.key, func(t *testing.T) {
++			c := scenario(t, map[string]string{"trade": replaceField(t, tradeJSON, tc.key, tc.value)}, nil)
++			got, err := c.Buy(t.Context(), testProduct, testRequest)
++			if (err != nil) != tc.fail || got != (Result{TradeNo: testTrade, CostMinor: tc.cost}) {
++				t.Errorf("got %+v %v", got, err)
++			}
++		})
++	}
++}
++
++func TestLookup(t *testing.T) {
++	for _, tc := range []struct {
++		key   string
++		value any
++		fail  bool
++	}{
++		{"status", 0, false}, {"delivery_status", 0, false}, {"delivery_status", nil, true}, {"status", nil, true},
++		{"delivery_status", 2, true}, {"trade_no", "", true}, {"request_no", "Other", true}, {"request_no", nil, true},
++		{"found", nil, true}, {"files", map[string]int{"file": 1}, true}, {"widget", []string{"form"}, true},
++		{"amount", "1.001", true},
++	} {
++		t.Run(tc.key, func(t *testing.T) {
++			c := scenario(t, map[string]string{"queryByRequest": replaceField(t, lookupJSON, tc.key, tc.value)}, nil)
++			got, err := c.Lookup(t.Context(), testRequest)
++			if (err != nil) != tc.fail || got.Code != "" || got.Delivered {
++				t.Errorf("got %+v %v", got, err)
++			}
++		})
++	}
++	c := scenario(t, map[string]string{"queryByRequest": `{"found":false}`}, nil)
++	if got, err := c.Lookup(t.Context(), testRequest); !errors.Is(err, ErrNotFound) || got != (Result{}) {
++		t.Errorf("missing: %+v %v", got, err)
++	}
++	c = scenario(t, map[string]string{"queryByRequest": replaceField(t, lookupJSON, "amount", "10.01")}, nil)
++	if got, err := c.Lookup(t.Context(), testRequest); err != nil || got.CostMinor != 1001 || !got.Delivered {
++		t.Errorf("amount: %+v %v", got, err)
++	}
++}
++
++func TestRejectUnsafeDelivery(t *testing.T) {
++	for i, secret := range []string{
++		"", "  ", "正在发货中，请耐心等待，如有疑问，请联系客服。", "上游发货遇到问题，商家正在处理，请稍后刷新查看或联系客服",
++		"订单正在人工审核中，通过后会立即发货，请耐心等待。", "此商品没有发货信息或正在发货中", "预选卡密与订单所选规格不一致，暂时无法发货，请联系客服。",
++		"pending", "processing", "待发货", "暂未发货", "请联系客服", "ABC\nDEF", "ABC\r", "ABC\u2028DEF", "ABC\x00DEF",
++		"https://example.invalid/key", "//example.invalid", "www.example.invalid", "example.com/x", "javascript:alert(1)",
++		"<a href='/'>key</a>", "&lt;br&gt;", strings.Repeat("a", 513),
++	} {
++		t.Run(fmt.Sprint(i), func(t *testing.T) {
++			c := scenario(t, map[string]string{"queryByRequest": replaceField(t, lookupJSON, "secret", secret)}, nil)
++			got, err := c.Lookup(t.Context(), testRequest)
++			if err == nil || got.Code != "" || got.Delivered || strings.Contains(err.Error(), "example.invalid") {
++				t.Error("unsafe delivery")
++			}
++		})
++	}
++}
++
++func TestMinorUnits(t *testing.T) {
++	for value, want := range map[string]int64{"0": 0, "9.9": 990, "1.01": 101, "0.01": 1, "90071992547409.93": 9007199254740993, "92233720368547758.07": 9223372036854775807} {
++		if got, err := minorUnits(value); err != nil || got != want {
++			t.Errorf("%q: %d %v", value, got, err)
++		}
++	}
++	for _, value := range []string{"", "-1", "+1", "1.", " .01", "1e2", "1.001", "0.000", "NaN", "92233720368547758.08"} {
++		if _, err := minorUnits(value); err == nil {
++			t.Errorf("accepted %q", value)
++		}
++	}
++}
+diff --git a/backend/internal/acgfaka/product.go b/backend/internal/acgfaka/product.go
+new file mode 100644
+index 0000000..85c3979
+--- /dev/null
++++ b/backend/internal/acgfaka/product.go
+@@ -0,0 +1,152 @@
++package acgfaka
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"regexp"
++	"strconv"
++	"strings"
++)
++
++// Product identifies a single default variant. MaxCostMinor is a positive
++// ceiling in CNY cents.
++type Product struct {
++	SharedCode   string
++	MaxCostMinor int64
++}
++
++var (
++	productCode    = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
++	decimalPrice   = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
++	errPrice       = errors.New("acgfaka: cost exceeds limit")
++	errUnsupported = errors.New("acgfaka: unsupported or unavailable product")
++)
++
++func minorUnits(value string) (int64, error) {
++	if !decimalPrice.MatchString(value) {
++		return 0, errResponse
++	}
++	whole, fraction, _ := strings.Cut(value, ".")
++	cents, err := strconv.ParseInt(whole+(fraction + "00")[:2], 10, 64)
++	if err != nil {
++		return 0, errResponse
++	}
++	return cents, nil
++}
++
++type item struct {
++	Code        string          `json:"code"`
++	Status      json.Number     `json:"status"`
++	DeliveryWay json.Number     `json:"delivery_way"`
++	Draft       int             `json:"draft_status"`
++	FlashSale   int             `json:"seckill_status"`
++	Minimum     int             `json:"minimum"`
++	Maximum     int             `json:"maximum"`
++	Widget      any             `json:"widget"`
++	Config      json.RawMessage `json:"config"`
++}
++
++// PHP encodes empty arrays as [] even for otherwise associative objects.
++func empty(v any) bool {
++	switch x := v.(type) {
++	case nil:
++		return true
++	case string:
++		return strings.TrimSpace(x) == ""
++	case []any:
++		return len(x) == 0
++	case map[string]any:
++		return len(x) == 0
++	default:
++		return false
++	}
++}
++
++func (i item) supported(code string) bool {
++	if i.Code != code || i.Status != "1" || i.DeliveryWay != "0" || i.Draft != 0 || i.FlashSale != 0 ||
++		i.Minimum > 1 || i.Minimum < 0 || i.Maximum < 0 || !empty(i.Widget) {
++		return false
++	}
++	// Shop::getItem selects status and delivery_way. Ini::toArray maps
++	// blank config to []; also accept explicit null, blank text and {}.
++	var raw any
++	if json.Unmarshal(i.Config, &raw) != nil {
++		return false
++	}
++	if config, ok := raw.(map[string]any); ok {
++		for name, section := range config {
++			if name != "wholesale" && !empty(section) {
++				return false
++			}
++		}
++		return true
++	}
++	return empty(raw)
++}
++
++func (p Product) Valid() bool {
++	return productCode.MatchString(p.SharedCode) && p.MaxCostMinor > 0
++}
++
++// Check verifies available balance, stock and the buyer's one-unit CNY quote.
++// Neither the catalog price nor factory_price is a binding offer.
++func (c *Client) Check(ctx context.Context, p Product) error {
++	ctx, cancel := context.WithTimeout(ctx, timeout)
++	defer cancel()
++	if !p.Valid() {
++		return errUnsupported
++	}
++	var account struct {
++		Balance json.Number `json:"balance"`
++	}
++	if err := c.post(ctx, "authentication/connect", map[string]string{}, &account); err != nil {
++		return err
++	}
++	balance, err := minorUnits(account.Balance.String())
++	if err != nil {
++		return err
++	}
++
++	var details item
++	if err := c.post(ctx, "commodity/item", map[string]string{"code": p.SharedCode}, &details); err != nil {
++		return err
++	}
++	if !details.supported(p.SharedCode) {
++		return errUnsupported
++	}
++
++	var stock struct {
++		Stock json.Number `json:"stock"`
++	}
++	if err := c.post(ctx, "commodity/stock", map[string]string{"code": p.SharedCode, "race": ""}, &stock); err != nil {
++		return err
++	}
++	if n, err := stock.Stock.Int64(); err != nil || n < 1 {
++		return errUnsupported
++	}
++
++	var quote struct {
++		Price    json.Number `json:"price"`
++		Currency string      `json:"currency_code"`
++	}
++	if err := c.post(ctx, "commodity/valuation", map[string]string{
++		"code": p.SharedCode, "race": "", "num": "1", "card_id": "0",
++	}, &quote); err != nil {
++		return err
++	}
++	if quote.Currency != "CNY" {
++		return errors.New("acgfaka: missing or unsupported currency")
++	}
++	price, err := minorUnits(quote.Price.String())
++	if err != nil {
++		return err
++	}
++	if price > balance {
++		return errors.New("acgfaka: insufficient balance")
++	}
++	if price > p.MaxCostMinor {
++		return errPrice
++	}
++	return nil
++}
 diff --git a/backend/internal/handler/admin/audit_log_handler.go b/backend/internal/handler/admin/audit_log_handler.go
-index a54135c..46cf917 100644
+index bb5bca8..5c9dd49 100644
 --- a/backend/internal/handler/admin/audit_log_handler.go
 +++ b/backend/internal/handler/admin/audit_log_handler.go
 @@ -36,15 +36,17 @@ func (h *AuditLogHandler) List(c *gin.Context) {
@@ -481,10 +1351,10 @@ index 0000000..62712a5
 +}
 diff --git a/backend/internal/handler/payment_chatgpt_topup.go b/backend/internal/handler/payment_chatgpt_topup.go
 new file mode 100644
-index 0000000..1e75423
+index 0000000..20c3eaf
 --- /dev/null
 +++ b/backend/internal/handler/payment_chatgpt_topup.go
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,148 @@
 +package handler
 +
 +import (
@@ -531,6 +1401,26 @@ index 0000000..1e75423
 +		return
 +	}
 +	response.Success(c, result)
++}
++
++func (h *PaymentHandler) RevealTopupCode(c *gin.Context) {
++	c.Header("Cache-Control", "private, no-store")
++	c.Header("Pragma", "no-cache")
++	subject, ok := requireAuth(c)
++	if !ok {
++		return
++	}
++	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
++	if err != nil || id <= 0 {
++		response.BadRequest(c, "invalid order id")
++		return
++	}
++	code, err := h.paymentService.RevealTopupCode(c.Request.Context(), subject.UserID, id)
++	if err != nil {
++		response.ErrorFrom(c, err)
++		return
++	}
++	response.Success(c, gin.H{"order_id": id, "code": code})
 +}
 +
 +func (h *PaymentHandler) ChatGPTTopupAttempt(c *gin.Context) {
@@ -614,7 +1504,7 @@ index 0000000..1e75423
 +	response.Success(c, gin.H{"read": true})
 +}
 diff --git a/backend/internal/handler/payment_handler.go b/backend/internal/handler/payment_handler.go
-index 1c87318..c6671d6 100644
+index 1c87318..c3f1a63 100644
 --- a/backend/internal/handler/payment_handler.go
 +++ b/backend/internal/handler/payment_handler.go
 @@ -370,6 +370,9 @@ func (h *PaymentHandler) GetMyOrders(c *gin.Context) {
@@ -647,27 +1537,31 @@ index 1c87318..c6671d6 100644
  	response.Success(c, sanitizePaymentOrderForResponse(order))
  }
  
-@@ -642,6 +651,7 @@ func isMobile(c *gin.Context) bool {
+@@ -642,6 +651,9 @@ func isMobile(c *gin.Context) bool {
  }
  
  type PaymentOrderResult struct {
 +	TopupPlan           string     `json:"topup_plan,omitempty"`
++	TopupDelivery       string     `json:"topup_delivery,omitempty"`
++	TopupInstructions   string     `json:"topup_instructions,omitempty"`
  	LedgerCurrency      string     `json:"ledger_currency"`
  	ID                  int64      `json:"id"`
  	UserID              int64      `json:"user_id"`
-@@ -682,6 +692,7 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
+@@ -682,6 +694,9 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
  		return nil
  	}
  	return &PaymentOrderResult{
 +		TopupPlan:           service.ChatGPTTopupPlan(order),
++		TopupDelivery:       service.ChatGPTTopupDelivery(order),
++		TopupInstructions:   service.ChatGPTTopupInstructions(order),
  		LedgerCurrency:      service.PaymentOrderLedgerCurrency(order),
  		ID:                  order.ID,
  		UserID:              order.UserID,
 diff --git a/backend/internal/payment/provider/easypay.go b/backend/internal/payment/provider/easypay.go
-index 76469a2..cad227d 100644
+index a5426e4..9841c59 100644
 --- a/backend/internal/payment/provider/easypay.go
 +++ b/backend/internal/payment/provider/easypay.go
-@@ -293,6 +293,12 @@ func (e *EasyPay) customMethods() []easyPayCustomMethod {
+@@ -297,6 +297,12 @@ func (e *EasyPay) customMethods() []easyPayCustomMethod {
  	return result
  }
  
@@ -680,7 +1574,7 @@ index 76469a2..cad227d 100644
  func (e *EasyPay) upstreamPaymentType(paymentType string) string {
  	paymentType = strings.TrimSpace(paymentType)
  	for _, method := range e.customMethods() {
-@@ -314,19 +320,21 @@ func (e *EasyPay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
+@@ -318,19 +324,21 @@ func (e *EasyPay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
  	}
  	amount, _ := strconv.ParseFloat(result.money, 64)
  	return &payment.QueryOrderResponse{
@@ -709,7 +1603,7 @@ index 76469a2..cad227d 100644
  }
  
  func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQueryResult, error) {
-@@ -385,24 +393,32 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
+@@ -389,24 +397,32 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
  	}
  
  	status := payment.ProviderStatusPending
@@ -861,7 +1755,7 @@ index 7ad4390..cff9f0a 100644
  	if filter.StartTime != nil {
  		args = append(args, filter.StartTime.UTC())
 diff --git a/backend/internal/server/middleware/admin_auth.go b/backend/internal/server/middleware/admin_auth.go
-index fd0f270..9a0100e 100644
+index 61899cb..ea6fc67 100644
 --- a/backend/internal/server/middleware/admin_auth.go
 +++ b/backend/internal/server/middleware/admin_auth.go
 @@ -213,7 +213,7 @@ func validateJWTForAdmin(
@@ -874,10 +1768,10 @@ index fd0f270..9a0100e 100644
  		return false
  	}
 diff --git a/backend/internal/server/middleware/audit_log.go b/backend/internal/server/middleware/audit_log.go
-index 30f399e..ec50e2d 100644
+index dcacb03..915f849 100644
 --- a/backend/internal/server/middleware/audit_log.go
 +++ b/backend/internal/server/middleware/audit_log.go
-@@ -109,6 +109,7 @@ func truncateAuditExtraString(value string, limit int) string {
+@@ -111,6 +111,7 @@ func truncateAuditExtraString(value string, limit int) string {
  
  // auditSensitiveReads 需要审计的敏感 GET 读取（method+FullPath → 动作名）。
  var auditSensitiveReads = map[string]string{
@@ -885,10 +1779,10 @@ index 30f399e..ec50e2d 100644
  	"GET /api/v1/admin/accounts/data":             "admin.accounts.export",
  	"GET /api/v1/admin/proxies/data":              "admin.proxies.export",
  	"GET /api/v1/admin/redeem-codes/export":       "admin.redeem_codes.export",
-@@ -147,6 +148,7 @@ var auditActionOverrides = map[string]string{
- // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
+@@ -150,6 +151,7 @@ var auditActionOverrides = map[string]string{
  // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
  var auditBodyOmittedRoutes = map[string]struct{}{
+ 	"POST /api/v1/keys/:id/rotate":                              {},
 +	"POST /api/v1/admin/payment/chatgpt-topup/:id/actions":      {},
  	"POST /api/v1/auth/passkey/login/finish":                    {},
  	"POST /api/v1/user/passkeys/register/finish":                {},
@@ -959,13 +1853,13 @@ index 0000000..66270fd
 +	return true
 +}
 diff --git a/backend/internal/server/middleware/cors.go b/backend/internal/server/middleware/cors.go
-index fcf6d33..bfd4969 100644
+index 797d007..b8efbae 100644
 --- a/backend/internal/server/middleware/cors.go
 +++ b/backend/internal/server/middleware/cors.go
-@@ -65,6 +65,9 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
- 	allowHeadersValue := strings.Join(allowHeaders, ", ")
- 
- 	return func(c *gin.Context) {
+@@ -88,6 +88,9 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
+ 			c.Next()
+ 			return
+ 		}
 +		if ConsoleSessionOrigin(c, false) {
 +			return
 +		}
@@ -1310,22 +2204,23 @@ index 0000000..85c2dc7
 +	}
 +}
 diff --git a/backend/internal/server/routes/payment.go b/backend/internal/server/routes/payment.go
-index 86536d6..05a1a3b 100644
+index 86536d6..5403540 100644
 --- a/backend/internal/server/routes/payment.go
 +++ b/backend/internal/server/routes/payment.go
-@@ -44,6 +44,11 @@ func RegisterPaymentRoutes(
+@@ -44,6 +44,12 @@ func RegisterPaymentRoutes(
  	authenticated.Use(panelRateLimiter.Global())
  	{
  		authenticated.GET("/config", paymentHandler.GetPaymentConfig)
 +		authenticated.POST("/chatgpt-topup", paymentHandler.CreateChatGPTTopup)
 +		authenticated.GET("/chatgpt-topup/updates", paymentHandler.ChatGPTTopupUpdates)
 +		authenticated.POST("/chatgpt-topup/:id/read", paymentHandler.ReadChatGPTTopup)
++		authenticated.POST("/chatgpt-topup/:id/reveal", paymentHandler.RevealTopupCode)
 +		authenticated.GET("/chatgpt-topup/attempt/:attempt", paymentHandler.ChatGPTTopupAttempt)
 +		authenticated.GET("/chatgpt-topup/:id/checkout", paymentHandler.ResumeChatGPTTopup)
  		authenticated.GET("/checkout-info", paymentHandler.GetCheckoutInfo)
  		authenticated.GET("/plans", paymentHandler.GetPlans)
  		authenticated.GET("/limits", paymentHandler.GetLimits)
-@@ -70,6 +75,7 @@ func RegisterPaymentRoutes(
+@@ -70,6 +76,7 @@ func RegisterPaymentRoutes(
  	publicRateLimiter := ratelimit.NewRateLimiter(redisClient)
  	public := v1.Group("/payment/public")
  	{
@@ -1333,7 +2228,7 @@ index 86536d6..05a1a3b 100644
  		public.POST("/orders/verify",
  			publicRateLimiter.Limit("payment-public-order-verify", publicOrderVerifyRateLimit, publicOrderVerifyRateLimitWindow),
  			paymentHandler.VerifyOrderPublic)
-@@ -102,6 +108,12 @@ func RegisterPaymentRoutes(
+@@ -102,6 +109,12 @@ func RegisterPaymentRoutes(
  		adminGroup.GET("/config", adminPaymentHandler.GetConfig)
  		adminGroup.PUT("/config", adminPaymentHandler.UpdateConfig)
  
@@ -1346,12 +2241,132 @@ index 86536d6..05a1a3b 100644
  		// Orders
  		adminOrders := adminGroup.Group("/orders")
  		{
+diff --git a/backend/internal/server/routes/payment_acg_test.go b/backend/internal/server/routes/payment_acg_test.go
+new file mode 100644
+index 0000000..481ca80
+--- /dev/null
++++ b/backend/internal/server/routes/payment_acg_test.go
+@@ -0,0 +1,114 @@
++//go:build unit
++
++package routes
++
++import (
++	"crypto/rand"
++	"encoding/base64"
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/Wei-Shaw/sub2api/internal/service"
++	"github.com/stretchr/testify/require"
++)
++
++func TestACGUnissuedStripeCheckoutExpires(t *testing.T) {
++	f := newTopupHTTP(t)
++	headers := map[string]string{"Authorization": "Bearer " + f.token}
++	body, err := json.Marshal(service.ChatGPTTopupRequest{
++		ChatGPTTopupQuote: service.ChatGPTTopupQuote{Plan: "plus", PaymentType: "stripe", Currency: "USD", AmountMinor: 2575},
++		RequestID:         strings.Repeat("a", 32), TargetConsent: true, TargetEmail: "test@example.invalid",
++	})
++	require.NoError(t, err)
++	require.Equal(t, 200, f.request("POST", "chatgpt-topup", string(body), headers).Code)
++	ctx := t.Context()
++	o := f.db.PaymentOrder.Query().OnlyX(ctx)
++	// Recreate an interrupted creation before any intent or client secret was published.
++	f.db.PaymentOrder.UpdateOne(o).SetPaymentTradeNo("").SetExpiresAt(time.Now().Add(-time.Minute)).SaveX(ctx)
++	count, err := f.svc.ExpireTimedOutOrders(ctx)
++	require.NoError(t, err)
++	require.Equal(t, 1, count)
++	require.Equal(t, "EXPIRED", f.db.PaymentOrder.GetX(ctx, o.ID).Status)
++}
++
++func TestACGPaymentAndPrivateDelivery(t *testing.T) {
++	f := newTopupHTTP(t)
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "true")
++	t.Setenv("CHEAPBUDDY_ACG_PRODUCTS", `{"plus":{"shared_code":"ABC","max_cost_minor":9600,"instructions":{"CNY":"Redeem in your account."}}}`)
++	t.Setenv("CHEAPBUDDY_ACG_USER_ID", "42")
++	key := make([]byte, 32)
++	_, err := rand.Read(key)
++	require.NoError(t, err)
++	t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", base64.StdEncoding.EncodeToString(key))
++	const secret = "LOCAL-CODE-123456"
++	var buys atomic.Int32
++	run := f.svc.LocalSupplierFixture(t, func(w http.ResponseWriter, r *http.Request) {
++		if r.Method != "POST" || r.PostFormValue("app_id") != "42" || len(r.PostFormValue("sign")) != 32 {
++			t.Error("unsigned request")
++			w.WriteHeader(400)
++			return
++		}
++		data := map[string]string{
++			"authentication/connect": `{"balance":"99.99"}`,
++			"commodity/item":         `{"status":1,"code":"ABC","delivery_way":0,"draft_status":0,"minimum":1,"maximum":0,"widget":null,"config":[]}`,
++			"commodity/stock":        `{"stock":1}`,
++			"commodity/valuation":    `{"price":"91.23","currency_code":"CNY"}`,
++		}[strings.TrimPrefix(r.URL.Path, "/shared/")]
++		if r.URL.Path == "/shared/commodity/trade" {
++			buys.Add(1)
++			if len(r.PostFormValue("request_no")) != 32 || r.PostFormValue("shared_code") != "ABC" || r.PostFormValue("num") != "1" {
++				t.Error("invalid purchase request")
++			}
++			data = `{"tradeNo":"123456789012345678","delivery_status":1,"secret":"` + secret + `","amount":"91.23"}`
++		}
++		if data == "" {
++			t.Errorf("unexpected supplier path %s", r.URL.Path)
++			w.WriteHeader(404)
++			return
++		}
++		fmt.Fprintf(w, `{"code":200,"data":%s}`, data)
++	})
++	headers := map[string]string{"Authorization": "Bearer " + f.token}
++	var catalog struct {
++		Data struct{ Quotes []service.ChatGPTTopupQuote }
++	}
++	response := f.request("GET", "public/chatgpt-topup", "", nil)
++	require.Equal(t, 200, response.Code)
++	require.NotContains(t, response.Body.String(), "ABC")
++	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &catalog))
++	require.NotEmpty(t, catalog.Data.Quotes)
++	quote := catalog.Data.Quotes[0]
++	require.Equal(t, "code", quote.Delivery)
++	quote.Instructions = ""
++	body, err := json.Marshal(service.ChatGPTTopupRequest{ChatGPTTopupQuote: quote, RequestID: strings.Repeat("a", 32), CodeConsent: true})
++	require.NoError(t, err)
++	created := f.request("POST", "chatgpt-topup", string(body), headers)
++	require.Equal(t, 200, created.Code, created.Body.String())
++	var order struct{ Data service.CreateOrderResponse }
++	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &order))
++	reveal := fmt.Sprintf("chatgpt-topup/%d/reveal", order.Data.OrderID)
++	require.GreaterOrEqual(t, f.alipayCallback(order.Data.OutTradeNo, "123.45", false).Code, 400)
++	require.NoError(t, run())
++	require.Zero(t, buys.Load())
++	require.Equal(t, 404, f.request("POST", reveal, "", headers).Code)
++	for range 2 {
++		require.Equal(t, 200, f.alipayCallback(order.Data.OutTradeNo, "123.45", true).Code)
++		require.NoError(t, run())
++	}
++	require.EqualValues(t, 1, buys.Load())
++	detail := f.request("GET", fmt.Sprintf("orders/%d", order.Data.OrderID), "", headers)
++	require.Equal(t, 200, detail.Code)
++	require.Contains(t, detail.Body.String(), "Redeem in your account.")
++	require.NotContains(t, detail.Body.String(), secret)
++	require.Equal(t, 401, f.request("POST", reveal, "", nil).Code)
++	require.Equal(t, 404, f.request("POST", reveal, "", map[string]string{"Authorization": "Bearer " + f.tokens[2]}).Code)
++	view := f.request("POST", reveal, "", headers)
++	require.Equal(t, 200, view.Code)
++	require.Contains(t, view.Header().Get("Cache-Control"), "no-store")
++	require.Contains(t, view.Body.String(), secret)
++}
 diff --git a/backend/internal/server/routes/payment_chatgpt_topup_test.go b/backend/internal/server/routes/payment_chatgpt_topup_test.go
 new file mode 100644
-index 0000000..a675692
+index 0000000..eb64518
 --- /dev/null
 +++ b/backend/internal/server/routes/payment_chatgpt_topup_test.go
-@@ -0,0 +1,714 @@
+@@ -0,0 +1,716 @@
 +//go:build unit
 +
 +package routes
@@ -1497,6 +2512,8 @@ index 0000000..a675692
 +	t.Helper()
 +	gin.SetMode(gin.TestMode)
 +	t.Setenv("CHEAPBUDDY_TOPUP_ENABLED", "true")
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "false")
++	t.Setenv("CHEAPBUDDY_ACG_PRODUCTS", "")
 +	t.Setenv("CHEAPBUDDY_TOPUP_SUPER_ADMIN_ID", "3")
 +	t.Setenv("CHEAPBUDDY_TOPUP_PRICES", `{"CNY":{"plus":12345,"pro100":78900,"pro200":145600,"pro500":320000},"USD":{"plus":2575,"pro100":10750,"pro200":21300,"pro500":47700}}`)
 +	t.Setenv("EASYPAY_MAINTENANCE_ENABLED", "false")
@@ -1512,7 +2529,7 @@ index 0000000..a675692
 +	t.Cleanup(func() { _ = keeper.Close() })
 +	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(entsql.OpenDB(dialect.SQLite, db))))
 +	t.Cleanup(func() { _ = client.Close() })
-+	for _, name := range []string{"249_chatgpt_topup_fulfillment.sql", "250_chatgpt_topup_refunds.sql"} {
++	for _, name := range []string{"254_chatgpt_topup_fulfillment.sql", "255_chatgpt_topup_refunds.sql", "256_chatgpt_topup_procurements.sql"} {
 +		schema, err := migrations.FS.ReadFile(name)
 +		require.NoError(t, err)
 +		_, err = client.ExecContext(context.Background(), string(schema))
@@ -2540,10 +3557,10 @@ index 0000000..a47b0fc
 +	require.NotContains(t, other.Body.String(), "topup")
 +}
 diff --git a/backend/internal/service/audit_log.go b/backend/internal/service/audit_log.go
-index 46a5901..a17270b 100644
+index db2ff3a..facab65 100644
 --- a/backend/internal/service/audit_log.go
 +++ b/backend/internal/service/audit_log.go
-@@ -60,10 +60,21 @@ type AuditLog struct {
+@@ -62,10 +62,21 @@ type AuditLog struct {
  	Extra            map[string]any `json:"extra,omitempty"`
  }
  
@@ -2568,10 +3585,10 @@ index 46a5901..a17270b 100644
  	StartTime   *time.Time
  	EndTime     *time.Time
 diff --git a/backend/internal/service/auth_service.go b/backend/internal/service/auth_service.go
-index 41e79ad..f4505a9 100644
+index 7ff20df..6608677 100644
 --- a/backend/internal/service/auth_service.go
 +++ b/backend/internal/service/auth_service.go
-@@ -1551,6 +1551,11 @@ func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (
+@@ -1579,6 +1579,11 @@ func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (
  		}
  	}
  
@@ -2583,7 +3600,7 @@ index 41e79ad..f4505a9 100644
  	// 生成新token
  	return s.GenerateToken(ctx, user)
  }
-@@ -1884,6 +1889,10 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
+@@ -1912,6 +1917,10 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
  		}
  	}
  
@@ -2591,9 +3608,9 @@ index 41e79ad..f4505a9 100644
 +		return nil, err
 +	}
 +
- 	// Token轮转：立即使旧Token失效
- 	if err := s.refreshTokenCache.DeleteRefreshToken(ctx, tokenHash); err != nil {
- 		logger.LegacyPrintf("service.auth", "[Auth] Failed to delete old refresh token: %v", err)
+ 	// Token轮转：原子消费旧Token。并发刷新时只有一个请求能成功，
+ 	// 其余请求拿到 ErrRefreshTokenNotFound，避免同一个 Refresh Token 被兑换两次。
+ 	if _, err := s.refreshTokenCache.ConsumeRefreshToken(ctx, tokenHash); err != nil {
 diff --git a/backend/internal/service/cheapbuddy_session.go b/backend/internal/service/cheapbuddy_session.go
 new file mode 100644
 index 0000000..33af535
@@ -2821,12 +3838,855 @@ index a8681a0..48ebd7a 100644
  	NotificationEmailEventSubscriptionPurchaseSuccess: {
  		notificationEmailDefaultLocale: {
  			Subject: "[{{site_name}}] Subscription purchase successful",
+diff --git a/backend/internal/service/payment_acg.go b/backend/internal/service/payment_acg.go
+new file mode 100644
+index 0000000..bb80944
+--- /dev/null
++++ b/backend/internal/service/payment_acg.go
+@@ -0,0 +1,274 @@
++package service
++
++import (
++	"context"
++	"encoding/base64"
++	"errors"
++	"os"
++	"time"
++
++	"entgo.io/ent/dialect"
++	dbent "github.com/Wei-Shaw/sub2api/ent"
++	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
++	"github.com/Wei-Shaw/sub2api/internal/acgfaka"
++	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
++)
++
++// First claim persists checking BEFORE the non-idempotent upstream call. Any
++// later claim, even after a process crash, may only query that request number.
++type acgJob struct {
++	order                 *dbent.PaymentOrder
++	product               acgfaka.Product
++	request, state, trade string
++	attempts              int
++}
++
++func (s *PaymentService) processACG(ctx context.Context, now time.Time) error {
++	// Pausing new spending must not strand trades already submitted.
++	if os.Getenv("CHEAPBUDDY_ACG_ENABLED") != "true" && os.Getenv("CHEAPBUDDY_ACG_USER_ID") == "" {
++		return nil
++	}
++	c, err := s.acgClient()
++	if err != nil {
++		return err
++	}
++	if _, err = codeCipher(); err != nil {
++		return err
++	}
++	for range 8 {
++		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 12*time.Second {
++			return nil
++		}
++		j, err := s.claimPurchase(ctx, now)
++		if err != nil || j == nil {
++			return err
++		}
++		// Once claimed, allow the 8s supplier call and a bounded DB commit even
++		// if the outer scheduling tick ends during a row lock wait.
++		jobCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
++		err = s.runPurchase(jobCtx, c, j, now)
++		cancel()
++		if err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func nextPurchase(ctx context.Context, db *dbent.Client, now int64) (int64, error) {
++	rows, err := db.QueryContext(ctx, `SELECT q.order_id FROM chatgpt_topup_procurements q
++ JOIN payment_orders p ON q.order_id=p.id JOIN chatgpt_topup_details d ON d.order_id=p.id
++ WHERE q.next_ms<=$1 AND q.supplier_user=$2 AND p.status='PAID' AND p.order_type='chatgpt_topup'
++ AND p.paid_at IS NOT NULL AND p.payment_trade_no<>''
++ AND ((q.state='queued' AND d.stage='waiting' AND $3) OR (q.state='checking' AND d.stage='processing'))
++ ORDER BY q.next_ms,q.order_id LIMIT 1`, now, os.Getenv("CHEAPBUDDY_ACG_USER_ID"), os.Getenv("CHEAPBUDDY_ACG_ENABLED") == "true")
++	if err != nil {
++		return 0, err
++	}
++	defer rows.Close()
++	if !rows.Next() {
++		return 0, rows.Err()
++	}
++	var id int64
++	err = rows.Scan(&id)
++	return id, err
++}
++
++// Use the same parent-row lock order as administrator refunds. No calls to
++// the supplier or payment gateway may run inside this transaction.
++func (s *PaymentService) lockPaid(ctx context.Context, db *dbent.Client, id int64) (*dbent.PaymentOrder, error) {
++	q := paidTopupOrders(db).Where(paymentorder.IDEQ(id))
++	if paymentAuditDialect(s.entClient) == dialect.Postgres {
++		q.ForUpdate()
++	}
++	return q.Only(ctx)
++}
++
++func (s *PaymentService) claimPurchase(ctx context.Context, now time.Time) (*acgJob, error) {
++	id, err := nextPurchase(ctx, s.entClient, now.UnixMilli())
++	if err != nil || id == 0 {
++		return nil, err
++	}
++	tx, err := s.entClient.Tx(ctx)
++	if err != nil {
++		return nil, err
++	}
++	defer tx.Rollback()
++	db := tx.Client()
++	o, err := s.lockPaid(ctx, db, id)
++	if err != nil {
++		return nil, err
++	}
++	if ChatGPTTopupDelivery(o) != "code" {
++		return nil, errors.New("invalid fulfillment type")
++	}
++	rows, err := db.QueryContext(ctx, `SELECT state,request_no,shared_code,max_cost_minor,attempts,COALESCE(supplier_trade_no,'')
++ FROM chatgpt_topup_procurements WHERE order_id=$1 AND state IN ('queued','checking') AND next_ms<=$2`, id, now.UnixMilli())
++	if err != nil {
++		return nil, err
++	}
++	defer rows.Close()
++	if !rows.Next() {
++		return nil, rows.Err()
++	}
++	j := &acgJob{order: o}
++	if err = rows.Scan(&j.state, &j.request, &j.product.SharedCode, &j.product.MaxCostMinor, &j.attempts, &j.trade); err != nil {
++		return nil, err
++	}
++	if err = rows.Close(); err != nil {
++		return nil, err
++	}
++	res, err := db.ExecContext(ctx, `UPDATE chatgpt_topup_procurements SET state='checking',attempts=attempts+1,next_ms=$1
++ WHERE order_id=$2 AND attempts=$3 AND state=$4`, now.Add(2*time.Minute).UnixMilli(), id, j.attempts, j.state)
++	if err != nil {
++		return nil, err
++	}
++	if n, err := res.RowsAffected(); err != nil || n != 1 {
++		return nil, err
++	}
++	j.attempts++
++	if j.state == "queued" {
++		if err = recordACGProgress(ctx, db, id, topupWaiting, topupProcessing, 2, now); err != nil {
++			return nil, err
++		}
++	}
++	return j, tx.Commit()
++}
++
++func recordACGProgress(ctx context.Context, db *dbent.Client, id int64, previous, stage string, revision int, now time.Time) error {
++	res, err := db.ExecContext(ctx, `UPDATE chatgpt_topup_details SET stage=$1,revision=$2
++ WHERE order_id=$3 AND stage=$4 AND revision=$5`, stage, revision, id, previous, revision-1)
++	if err != nil {
++		return err
++	}
++	if n, err := res.RowsAffected(); err != nil || n != 1 {
++		return errors.New("purchase progress changed")
++	}
++	// Actor 0 denotes the fulfillment worker. It is never a valid admin ID.
++	_, err = db.ExecContext(ctx, `INSERT INTO chatgpt_topup_events(order_id,revision,stage,actor_id,occurred_ms)
++ VALUES ($1,$2,$3,0,$4)`, id, revision, stage, now.UnixMilli())
++	return err
++}
++
++func (s *PaymentService) runPurchase(ctx context.Context, c acgSupplier, j *acgJob, now time.Time) error {
++	var r acgfaka.Result
++	var err error
++	if j.state == "queued" {
++		r, err = c.Buy(ctx, j.product, j.request)
++		if errors.Is(err, acgfaka.ErrPreflight) {
++			return s.finishPurchase(ctx, j, r, "review", "preflight_failed", now)
++		}
++	} else {
++		r, err = c.Lookup(ctx, j.request)
++	}
++	if j.trade != "" && r.TradeNo != "" && j.trade != r.TradeNo {
++		return s.finishPurchase(ctx, j, acgfaka.Result{}, "review", "reference_mismatch", now)
++	}
++	if r.CostMinor > j.product.MaxCostMinor {
++		return s.finishPurchase(ctx, j, r, "review", "cost_exceeded", now)
++	}
++	if err == nil && r.Delivered && r.Code != "" && r.TradeNo != "" {
++		return s.finishPurchase(ctx, j, r, "delivered", "", now)
++	}
++	if j.attempts >= 12 {
++		return s.finishPurchase(ctx, j, r, "review", "unconfirmed", now)
++	}
++	return s.finishPurchase(ctx, j, r, "checking", "pending_confirmation", now)
++}
++
++func codeAAD(o *dbent.PaymentOrder) []byte {
++	return append(topupAssociatedData(o), []byte("/redeem-code")...)
++}
++
++func (s *PaymentService) finishPurchase(ctx context.Context, j *acgJob, r acgfaka.Result, state, issue string, now time.Time) error {
++	var ciphertext any
++	if state == "delivered" {
++		box, err := codeCipher()
++		if err != nil {
++			return err
++		}
++		ciphertext = base64.StdEncoding.EncodeToString(box.Seal(nil, nil, []byte(r.Code), codeAAD(j.order)))
++	}
++	tx, err := s.entClient.Tx(ctx)
++	if err != nil {
++		return err
++	}
++	defer tx.Rollback()
++	id := j.order.ID
++	db := tx.Client()
++	if _, err = s.lockPaid(ctx, db, id); err != nil {
++		return err
++	}
++	retry := now.Add(min(15*time.Second<<min(j.attempts, 6), 10*time.Minute)).UnixMilli()
++	res, err := db.ExecContext(ctx, `UPDATE chatgpt_topup_procurements SET state=$1,issue=$2,next_ms=$3,
++ supplier_trade_no=COALESCE(NULLIF($4,''),supplier_trade_no),cost_minor=COALESCE(NULLIF(CAST($5 AS BIGINT),0),cost_minor),ciphertext=$6
++ WHERE order_id=$7 AND attempts=$8 AND state='checking'`, state, issue, retry, r.TradeNo, r.CostMinor, ciphertext, id, j.attempts)
++	if err != nil {
++		return err
++	}
++	if n, err := res.RowsAffected(); err != nil || n != 1 {
++		return errors.New("purchase claim expired")
++	}
++	if state == "delivered" {
++		if err = recordACGProgress(ctx, db, id, topupProcessing, topupCompleted, 3, now); err != nil {
++			return err
++		}
++	}
++	return tx.Commit()
++}
++
++func (s *PaymentService) RevealTopupCode(ctx context.Context, uid, id int64) (string, error) {
++	hidden := infraerrors.NotFound("TOPUP_NOT_FOUND", "code not found")
++	if uid <= 0 || id <= 0 {
++		return "", hidden
++	}
++	tx, err := s.entClient.Tx(ctx)
++	if err != nil {
++		return "", err
++	}
++	defer tx.Rollback()
++	db := tx.Client()
++	o, err := s.lockPaid(ctx, db, id)
++	if err != nil && !dbent.IsNotFound(err) {
++		return "", err
++	}
++	if o == nil || o.UserID != uid || ChatGPTTopupDelivery(o) != "code" {
++		return "", hidden
++	}
++	rows, err := db.QueryContext(ctx, `UPDATE chatgpt_topup_procurements SET first_view_ms=COALESCE(first_view_ms,$1)
++ WHERE order_id=$2 AND state='delivered' AND EXISTS (SELECT 1 FROM chatgpt_topup_details d
++ WHERE d.order_id=chatgpt_topup_procurements.order_id AND d.stage='completed') RETURNING ciphertext`, time.Now().UnixMilli(), id)
++	if err != nil {
++		return "", err
++	}
++	defer rows.Close()
++	if !rows.Next() {
++		if err := rows.Err(); err != nil {
++			return "", err
++		}
++		return "", hidden
++	}
++	var value string
++	if err = rows.Scan(&value); err != nil {
++		return "", err
++	}
++	if err = rows.Close(); err != nil {
++		return "", err
++	}
++	box, err := codeCipher()
++	if err != nil {
++		return "", err
++	}
++	raw, err := base64.StdEncoding.DecodeString(value)
++	if err != nil || len(raw) < box.Overhead() {
++		return "", hidden
++	}
++	plain, err := box.Open(nil, nil, raw, codeAAD(o))
++	if err != nil {
++		return "", infraerrors.ServiceUnavailable("CODE_UNAVAILABLE", "delivery unavailable")
++	}
++	if err = tx.Commit(); err != nil {
++		return "", err
++	}
++	return string(plain), nil
++}
+diff --git a/backend/internal/service/payment_acg_catalog.go b/backend/internal/service/payment_acg_catalog.go
+new file mode 100644
+index 0000000..ae3ee30
+--- /dev/null
++++ b/backend/internal/service/payment_acg_catalog.go
+@@ -0,0 +1,131 @@
++package service
++
++import (
++	"context"
++	"crypto/cipher"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"os"
++	"strings"
++	"time"
++
++	dbent "github.com/Wei-Shaw/sub2api/ent"
++	"github.com/Wei-Shaw/sub2api/internal/acgfaka"
++	"github.com/Wei-Shaw/sub2api/internal/payment"
++	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
++)
++
++type acgSupplier interface {
++	Check(context.Context, acgfaka.Product) error
++	Buy(context.Context, acgfaka.Product, string) (acgfaka.Result, error)
++	Lookup(context.Context, string) (acgfaka.Result, error)
++}
++
++type acgOffer struct {
++	SharedCode   string            `json:"shared_code"`
++	MaxCostMinor int64             `json:"max_cost_minor"`
++	Instructions map[string]string `json:"instructions"`
++}
++
++func (p *acgOffer) id() string {
++	// Include the account and both sets of instructions in stale quote detection.
++	raw, _ := json.Marshal(p)
++	sum := sha256.Sum256(append(raw, os.Getenv("CHEAPBUDDY_ACG_USER_ID")...))
++	return hex.EncodeToString(sum[:16])
++}
++
++func (s *PaymentService) acgClient() (acgSupplier, error) {
++	if s.acgProvider != nil {
++		return s.acgProvider, nil
++	}
++	return acgfaka.New(os.Getenv("CHEAPBUDDY_ACG_USER_ID"), os.Getenv("CHEAPBUDDY_ACG_APP_KEY"))
++}
++
++func codeCipher() (cipher.AEAD, error) {
++	if os.Getenv("CHEAPBUDDY_ACG_CODE_KEY") == os.Getenv("CHEAPBUDDY_TOPUP_EMAIL_KEY") {
++		return nil, errors.New("missing dedicated delivery key")
++	}
++	return topupCipher("CHEAPBUDDY_ACG_CODE_KEY")
++}
++
++// A disabled mapped product must never turn into an email-based manual order.
++func (s *PaymentService) acgCatalog() (map[string]*acgOffer, error) {
++	raw := os.Getenv("CHEAPBUDDY_ACG_PRODUCTS")
++	enabled := os.Getenv("CHEAPBUDDY_ACG_ENABLED") == "true"
++	if raw == "" && !enabled {
++		return nil, nil
++	}
++	var catalog map[string]*acgOffer
++	invalid := errors.New("invalid purchase catalog")
++	if json.Unmarshal([]byte(raw), &catalog) != nil || catalog == nil || enabled && len(catalog) == 0 {
++		return nil, invalid
++	}
++	_, clientErr := s.acgClient()
++	_, keyErr := codeCipher()
++	for plan, p := range catalog {
++		if topupPlans[plan] == "" || p == nil || p.MaxCostMinor > 99999999 || len(p.Instructions) == 0 {
++			return nil, invalid
++		}
++		if !(acgfaka.Product{SharedCode: p.SharedCode, MaxCostMinor: p.MaxCostMinor}).Valid() {
++			return nil, invalid
++		}
++		for cur, notice := range p.Instructions {
++			if (cur != "CNY" && cur != "USD") || strings.TrimSpace(notice) == "" || len(notice) > 1600 {
++				return nil, invalid
++			}
++		}
++		if !enabled || clientErr != nil || keyErr != nil {
++			catalog[plan] = nil
++		}
++	}
++	return catalog, nil
++}
++
++func (s *PaymentService) preparePurchase(ctx context.Context, r *ChatGPTTopupRequest) error {
++	catalog, err := s.acgCatalog()
++	p := catalog[r.Plan]
++	if err != nil || p == nil || p.id() != r.OfferID || !r.CodeConsent {
++		return infraerrors.Conflict("TOPUP_QUOTE_UNAVAILABLE", "refresh the offer")
++	}
++	c, err := s.acgClient()
++	if err != nil || c.Check(ctx, acgfaka.Product{SharedCode: p.SharedCode, MaxCostMinor: p.MaxCostMinor}) != nil {
++		return infraerrors.ServiceUnavailable("TOPUP_STOCK_UNAVAILABLE", "redemption code temporarily unavailable")
++	}
++	r.procurement = p
++	return nil
++}
++
++func topupSnapshot(o *dbent.PaymentOrder, k string) string {
++	if o == nil || o.OrderType != payment.OrderTypeChatGPTTopup {
++		return ""
++	}
++	v, _ := o.ProviderSnapshot[k].(string)
++	return v
++}
++func ChatGPTTopupDelivery(o *dbent.PaymentOrder) string { return topupSnapshot(o, "topup_delivery") }
++func ChatGPTTopupInstructions(o *dbent.PaymentOrder) string {
++	return topupSnapshot(o, "topup_instructions")
++}
++
++func saveCodePurchase(ctx context.Context, db *dbent.Client, o *dbent.PaymentOrder, r *ChatGPTTopupRequest) error {
++	p := r.procurement
++	if p == nil || ChatGPTTopupDelivery(o) != "code" || !r.CodeConsent || p.id() != r.OfferID {
++		return errors.New("missing confirmed offer")
++	}
++	var nonce [16]byte
++	if _, err := rand.Read(nonce[:]); err != nil {
++		return err
++	}
++	if _, err := db.ExecContext(ctx, "INSERT INTO chatgpt_topup_details(order_id,consented_ms) VALUES ($1,$2)", o.ID, time.Now().UnixMilli()); err != nil {
++		return err
++	}
++	if _, err := db.ExecContext(ctx, "INSERT INTO chatgpt_topup_events(order_id,revision,stage) VALUES ($1,1,'waiting')", o.ID); err != nil {
++		return err
++	}
++	_, err := db.ExecContext(ctx, `INSERT INTO chatgpt_topup_procurements(order_id,request_no,supplier_user,shared_code,max_cost_minor,next_ms)
++ VALUES ($1,$2,$3,$4,$5,$6)`, o.ID, hex.EncodeToString(nonce[:]), os.Getenv("CHEAPBUDDY_ACG_USER_ID"), p.SharedCode, p.MaxCostMinor, time.Now().UnixMilli())
++	return err
++}
+diff --git a/backend/internal/service/payment_acg_fixture_unit.go b/backend/internal/service/payment_acg_fixture_unit.go
+new file mode 100644
+index 0000000..ead180f
+--- /dev/null
++++ b/backend/internal/service/payment_acg_fixture_unit.go
+@@ -0,0 +1,18 @@
++//go:build unit
++
++package service
++
++import (
++	"net/http"
++	"testing"
++	"time"
++
++	"github.com/Wei-Shaw/sub2api/internal/acgfaka"
++)
++
++// LocalSupplierFixture drives the payment worker synchronously from route tests.
++func (s *PaymentService) LocalSupplierFixture(t *testing.T, h http.HandlerFunc) func() error {
++	t.Helper()
++	s.acgProvider = acgfaka.NewLocalFixture(t, h)
++	return func() error { return s.processACG(t.Context(), time.Now()) }
++}
+diff --git a/backend/internal/service/payment_acg_test.go b/backend/internal/service/payment_acg_test.go
+new file mode 100644
+index 0000000..0ca2b24
+--- /dev/null
++++ b/backend/internal/service/payment_acg_test.go
+@@ -0,0 +1,396 @@
++//go:build unit
++
++package service
++
++import (
++	"context"
++	"encoding/base64"
++	"encoding/json"
++	"errors"
++	"os"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/Wei-Shaw/sub2api/internal/acgfaka"
++	"github.com/Wei-Shaw/sub2api/internal/payment"
++	"github.com/stretchr/testify/require"
++)
++
++const acgTestProducts = `{"plus":{"shared_code":"DEMO001","max_cost_minor":8800,"instructions":{"CNY":"仅测试，自行兑换","USD":"Test only. Redeem yourself."}}}`
++const testVoucher = "TST-SECRET-CB-0000001"
++
++type acgFake struct {
++	buys, lookups        int
++	checkErr, errorOnBuy error
++	pending, wrongCost   bool
++	number               string
++}
++
++func (f *acgFake) Check(ctx context.Context, p acgfaka.Product) error {
++	if p.SharedCode != "DEMO001" || p.MaxCostMinor != 8800 {
++		return errors.New("wrong product")
++	}
++	return f.checkErr
++}
++
++func (f *acgFake) Buy(ctx context.Context, p acgfaka.Product, number string) (acgfaka.Result, error) {
++	if err := f.Check(ctx, p); err != nil {
++		return acgfaka.Result{}, acgfaka.ErrPreflight
++	}
++	f.buys++
++	f.number = number
++	if f.errorOnBuy != nil {
++		return acgfaka.Result{}, f.errorOnBuy
++	}
++	cost := int64(6500)
++	if f.wrongCost {
++		return acgfaka.Result{TradeNo: "101221321", CostMinor: 9100}, errors.New("actual price changed")
++	}
++	return acgfaka.Result{TradeNo: "101221321", CostMinor: cost, Code: testVoucher, Delivered: !f.pending}, nil
++}
++
++func (f *acgFake) Lookup(_ context.Context, number string) (acgfaka.Result, error) {
++	f.lookups++
++	if f.number != number || f.pending {
++		return acgfaka.Result{}, errors.New("unknown")
++	}
++	return acgfaka.Result{TradeNo: "101221321", Code: testVoucher, Delivered: true}, nil
++}
++
++func prepareACG(t *testing.T, s *PaymentService, r ChatGPTTopupRequest) (ChatGPTTopupRequest, *acgFake) {
++	t.Helper()
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "true")
++	t.Setenv("CHEAPBUDDY_ACG_USER_ID", "123")
++	t.Setenv("CHEAPBUDDY_ACG_APP_KEY", "ABCDEFGHIJKLMNOP")
++	t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))))
++	t.Setenv("CHEAPBUDDY_ACG_PRODUCTS", acgTestProducts)
++	f := &acgFake{}
++	s.acgProvider = f
++	quotes, err := s.ChatGPTTopupQuotes(context.Background())
++	require.NoError(t, err)
++	require.NotEmpty(t, quotes)
++	q := quotes[0]
++	require.Equal(t, "code", q.Delivery)
++	require.Len(t, q.OfferID, 32)
++	require.NotEmpty(t, q.Instructions)
++	q.Instructions = ""
++	r.ChatGPTTopupQuote = q
++	r.TargetEmail = ""
++	r.TargetConsent = false
++	r.CodeConsent = true
++	return r, f
++}
++
++func payACG(t *testing.T, s *PaymentService, o *CreateOrderResponse) {
++	t.Helper()
++	n := &payment.PaymentNotification{OrderID: o.OutTradeNo, TradeNo: "external-1", Amount: 123.45, Status: payment.NotificationStatusSuccess, Metadata: map[string]string{"pid": "local"}}
++	for range 2 {
++		require.NoError(t, s.HandlePaymentNotification(context.Background(), n, payment.TypeEasyPay))
++	}
++}
++
++func TestACGOnlyPaidOwnerReceivesOneCode(t *testing.T) {
++	ctx := context.Background()
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	_, err := s.CreateChatGPTTopup(ctx, m, in)
++	require.Error(t, err)
++	for _, mutate := range []func(*ChatGPTTopupRequest){
++		func(q *ChatGPTTopupRequest) { q.CodeConsent = false },
++		func(q *ChatGPTTopupRequest) { q.TargetEmail = "no@example.invalid" },
++		func(q *ChatGPTTopupRequest) { q.OfferID = strings.Repeat("c", 32) },
++		func(q *ChatGPTTopupRequest) { q.Delivery = "other" },
++	} {
++		q := r
++		mutate(&q)
++		_, err = s.CreateChatGPTTopup(ctx, m, q)
++		require.Error(t, err)
++	}
++	f.checkErr = errors.New("stock")
++	_, err = s.CreateChatGPTTopup(ctx, m, r)
++	require.Error(t, err)
++	f.checkErr = nil
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	id := o.OrderID
++	_, err = s.CreateChatGPTTopup(ctx, m, r)
++	require.Error(t, err)
++	now := time.Now()
++	require.NoError(t, s.processACG(ctx, now))
++	require.Zero(t, f.buys)
++	_, err = s.RevealTopupCode(ctx, m.UserID, id)
++	require.Error(t, err)
++	payACG(t, s, o)
++	op := AdminTopupAction{Stage: topupProcessing, Revision: 1, Confirmed: true, OrderNo: o.OutTradeNo, Currency: r.Currency, AmountMinor: r.AmountMinor}
++	require.Error(t, s.RecordTopupAction(ctx, id, 42, op))
++	t.Setenv("CHEAPBUDDY_TOPUP_ENABLED", "false")
++	t.Setenv("CHEAPBUDDY_ACG_PRODUCTS", "{}")
++	for range 3 {
++		require.NoError(t, s.processACG(ctx, now))
++	}
++	require.Equal(t, 1, f.buys)
++	require.Len(t, f.number, 32)
++	require.Zero(t, f.lookups)
++	view, err := s.AdminTopupDetail(ctx, id)
++	require.NoError(t, err)
++	require.Equal(t, "code", view.TargetState)
++	require.Equal(t, "delivered", view.Procurement)
++	require.Equal(t, f.number, view.RequestNo)
++	require.Equal(t, int64(6500), view.SupplierCostMinor)
++	_, err = s.RevealTopupCode(ctx, m.UserID+1, id)
++	require.Error(t, err)
++	for range 2 {
++		code, err := s.RevealTopupCode(ctx, m.UserID, id)
++		require.NoError(t, err)
++		require.Equal(t, testVoucher, code)
++	}
++	progress, err := s.ChatGPTTopupUpdates(ctx, m.UserID, []int64{id}, true)
++	require.NoError(t, err)
++	item := progress.Items[id]
++	require.False(t, item.NeedsTarget)
++	require.Equal(t, "delivered", item.Procurement)
++	require.Equal(t, "completed", item.Stage)
++	require.Len(t, item.Events, 3)
++	raw, _ := json.Marshal([]any{progress, view, s.entClient.PaymentOrder.GetX(ctx, id)})
++	require.NotContains(t, string(raw), testVoucher)
++	op.Stage = topupRefunded
++	op.Revision = 3
++	op.Refund = &TopupRefund{Channel: "alipay", Reference: "external-refund-1", Reason: "requested"}
++	require.NoError(t, s.RecordTopupAction(ctx, id, 42, op))
++	_, err = s.RevealTopupCode(ctx, m.UserID, id)
++	require.Error(t, err)
++	require.NoError(t, s.processACG(ctx, now.Add(time.Hour)))
++	require.Equal(t, 1, f.buys)
++}
++
++func TestACGUnknownOutcomeOnlyQueriesOriginal(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	f.errorOnBuy = context.DeadlineExceeded
++	ctx := context.Background()
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	now := time.Now()
++	require.NoError(t, s.processACG(ctx, now))
++	v, err := s.AdminTopupDetail(ctx, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, "checking", v.Procurement)
++	op := AdminTopupAction{Stage: topupRefunded, Revision: 2, Confirmed: true, OrderNo: o.OutTradeNo, Currency: r.Currency, AmountMinor: r.AmountMinor, Refund: &TopupRefund{Channel: "alipay", Reference: "refund-1", Reason: "other", Note: "verification"}}
++	require.Error(t, s.RecordTopupAction(ctx, o.OrderID, 42, op))
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "false")
++	require.NoError(t, s.processACG(ctx, now.Add(10*time.Minute)))
++	require.Equal(t, 1, f.buys)
++	require.Equal(t, 1, f.lookups)
++	code, err := s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, testVoucher, code)
++}
++
++func TestACGManualOrdersNeverPurchased(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	o, err := s.CreateChatGPTTopup(context.Background(), m, in)
++	require.NoError(t, err)
++	_, f := prepareACG(t, s, in)
++	payACG(t, s, o)
++	require.NoError(t, s.processACG(context.Background(), time.Now()))
++	require.Zero(t, f.buys)
++}
++
++func TestACGWorkerSkipsShortBudgetAndPausedQueue(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	ctx := t.Context()
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	short, cancel := context.WithTimeout(ctx, time.Second)
++	defer cancel()
++	require.NoError(t, s.processACG(short, time.Now()))
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "false")
++	require.NoError(t, s.processACG(ctx, time.Now()))
++	require.Zero(t, f.buys)
++	v, err := s.AdminTopupDetail(ctx, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, "queued", v.Procurement)
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "true")
++	require.NoError(t, s.processACG(ctx, time.Now()))
++	require.Equal(t, 1, f.buys)
++}
++
++func TestACGLeaseExpiresIntoLookupOnly(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	ctx := t.Context()
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	now := time.Now()
++	first, err := s.claimPurchase(ctx, now)
++	require.NoError(t, err)
++	require.NotNil(t, first)
++	second, err := s.claimPurchase(ctx, now)
++	require.NoError(t, err)
++	require.Nil(t, second)
++	require.NoError(t, s.processACG(ctx, now.Add(3*time.Minute)))
++	require.Zero(t, f.buys)
++	require.Equal(t, 1, f.lookups)
++	require.Error(t, s.finishPurchase(ctx, first, acgfaka.Result{}, "review", "unconfirmed", now))
++	view, err := s.AdminTopupDetail(ctx, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, "checking", view.Procurement)
++	require.Equal(t, first.request, view.RequestNo)
++}
++
++func testACGClaims(t *testing.T, s *PaymentService, m CreateOrderRequest, in ChatGPTTopupRequest) {
++	r, f := prepareACG(t, s, in)
++	ctx := context.Background()
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	var group sync.WaitGroup
++	errs := make([]error, 5)
++	for i := range errs {
++		group.Add(1)
++		go func() { defer group.Done(); errs[i] = s.processACG(ctx, time.Now()) }()
++	}
++	group.Wait()
++	for _, err := range errs {
++		require.NoError(t, err)
++	}
++	require.Equal(t, 1, f.buys)
++	code, err := s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, testVoucher, code)
++}
++
++func TestACGExceptionsStopDelivery(t *testing.T) {
++	for _, kind := range []string{"preflight_failed", "cost_exceeded", "unconfirmed", "queued_refund"} {
++		t.Run(kind, func(t *testing.T) {
++			s, m, in := newTopupTest(t, nil)
++			r, f := prepareACG(t, s, in)
++			ctx := t.Context()
++			o, err := s.CreateChatGPTTopup(ctx, m, r)
++			require.NoError(t, err)
++			payACG(t, s, o)
++			wantBuys := 1
++			switch kind {
++			case "preflight_failed":
++				f.checkErr = errors.New("unavailable")
++				wantBuys = 0
++			case "cost_exceeded":
++				f.wrongCost = true
++			case "unconfirmed":
++				f.pending = true
++			case "queued_refund":
++				wantBuys = 0
++				op := AdminTopupAction{Stage: topupRefunded, Revision: 1, Confirmed: true, OrderNo: o.OutTradeNo, Currency: r.Currency, AmountMinor: r.AmountMinor, Refund: &TopupRefund{Channel: "alipay", Reference: "verified-refund", Reason: "requested"}}
++				require.NoError(t, s.RecordTopupAction(ctx, o.OrderID, 42, op))
++			}
++			for n := range 14 {
++				require.NoError(t, s.processACG(ctx, time.Now().Add(time.Duration(n)*time.Hour)))
++			}
++			v, err := s.AdminTopupDetail(ctx, o.OrderID)
++			require.NoError(t, err)
++			if kind == "queued_refund" {
++				require.Equal(t, "refunded", v.Procurement)
++			} else {
++				require.Equal(t, "review", v.Procurement)
++				require.Equal(t, kind, v.ProcurementIssue)
++			}
++			require.Equal(t, wantBuys, f.buys)
++			if kind == "cost_exceeded" {
++				require.EqualValues(t, 9100, v.SupplierCostMinor)
++				require.Zero(t, f.lookups)
++			}
++			if kind == "unconfirmed" {
++				require.Equal(t, 11, f.lookups)
++			}
++			code, err := s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++			require.Error(t, err)
++			require.Empty(t, code)
++		})
++	}
++}
++
++func TestACGCatalogFailsClosed(t *testing.T) {
++	s, _, in := newTopupTest(t, nil)
++	_, _ = prepareACG(t, s, in)
++	s.acgProvider = nil
++	for _, setting := range []struct{ k, v string }{
++		{"CHEAPBUDDY_ACG_ENABLED", "false"}, {"CHEAPBUDDY_ACG_CODE_KEY", "broken"},
++		{"CHEAPBUDDY_ACG_APP_KEY", ""}, {"CHEAPBUDDY_ACG_PRODUCTS", "null"},
++		{"CHEAPBUDDY_ACG_PRODUCTS", strings.Replace(acgTestProducts, "8800", "-5", 1)},
++		{"CHEAPBUDDY_ACG_PRODUCTS", strings.Replace(acgTestProducts, "CNY", "EUR", 1)},
++		{"CHEAPBUDDY_ACG_PRODUCTS", strings.Replace(acgTestProducts, "DEMO001", "bad sku", 1)},
++	} {
++		t.Run(setting.k, func(t *testing.T) {
++			t.Setenv(setting.k, setting.v)
++			qs, err := s.ChatGPTTopupQuotes(t.Context())
++			require.NoError(t, err)
++			for _, q := range qs {
++				require.NotEqual(t, "plus", q.Plan)
++			}
++		})
++	}
++}
++
++func TestACGDeliveryRequiresOriginalKeyAndIntactCiphertext(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	ctx := t.Context()
++	t.Setenv("CHEAPBUDDY_TOPUP_EMAIL_KEY", "")
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	key := os.Getenv("CHEAPBUDDY_ACG_CODE_KEY")
++	t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", "broken")
++	require.Error(t, s.processACG(ctx, time.Now()))
++	require.Zero(t, f.buys)
++	t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", key)
++	require.NoError(t, s.processACG(ctx, time.Now()))
++	order := s.entClient.PaymentOrder.GetX(ctx, o.OrderID)
++	require.Equal(t, "仅测试，自行兑换", ChatGPTTopupInstructions(order))
++	require.Empty(t, ChatGPTTopupInstructions(nil))
++	_, err = s.RevealTopupCode(ctx, 0, o.OrderID)
++	require.Error(t, err)
++	for _, invalid := range []string{"bad", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32)))} {
++		t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", invalid)
++		value, err := s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++		require.Error(t, err)
++		require.Empty(t, value)
++	}
++	t.Setenv("CHEAPBUDDY_ACG_CODE_KEY", key)
++	value, err := s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, testVoucher, value)
++	_, err = s.entClient.ExecContext(ctx, "UPDATE chatgpt_topup_procurements SET ciphertext='truncated' WHERE order_id=$1", o.OrderID)
++	require.NoError(t, err)
++	value, err = s.RevealTopupCode(ctx, m.UserID, o.OrderID)
++	require.Error(t, err)
++	require.Empty(t, value)
++	require.Equal(t, 1, f.buys)
++}
++
++func TestACGTradeMismatchStopsLookup(t *testing.T) {
++	s, m, in := newTopupTest(t, nil)
++	r, f := prepareACG(t, s, in)
++	ctx := t.Context()
++	o, err := s.CreateChatGPTTopup(ctx, m, r)
++	require.NoError(t, err)
++	payACG(t, s, o)
++	f.pending = true
++	now := time.Now()
++	require.NoError(t, s.processACG(ctx, now))
++	_, err = s.entClient.ExecContext(ctx, "UPDATE chatgpt_topup_procurements SET supplier_trade_no='other' WHERE order_id=$1", o.OrderID)
++	require.NoError(t, err)
++	f.pending = false
++	require.NoError(t, s.processACG(ctx, now.Add(time.Hour)))
++	view, err := s.AdminTopupDetail(ctx, o.OrderID)
++	require.NoError(t, err)
++	require.Equal(t, "review", view.Procurement)
++	require.Equal(t, "reference_mismatch", view.ProcurementIssue)
++	require.Equal(t, 1, f.buys)
++}
 diff --git a/backend/internal/service/payment_chatgpt_topup.go b/backend/internal/service/payment_chatgpt_topup.go
 new file mode 100644
-index 0000000..4212049
+index 0000000..2a0ee3f
 --- /dev/null
 +++ b/backend/internal/service/payment_chatgpt_topup.go
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,355 @@
 +package service
 +
 +import (
@@ -2853,21 +4713,26 @@ index 0000000..4212049
 +	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 +)
 +
-+// This product has no wallet credit, subscription plan ID or automatic fulfillment.
++// External fulfillment never credits the API wallet or grants a local plan.
 +var topupPlans = map[string]string{"plus": "Plus", "pro100": "Pro 100", "pro200": "Pro 200", "pro500": "Pro 500"}
 +
 +// Quote only known products, in the same order for both currencies.
 +var topupPlanIDs = slices.Sorted(maps.Keys(topupPlans))
 +
 +type ChatGPTTopupQuote struct {
-+	Plan        string `json:"plan"`
-+	Currency    string `json:"currency"`
-+	PaymentType string `json:"payment_type"`
-+	AmountMinor int64  `json:"amount_minor"`
++	Delivery     string `json:"delivery,omitempty"`
++	OfferID      string `json:"offer_id,omitempty"`
++	Instructions string `json:"instructions,omitempty"`
++	Plan         string `json:"plan"`
++	Currency     string `json:"currency"`
++	PaymentType  string `json:"payment_type"`
++	AmountMinor  int64  `json:"amount_minor"`
 +}
 +
 +type ChatGPTTopupRequest struct {
 +	ChatGPTTopupQuote
++	CodeConsent   bool `json:"code_consent,omitempty"`
++	procurement   *acgOffer
 +	RequestID     string `json:"request_id"`
 +	ReturnURL     string `json:"return_url"`
 +	TargetEmail   string `json:"target_email"`
@@ -2890,9 +4755,11 @@ index 0000000..4212049
 +	if !cfg.Enabled || os.Getenv("CHEAPBUDDY_TOPUP_ENABLED") != "true" {
 +		return quotes, nil
 +	}
-+	if _, err := topupTargetCipher(); err != nil {
++	catalog, err := s.acgCatalog()
++	if err != nil {
 +		return quotes, nil
 +	}
++	_, manualErr := topupTargetCipher()
 +	var prices map[string]map[string]int64
 +	if err := json.Unmarshal([]byte(os.Getenv("CHEAPBUDDY_TOPUP_PRICES")), &prices); err != nil || len(prices) == 0 {
 +		return quotes, nil
@@ -2933,7 +4800,16 @@ index 0000000..4212049
 +				if amount < limit.SingleMin || (limit.SingleMax > 0 && amount > limit.SingleMax) {
 +					continue
 +				}
-+				quotes = append(quotes, ChatGPTTopupQuote{Plan: plan, Currency: currency, PaymentType: limit.PaymentType, AmountMinor: minor})
++				q := ChatGPTTopupQuote{Plan: plan, Currency: currency, PaymentType: limit.PaymentType, AmountMinor: minor}
++				if product, mapped := catalog[plan]; mapped {
++					if product == nil || product.Instructions[currency] == "" {
++						break
++					}
++					q.Delivery, q.OfferID, q.Instructions = "code", product.id(), product.Instructions[currency]
++				} else if manualErr != nil {
++					break
++				}
++				quotes = append(quotes, q)
 +				break
 +			}
 +		}
@@ -2962,7 +4838,11 @@ index 0000000..4212049
 +	if meta.UserID <= 0 || !validTopupID(input.RequestID) || topupPlans[input.Plan] == "" {
 +		return nil, infraerrors.BadRequest("INVALID_TOPUP", "invalid subscription request")
 +	}
-+	if !input.TargetConsent || !validTopupTarget(input.TargetEmail) {
++	if input.Delivery == "code" {
++		if !input.CodeConsent || input.TargetEmail != "" || input.TargetConsent || !validTopupID(input.OfferID) || input.Instructions != "" {
++			return nil, infraerrors.BadRequest("INVALID_CODE_ORDER", "confirm the redemption terms")
++		}
++	} else if input.Delivery != "" || input.CodeConsent || input.OfferID != "" || input.Instructions != "" || !input.TargetConsent || !validTopupTarget(input.TargetEmail) {
 +		return nil, infraerrors.BadRequest("INVALID_TOPUP_TARGET", "confirm the target email and consent")
 +	}
 +	returnURL, err := CanonicalizeReturnURL(input.ReturnURL, meta.SrcHost, meta.SrcURL)
@@ -2985,7 +4865,15 @@ index 0000000..4212049
 +		return err
 +	}
 +	for _, quote := range quotes {
++		instructions := quote.Instructions
++		quote.Instructions = ""
 +		if quote == req.topup.ChatGPTTopupQuote {
++			if quote.Delivery == "code" {
++				if err := s.preparePurchase(ctx, req.topup); err != nil {
++					return err
++				}
++				req.topup.Instructions = instructions
++			}
 +			req.Amount = float64(quote.AmountMinor) / 100
 +			return nil
 +		}
@@ -3126,7 +5014,8 @@ index 0000000..4212049
 +		return nil, err
 +	}
 +	if !slices.ContainsFunc(quotes, func(q ChatGPTTopupQuote) bool {
-+		return q.Plan == ChatGPTTopupPlan(o) && q.Currency == PaymentOrderCurrency(o) && q.PaymentType == o.PaymentType
++		return q.Plan == ChatGPTTopupPlan(o) && q.Currency == PaymentOrderCurrency(o) && q.PaymentType == o.PaymentType &&
++			q.Delivery == ChatGPTTopupDelivery(o) && q.OfferID == topupSnapshot(o, "topup_offer")
 +	}) {
 +		return nil, infraerrors.Conflict("TOPUP_NOT_PAYABLE", "payment method is unavailable")
 +	}
@@ -3155,10 +5044,10 @@ index 0000000..4212049
 +}
 diff --git a/backend/internal/service/payment_chatgpt_topup_postgres_test.go b/backend/internal/service/payment_chatgpt_topup_postgres_test.go
 new file mode 100644
-index 0000000..7000435
+index 0000000..392c2cd
 --- /dev/null
 +++ b/backend/internal/service/payment_chatgpt_topup_postgres_test.go
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,170 @@
 +//go:build unit
 +
 +package service
@@ -3187,11 +5076,23 @@ index 0000000..7000435
 +// Exercise the row lock with distinct requests on a disposable local cluster.
 +// No external DSN or existing application database is accepted.
 +func TestChatGPTTopupPostgresTabs(t *testing.T) {
++	db := newTopupPostgres(t)
++	s, meta, input := newTopupWithDB(t, db, nil)
++	testPostgresTabs(t, db, s, meta, input)
++}
++
++func TestACGPostgresClaims(t *testing.T) {
++	s, meta, input := newTopupWithDB(t, newTopupPostgres(t), nil)
++	testACGClaims(t, s, meta, input)
++}
++
++func newTopupPostgres(t *testing.T) *dbent.Client {
++	t.Helper()
 +	socket := os.Getenv("CHEAPBUDDY_TOPUP_TEST_PG_SOCKET")
 +	if socket == "" {
 +		t.Skip("optional local PostgreSQL fixture")
 +	}
-+	require.True(t, filepath.IsAbs(socket))
++	require.True(t, filepath.IsAbs(socket) || socket == "127.0.0.1")
 +	params := url.Values{"host": {socket}, "port": {"18599"}, "sslmode": {"disable"}, "connect_timeout": {"5"}}
 +	open := func(name string) *sql.DB {
 +		db, err := sql.Open("postgres", "postgres://topup_local@/"+name+"?"+params.Encode())
@@ -3207,8 +5108,10 @@ index 0000000..7000435
 +	t.Cleanup(func() { _, err := admin.Exec("DROP DATABASE " + name); require.NoError(t, err) })
 +	db := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(entsql.OpenDB(dialect.Postgres, open(name)))))
 +	t.Cleanup(func() { _ = db.Close() })
-+	s, meta, input := newTopupWithDB(t, db, nil)
++	return db
++}
 +
++func testPostgresTabs(t *testing.T, db *dbent.Client, s *PaymentService, meta CreateOrderRequest, input ChatGPTTopupRequest) {
 +	const tabs = 8
 +	initial := make(chan struct{})
 +	results := make([]error, tabs)
@@ -3317,10 +5220,10 @@ index 0000000..7000435
 +}
 diff --git a/backend/internal/service/payment_chatgpt_topup_test.go b/backend/internal/service/payment_chatgpt_topup_test.go
 new file mode 100644
-index 0000000..3aaeba5
+index 0000000..999d4ce
 --- /dev/null
 +++ b/backend/internal/service/payment_chatgpt_topup_test.go
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,469 @@
 +//go:build unit
 +
 +package service
@@ -3363,7 +5266,7 @@ index 0000000..3aaeba5
 +
 +func newTopupWithDB(t *testing.T, db *dbent.Client, handler http.HandlerFunc) (*PaymentService, CreateOrderRequest, ChatGPTTopupRequest) {
 +	t.Helper()
-+	for _, name := range []string{"249_chatgpt_topup_fulfillment.sql", "250_chatgpt_topup_refunds.sql"} {
++	for _, name := range []string{"254_chatgpt_topup_fulfillment.sql", "255_chatgpt_topup_refunds.sql", "256_chatgpt_topup_procurements.sql"} {
 +		schema, err := migrations.FS.ReadFile(name)
 +		require.NoError(t, err)
 +		_, err = db.ExecContext(context.Background(), string(schema))
@@ -3374,6 +5277,8 @@ index 0000000..3aaeba5
 +	require.NoError(t, err)
 +	t.Setenv("CHEAPBUDDY_TOPUP_EMAIL_KEY", base64.StdEncoding.EncodeToString(key))
 +	t.Setenv("CHEAPBUDDY_TOPUP_ENABLED", "true")
++	t.Setenv("CHEAPBUDDY_ACG_ENABLED", "false")
++	t.Setenv("CHEAPBUDDY_ACG_PRODUCTS", "")
 +	t.Setenv("CHEAPBUDDY_TOPUP_PRICES", testQuoteJSON)
 +	t.Setenv("EASYPAY_MAINTENANCE_ENABLED", "false")
 +	t.Setenv("EASYPAY_RECONCILIATION_MAX_ORDER_ID", "")
@@ -3398,7 +5303,7 @@ index 0000000..3aaeba5
 +	add("easypay", "alipay", map[string]string{"pid": "local", "pkey": t.Name(), "apiBase": server.URL, "returnUrl": server.URL, "notifyUrl": server.URL})
 +	add("stripe", "card", map[string]string{"currency": "USD", "secretKey": t.Name(), "publishableKey": "pk_test_local", "webhookSecret": t.Name()})
 +	s := NewPaymentService(db, payment.NewRegistry(), newWebhookProviderTestLoadBalancer(db), nil, nil, cfg, topupUserRepo{}, nil, nil)
-+	return s, CreateOrderRequest{UserID: u.ID, SrcHost: "localhost", ClientIP: "127.0.0.1"}, ChatGPTTopupRequest{ChatGPTTopupQuote: ChatGPTTopupQuote{"plus", "CNY", "alipay", 12345}, RequestID: strings.Repeat("a", 32), TargetEmail: "target+one@example.invalid", TargetConsent: true, ReturnURL: "http://localhost/payment/result"}
++	return s, CreateOrderRequest{UserID: u.ID, SrcHost: "localhost", ClientIP: "127.0.0.1"}, ChatGPTTopupRequest{ChatGPTTopupQuote: ChatGPTTopupQuote{Plan: "plus", Currency: "CNY", PaymentType: "alipay", AmountMinor: 12345}, RequestID: strings.Repeat("a", 32), TargetEmail: "target+one@example.invalid", TargetConsent: true, ReturnURL: "http://localhost/payment/result"}
 +}
 +
 +func TestChatGPTTopupCatalog(t *testing.T) {
@@ -3406,11 +5311,11 @@ index 0000000..3aaeba5
 +	ctx := context.Background()
 +	quotes, err := s.ChatGPTTopupQuotes(ctx)
 +	require.NoError(t, err)
-+	require.Equal(t, []ChatGPTTopupQuote{r.ChatGPTTopupQuote, {"pro100", "CNY", "alipay", 80000}, {"plus", "USD", "stripe", 2575}, {"pro200", "USD", "stripe", 25050}}, quotes)
++	require.Equal(t, []ChatGPTTopupQuote{r.ChatGPTTopupQuote, {Plan: "pro100", Currency: "CNY", PaymentType: "alipay", AmountMinor: 80000}, {Plan: "plus", Currency: "USD", PaymentType: "stripe", AmountMinor: 2575}, {Plan: "pro200", Currency: "USD", PaymentType: "stripe", AmountMinor: 25050}}, quotes)
 +	for _, test := range []ChatGPTTopupQuote{
-+		{"unknown", "CNY", "alipay", 300}, {"plus", "CNY", "wxpay", 12345}, {"plus", "USD", "alipay", 12345},
-+		{"pro500", "CNY", "alipay", 320000}, {"pro500", "USD", "stripe", 47700},
-+		{"plus", "CNY", "stripe", 12345}, {"plus", "CNY", "alipay", 12344}, {"pro200", "CNY", "alipay", 0},
++		{Plan: "unknown", Currency: "CNY", PaymentType: "alipay", AmountMinor: 300}, {Plan: "plus", Currency: "CNY", PaymentType: "wxpay", AmountMinor: 12345}, {Plan: "plus", Currency: "USD", PaymentType: "alipay", AmountMinor: 12345},
++		{Plan: "pro500", Currency: "CNY", PaymentType: "alipay", AmountMinor: 320000}, {Plan: "pro500", Currency: "USD", PaymentType: "stripe", AmountMinor: 47700},
++		{Plan: "plus", Currency: "CNY", PaymentType: "stripe", AmountMinor: 12345}, {Plan: "plus", Currency: "CNY", PaymentType: "alipay", AmountMinor: 12344}, {Plan: "pro200", Currency: "CNY", PaymentType: "alipay", AmountMinor: 0},
 +	} {
 +		input := r
 +		input.ChatGPTTopupQuote = test
@@ -3440,7 +5345,7 @@ index 0000000..3aaeba5
 +	cfg.values[SettingMinRechargeAmount] = "20"
 +	quotes, err = s.ChatGPTTopupQuotes(ctx)
 +	require.NoError(t, err)
-+	require.Equal(t, []ChatGPTTopupQuote{{"plus", "USD", "stripe", 2575}}, quotes)
++	require.Equal(t, []ChatGPTTopupQuote{{Plan: "plus", Currency: "USD", PaymentType: "stripe", AmountMinor: 2575}}, quotes)
 +	cfg.values[SettingPaymentEnabled] = "false"
 +	quotes, err = s.ChatGPTTopupQuotes(ctx)
 +	require.NoError(t, err)
@@ -3452,8 +5357,8 @@ index 0000000..3aaeba5
 +	s, meta, input := newTopupTest(t, nil)
 +	ctx := context.Background()
 +	t.Setenv("CHEAPBUDDY_TOPUP_PRICES", `{"CNY":{"pro500":320000},"USD":{"pro500":47700}}`)
-+	cny := ChatGPTTopupQuote{"pro500", "CNY", "alipay", 320000}
-+	usd := ChatGPTTopupQuote{"pro500", "USD", "stripe", 47700}
++	cny := ChatGPTTopupQuote{Plan: "pro500", Currency: "CNY", PaymentType: "alipay", AmountMinor: 320000}
++	usd := ChatGPTTopupQuote{Plan: "pro500", Currency: "USD", PaymentType: "stripe", AmountMinor: 47700}
 +	settings := s.configService.settingRepo.(*paymentConfigSettingRepoStub).values
 +	settings[SettingMaxRechargeAmount] = "3200"
 +	quotes, err := s.ChatGPTTopupQuotes(ctx)
@@ -3507,7 +5412,7 @@ index 0000000..3aaeba5
 +		}
 +		q := input
 +		if tc.currency == "USD" {
-+			q.ChatGPTTopupQuote = ChatGPTTopupQuote{"plus", "USD", "stripe", 2575}
++			q.ChatGPTTopupQuote = ChatGPTTopupQuote{Plan: "plus", Currency: "USD", PaymentType: "stripe", AmountMinor: 2575}
 +		}
 +		_, err = s.CreateChatGPTTopup(ctx, meta, q)
 +		require.Equal(t, "TOPUP_QUOTE_UNAVAILABLE", infraerrors.Reason(err), tc.field)
@@ -3552,9 +5457,9 @@ index 0000000..3aaeba5
 +	instances.UpdateOne(stripe).SetSupportedTypes("wxpay").SaveX(ctx)
 +	quotes, err := s.ChatGPTTopupQuotes(ctx)
 +	require.NoError(t, err)
-+	require.Equal(t, []ChatGPTTopupQuote{r.ChatGPTTopupQuote, {"pro100", "CNY", "alipay", 80000}}, quotes)
++	require.Equal(t, []ChatGPTTopupQuote{r.ChatGPTTopupQuote, {Plan: "pro100", Currency: "CNY", PaymentType: "alipay", AmountMinor: 80000}}, quotes)
 +	usd := r
-+	usd.ChatGPTTopupQuote = ChatGPTTopupQuote{"plus", "USD", "stripe", 2575}
++	usd.ChatGPTTopupQuote = ChatGPTTopupQuote{Plan: "plus", Currency: "USD", PaymentType: "stripe", AmountMinor: 2575}
 +	_, err = s.CreateChatGPTTopup(ctx, meta, usd)
 +	require.Equal(t, "TOPUP_QUOTE_UNAVAILABLE", infraerrors.Reason(err))
 +
@@ -3860,7 +5765,7 @@ index b4d8f2b..5fcbe23 100644
  }
  
 diff --git a/backend/internal/service/payment_fulfillment.go b/backend/internal/service/payment_fulfillment.go
-index de60d83..e9fbb1f 100644
+index 5c86f29..d5c6d98 100644
 --- a/backend/internal/service/payment_fulfillment.go
 +++ b/backend/internal/service/payment_fulfillment.go
 @@ -50,14 +50,14 @@ func (s *PaymentService) HandlePaymentNotification(ctx context.Context, n *payme
@@ -3918,7 +5823,7 @@ index de60d83..e9fbb1f 100644
  		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": o.PayAmount, "paid": paid, "tradeNo": tradeNo})
  		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
  	}
-@@ -253,6 +266,9 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
+@@ -237,6 +250,9 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
  		return fmt.Errorf("get order: %w", err)
  	}
  	switch o.OrderType {
@@ -3928,7 +5833,7 @@ index de60d83..e9fbb1f 100644
  	case payment.OrderTypeSubscription:
  		return s.ExecuteSubscriptionFulfillment(ctx, oid)
  	case payment.OrderTypeBalance:
-@@ -598,7 +614,7 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
+@@ -582,7 +598,7 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
  	if o.Status != OrderStatusPaid && o.Status != OrderStatusFailed && o.Status != OrderStatusRecharging {
  		return infraerrors.BadRequest("INVALID_STATUS", "order cannot fulfill in status "+o.Status)
  	}
@@ -3938,7 +5843,7 @@ index de60d83..e9fbb1f 100644
  	}
  	lease, err := s.acquirePaymentFulfillmentLease(ctx, o)
 diff --git a/backend/internal/service/payment_order.go b/backend/internal/service/payment_order.go
-index 2f09730..562737d 100644
+index 2f09730..e41310f 100644
 --- a/backend/internal/service/payment_order.go
 +++ b/backend/internal/service/payment_order.go
 @@ -29,6 +29,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
@@ -4116,18 +6021,23 @@ index 2f09730..562737d 100644
  	if err != nil {
  		return fmt.Errorf("count pending orders: %w", err)
  	}
-@@ -285,6 +346,10 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
+@@ -285,6 +346,15 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
  
  	snapshot := map[string]any{}
  	snapshot["schema_version"] = 2
 +	if req.topup != nil {
 +		snapshot["topup_plan"] = req.topup.Plan
++		if req.topup.Delivery == "code" {
++			snapshot["topup_delivery"] = "code"
++			snapshot["topup_offer"] = req.topup.OfferID
++			snapshot["topup_instructions"] = req.topup.Instructions
++		}
 +		snapshot["currency"] = req.topup.Currency
 +	}
  
  	instanceID := strings.TrimSpace(sel.InstanceID)
  	if instanceID != "" {
-@@ -351,7 +416,7 @@ func (s *PaymentService) checkDailyLimitWithLedger(ctx context.Context, tx *dben
+@@ -351,7 +421,7 @@ func (s *PaymentService) checkDailyLimitWithLedger(ctx context.Context, tx *dben
  		return nil
  	}
  	ts := psStartOfDayUTC(time.Now())
@@ -4136,12 +6046,15 @@ index 2f09730..562737d 100644
  	if err != nil {
  		return fmt.Errorf("query daily usage: %w", err)
  	}
-@@ -448,13 +513,24 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
+@@ -448,13 +518,27 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
  			WithMetadata(map[string]string{"provider": sel.ProviderKey, "instance_id": sel.InstanceID})
  	}
  	subject := s.buildPaymentSubject(plan, limitAmount, cfg, sel)
 +	if req.topup != nil {
 +		subject = "ChatGPT " + topupPlans[req.topup.Plan] + " (1 month)"
++		if req.topup.Delivery == "code" {
++			subject = "ChatGPT " + topupPlans[req.topup.Plan] + " redemption code"
++		}
 +	}
  	outTradeNo := order.OutTradeNo
  	canonicalReturnURL, err := CanonicalizeReturnURL(req.ReturnURL, req.SrcHost, req.SrcURL)
@@ -4162,7 +6075,7 @@ index 2f09730..562737d 100644
  		if canonicalReturnURL != "" && resume.isSigningConfigured() {
  			resumeToken, err = resume.CreateToken(ResumeTokenClaims{
  				OrderID:            order.ID,
-@@ -480,6 +556,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
+@@ -480,6 +564,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
  		IsMobile:    req.IsMobile,
  		ReturnURL:   providerReturnURL,
  	}, sel, outTradeNo, payAmountStr, subject)
@@ -4172,7 +6085,17 @@ index 2f09730..562737d 100644
  	providerReq.AlipayMobilePrecreate = shouldUseAlipayMobilePrecreate(req, cfg, sel)
  	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
  	pr, err := prov.CreatePayment(ctx, providerReq)
-@@ -502,7 +581,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
+@@ -491,6 +578,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
+ 		}
+ 		return nil, classifyCreatePaymentError(req, sel.ProviderKey, err)
+ 	}
++	if req.topup != nil && req.PaymentType == payment.TypeStripe && (pr == nil || !strings.HasPrefix(pr.TradeNo, "pi_")) {
++		return nil, infraerrors.ServiceUnavailable("TOPUP_PROVIDER_UNAVAILABLE", "missing payment intent")
++	}
+ 	sanitizeCreatePaymentResponseDetails(pr)
+ 	_, err = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+ 		SetNillablePaymentTradeNo(psNilIfEmpty(pr.TradeNo)).
+@@ -502,7 +592,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
  	if err != nil {
  		return nil, fmt.Errorf("update order with payment details: %w", err)
  	}
@@ -4181,7 +6104,7 @@ index 2f09730..562737d 100644
  		"paymentAmount":  req.Amount,
  		"creditedAmount": order.Amount,
  		"bonusAmount":    order.BonusAmount,
-@@ -510,7 +589,13 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
+@@ -510,7 +600,13 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
  		"paymentType":    req.PaymentType,
  		"orderType":      req.OrderType,
  		"paymentSource":  NormalizePaymentSource(req.PaymentSource),
@@ -4196,7 +6119,7 @@ index 2f09730..562737d 100644
  	resultType := pr.ResultType
  	if resultType == "" {
  		resultType = payment.CreatePaymentResultOrderCreated
-@@ -869,8 +954,17 @@ func (s *PaymentService) GetOrder(ctx context.Context, orderID, userID int64) (*
+@@ -869,8 +965,17 @@ func (s *PaymentService) GetOrder(ctx context.Context, orderID, userID int64) (*
  	return o, nil
  }
  
@@ -4216,7 +6139,7 @@ index 2f09730..562737d 100644
  	if err != nil {
  		return nil, infraerrors.NotFound("NOT_FOUND", "order not found")
  	}
-@@ -884,6 +978,8 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
+@@ -884,6 +989,8 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
  	}
  	if p.OrderType != "" {
  		q = q.Where(paymentorder.OrderTypeEQ(p.OrderType))
@@ -4225,7 +6148,7 @@ index 2f09730..562737d 100644
  	}
  	if p.PaymentType != "" {
  		q = q.Where(paymentorder.PaymentTypeEQ(p.PaymentType))
-@@ -901,8 +997,8 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
+@@ -901,8 +1008,8 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
  }
  
  // AdminListOrders returns a paginated list of orders. If userID > 0, filters by user.
@@ -4237,10 +6160,10 @@ index 2f09730..562737d 100644
  		q = q.Where(paymentorder.UserIDEQ(userID))
  	}
 diff --git a/backend/internal/service/payment_order_expiry_service.go b/backend/internal/service/payment_order_expiry_service.go
-index b156d99..526d8f8 100644
+index b156d99..da0644c 100644
 --- a/backend/internal/service/payment_order_expiry_service.go
 +++ b/backend/internal/service/payment_order_expiry_service.go
-@@ -58,17 +58,24 @@ func (s *PaymentOrderExpiryService) Start() {
+@@ -58,17 +58,33 @@ func (s *PaymentOrderExpiryService) Start() {
  	if s == nil || s.paymentSvc == nil || s.interval <= 0 {
  		return
  	}
@@ -4248,6 +6171,15 @@ index b156d99..526d8f8 100644
 +	// A slow SMTP service must not delay the existing payment reconciliation
 +	// cycle. Both workers stop with the payment service.
 +	s.startWorker(s.runTopupOnce)
++	s.startWorker(s.runPurchases)
++}
++
++func (s *PaymentOrderExpiryService) runPurchases() {
++	ctx, cancel := context.WithTimeout(context.Background(), expiryCheckTimeout)
++	defer cancel()
++	if err := s.paymentSvc.processACG(ctx, time.Now()); err != nil {
++		slog.Warn("ACG purchase reconciliation deferred")
++	}
 +}
 +
 +func (s *PaymentOrderExpiryService) startWorker(run func()) {
@@ -4267,7 +6199,7 @@ index b156d99..526d8f8 100644
  			case <-s.stopCh:
  				return
  			}
-@@ -123,3 +130,23 @@ func (s *PaymentOrderExpiryService) runOnce() {
+@@ -123,3 +139,23 @@ func (s *PaymentOrderExpiryService) runOnce() {
  		slog.Info("[PaymentOrderExpiry] expired timed-out orders", "count", expired)
  	}
  }
@@ -4292,37 +6224,57 @@ index b156d99..526d8f8 100644
 +	}
 +}
 diff --git a/backend/internal/service/payment_order_lifecycle.go b/backend/internal/service/payment_order_lifecycle.go
-index 9288f1a..03ccc4e 100644
+index 06ca8be..74e5277 100644
 --- a/backend/internal/service/payment_order_lifecycle.go
 +++ b/backend/internal/service/payment_order_lifecycle.go
-@@ -26,6 +26,7 @@ const (
- 	rateLimitModeFixed         = "fixed"
- 	checkPaidResultAlreadyPaid = "already_paid"
- 	checkPaidResultCancelled   = "cancelled"
+@@ -29,6 +29,7 @@ const (
+ 	// checkPaidResultQueryFailed means the upstream status is unknown: the
+ 	// order may already be paid, so expiry must not close it yet.
+ 	checkPaidResultQueryFailed = "query_failed"
 +	checkPaidResultUnpaid      = "unpaid"
  
  	pendingPaymentReconcileLimit = 20
- )
-@@ -122,9 +123,13 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
+ 
+@@ -131,17 +132,27 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
  }
  
  func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
 -	if o.PaymentTradeNo != "" || o.PaymentType != "" {
--		if s.checkPaid(ctx, o) == checkPaidResultAlreadyPaid {
+-		switch s.checkPaid(ctx, o) {
+-		case checkPaidResultAlreadyPaid:
 -			return checkPaidResultAlreadyPaid, nil
-+	if o.PaymentTradeNo != "" || o.PaymentType != "" || o.OrderType == payment.OrderTypeChatGPTTopup {
+-		case checkPaidResultQueryFailed:
+-			if fs == OrderStatusExpired && time.Since(o.ExpiresAt) < paymentExpiryQueryRetryWindow {
+-				return checkPaidResultQueryFailed, nil
+-			}
++	// The Stripe flow never confirms on create. A client secret is issued only
++	// after persisting the intent ID. An interrupted setup has no ID to query.
++	unissued := fs == OrderStatusExpired && o.OrderType == payment.OrderTypeChatGPTTopup &&
++		o.PaymentType == payment.TypeStripe && o.PaymentTradeNo == "" && o.PayURL == nil && o.QrCode == nil &&
++		time.Since(o.ExpiresAt) >= time.Minute
++	update := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending))
++	if unissued {
++		update.Where(paymentorder.PaymentTradeNoEQ(""), paymentorder.PayURLIsNil(), paymentorder.QrCodeIsNil())
++	} else if o.PaymentTradeNo != "" || o.PaymentType != "" || o.OrderType == payment.OrderTypeChatGPTTopup {
 +		result := s.checkPaid(ctx, o)
 +		if result == checkPaidResultAlreadyPaid {
 +			return result, nil
 +		}
 +		if o.OrderType == payment.OrderTypeChatGPTTopup && result != checkPaidResultCancelled {
 +			return "", infraerrors.Conflict("TOPUP_STATUS_UNKNOWN", "verify the original order before retrying")
++		}
++		if result == checkPaidResultQueryFailed && fs == OrderStatusExpired && time.Since(o.ExpiresAt) < paymentExpiryQueryRetryWindow {
++			return checkPaidResultQueryFailed, nil
  		}
  	}
- 	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(fs).Save(ctx)
-@@ -165,6 +170,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
+-	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(fs).Save(ctx)
++	c, err := update.SetStatus(fs).Save(ctx)
+ 	if err != nil {
+ 		return "", fmt.Errorf("update order status: %w", err)
+ 	}
+@@ -179,6 +190,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
  		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
- 		return ""
+ 		return checkPaidResultQueryFailed
  	}
 +	if resp == nil || (o.OrderType == payment.OrderTypeChatGPTTopup && !topupQueryMatches(o, resp, prov.ProviderKey())) {
 +		return ""
@@ -4330,7 +6282,7 @@ index 9288f1a..03ccc4e 100644
  	if resp.Status == payment.ProviderStatusPaid {
  		if !isValidProviderAmount(resp.Amount) {
  			s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", prov.ProviderKey(), map[string]any{
-@@ -181,7 +189,10 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
+@@ -195,7 +209,10 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
  			resp = retriedResp
  		}
  		notificationTradeNo := o.PaymentTradeNo
@@ -4342,7 +6294,7 @@ index 9288f1a..03ccc4e 100644
  			if _, updateErr := s.entClient.PaymentOrder.Update().
  				Where(paymentorder.IDEQ(o.ID)).
  				SetPaymentTradeNo(upstreamTradeNo).
-@@ -194,17 +205,37 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
+@@ -208,17 +225,37 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
  		}
  		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
  			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
@@ -4381,17 +6333,17 @@ index 9288f1a..03ccc4e 100644
  	}
  	return ""
  }
-@@ -295,6 +326,9 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
+@@ -309,6 +346,9 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
  	}
  	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired {
  		result := s.reconcilePaid(ctx, o)
-+		if result == "" && o.OrderType == payment.OrderTypeChatGPTTopup {
++		if o.OrderType == payment.OrderTypeChatGPTTopup && result != checkPaidResultAlreadyPaid && result != checkPaidResultUnpaid {
 +			return nil, infraerrors.Conflict("TOPUP_STATUS_UNKNOWN", "payment status could not be confirmed")
 +		}
  		if result == checkPaidResultAlreadyPaid {
  			// Reload order to get updated status
  			o, err = s.entClient.PaymentOrder.Get(ctx, o.ID)
-@@ -355,6 +389,9 @@ func (s *PaymentService) VerifyOrderPublic(ctx context.Context, outTradeNo strin
+@@ -369,6 +409,9 @@ func (s *PaymentService) VerifyOrderPublic(ctx context.Context, outTradeNo strin
  	if err != nil {
  		return nil, infraerrors.NotFound("NOT_FOUND", "order not found")
  	}
@@ -4459,10 +6411,10 @@ index 66ecd7b..7f4e099 100644
  	}
  	snapshot := psOrderProviderSnapshot(order)
 diff --git a/backend/internal/service/payment_service.go b/backend/internal/service/payment_service.go
-index 97f276f..7f0a215 100644
+index ed984f1..43c92ff 100644
 --- a/backend/internal/service/payment_service.go
 +++ b/backend/internal/service/payment_service.go
-@@ -71,6 +71,7 @@ func generateRandomString(n int) string {
+@@ -69,6 +69,7 @@ func generateRandomString(n int) string {
  }
  
  type CreateOrderRequest struct {
@@ -4470,7 +6422,7 @@ index 97f276f..7f0a215 100644
  	UserID          int64
  	Amount          float64
  	PaymentType     string
-@@ -88,6 +89,7 @@ type CreateOrderRequest struct {
+@@ -86,6 +87,7 @@ type CreateOrderRequest struct {
  }
  
  type CreateOrderResponse struct {
@@ -4478,6 +6430,14 @@ index 97f276f..7f0a215 100644
  	LedgerCurrency                string                          `json:"ledger_currency"`
  	OrderID                       int64                           `json:"order_id"`
  	Amount                        float64                         `json:"amount"`
+@@ -187,6 +189,7 @@ type TopUsersByCurrency map[string][]TopUserStat
+ // --- Service ---
+ 
+ type PaymentService struct {
++	acgProvider              acgSupplier
+ 	providerMu               sync.Mutex
+ 	providersLoaded          bool
+ 	entClient                *dbent.Client
 diff --git a/backend/internal/service/payment_stats.go b/backend/internal/service/payment_stats.go
 index 9dc48e0..977bb75 100644
 --- a/backend/internal/service/payment_stats.go
@@ -4511,10 +6471,10 @@ index 9dc48e0..977bb75 100644
  	if err != nil {
 diff --git a/backend/internal/service/payment_topup_admin.go b/backend/internal/service/payment_topup_admin.go
 new file mode 100644
-index 0000000..ea58cac
+index 0000000..154f0ec
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_admin.go
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,245 @@
 +package service
 +
 +import (
@@ -4523,7 +6483,6 @@ index 0000000..ea58cac
 +	"strings"
 +	"time"
 +
-+	"entgo.io/ent/dialect"
 +	entsql "entgo.io/ent/dialect/sql"
 +	dbent "github.com/Wei-Shaw/sub2api/ent"
 +	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
@@ -4531,20 +6490,25 @@ index 0000000..ea58cac
 +)
 +
 +type AdminTopupOrder struct {
-+	Channel     string       `json:"channel,omitempty"`
-+	Refund      *TopupRefund `json:"refund,omitempty"`
-+	ID          int64        `json:"id"`
-+	OrderNo     string       `json:"order_no"`
-+	Plan        string       `json:"plan"`
-+	Currency    string       `json:"currency"`
-+	AmountMinor int64        `json:"amount_minor"`
-+	PaidAt      *time.Time   `json:"paid_at"`
-+	Stage       string       `json:"stage"`
-+	Revision    int          `json:"revision"`
-+	TargetState string       `json:"target_state"`
-+	TargetMask  string       `json:"target_mask,omitempty"`
-+	TargetEmail string       `json:"target_email,omitempty"`
-+	Events      []TopupEvent `json:"events,omitempty"`
++	Procurement       string       `json:"procurement,omitempty"`
++	RequestNo         string       `json:"request_no,omitempty"`
++	SupplierTradeNo   string       `json:"supplier_trade_no,omitempty"`
++	SupplierCostMinor int64        `json:"supplier_cost_minor,omitempty"`
++	ProcurementIssue  string       `json:"procurement_issue,omitempty"`
++	Channel           string       `json:"channel,omitempty"`
++	Refund            *TopupRefund `json:"refund,omitempty"`
++	ID                int64        `json:"id"`
++	OrderNo           string       `json:"order_no"`
++	Plan              string       `json:"plan"`
++	Currency          string       `json:"currency"`
++	AmountMinor       int64        `json:"amount_minor"`
++	PaidAt            *time.Time   `json:"paid_at"`
++	Stage             string       `json:"stage"`
++	Revision          int          `json:"revision"`
++	TargetState       string       `json:"target_state"`
++	TargetMask        string       `json:"target_mask,omitempty"`
++	TargetEmail       string       `json:"target_email,omitempty"`
++	Events            []TopupEvent `json:"events,omitempty"`
 +}
 +
 +type AdminTopupAction struct {
@@ -4601,6 +6565,23 @@ index 0000000..ea58cac
 +	}
 +	result := &data[0]
 +	result.Channel = topupChannel(o)
++	if result.TargetState == "code" {
++		rows, err := s.entClient.QueryContext(ctx, `SELECT request_no,COALESCE(supplier_trade_no,''),COALESCE(cost_minor,0),issue
++		 FROM chatgpt_topup_procurements WHERE order_id=$1`, id)
++		if err != nil {
++			return nil, err
++		}
++		defer rows.Close()
++		if !rows.Next() {
++			return nil, infraerrors.ServiceUnavailable("TOPUP_PROGRESS_UNAVAILABLE", "order progress unavailable")
++		}
++		if err = rows.Scan(&result.RequestNo, &result.SupplierTradeNo, &result.SupplierCostMinor, &result.ProcurementIssue); err != nil {
++			return nil, err
++		}
++		if err = rows.Close(); err != nil {
++			return nil, err
++		}
++	}
 +	if result.Stage == topupRefunded {
 +		result.Refund, err = adminTopupRefund(ctx, s.entClient, id)
 +		if err != nil {
@@ -4626,7 +6607,10 @@ index 0000000..ea58cac
 +		if detail {
 +			row.Events = p.Events
 +		}
-+		if value := targets[o.ID]; value != "" {
++		if ChatGPTTopupDelivery(o) == "code" {
++			row.TargetState = "code"
++			row.Procurement = p.Procurement
++		} else if value := targets[o.ID]; value != "" {
 +			target, err := openTopupTarget(o, value)
 +			if err != nil {
 +				row.TargetState = "unavailable"
@@ -4668,11 +6652,7 @@ index 0000000..ea58cac
 +	}
 +	defer tx.Rollback()
 +	db := tx.Client()
-+	lookup := paidTopupOrders(db).Where(paymentorder.IDEQ(id))
-+	if paymentAuditDialect(s.entClient) == dialect.Postgres {
-+		lookup.ForUpdate()
-+	}
-+	o, err := lookup.Only(ctx)
++	o, err := s.lockPaid(ctx, db, id)
 +	if dbent.IsNotFound(err) {
 +		return infraerrors.NotFound("TOPUP_NOT_FOUND", "paid order not found")
 +	}
@@ -4695,6 +6675,19 @@ index 0000000..ea58cac
 +	refund, err := checkedTopupRefund(o, a)
 +	if err != nil {
 +		return err
++	}
++	if ChatGPTTopupDelivery(o) == "code" {
++		if refund == nil {
++			return conflict
++		}
++		update, err := db.ExecContext(ctx, `UPDATE chatgpt_topup_procurements SET state='refunded',ciphertext=NULL,issue=''
++		 WHERE order_id=$1 AND state IN ('queued','review','delivered')`, id)
++		if err != nil {
++			return err
++		}
++		if n, err := update.RowsAffected(); err != nil || n != 1 {
++			return conflict
++		}
 +	}
 +	now := time.Now()
 +	var purge any
@@ -4729,10 +6722,10 @@ index 0000000..ea58cac
 +}
 diff --git a/backend/internal/service/payment_topup_mail.go b/backend/internal/service/payment_topup_mail.go
 new file mode 100644
-index 0000000..45e1b01
+index 0000000..e50ce2d
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_mail.go
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,125 @@
 +package service
 +
 +import (
@@ -4792,6 +6785,12 @@ index 0000000..45e1b01
 +	}
 +	plan := topupPlans[ChatGPTTopupPlan(o)]
 +	status := topupStatusText(event.stage, locale)
++	if event.stage == topupCompleted && ChatGPTTopupDelivery(o) == "code" {
++		status = "Your code is ready. Sign in to view it in your order."
++		if locale == notificationEmailLocaleChinese {
++			status = "兑换码已发放，请登录后在订单中查看。"
++		}
++	}
 +	if o.UserEmail == "" || plan == "" || status == "" {
 +		return errors.New("incomplete topup notification")
 +	}
@@ -4989,10 +6988,10 @@ index 0000000..4d08fbb
 +}
 diff --git a/backend/internal/service/payment_topup_progress.go b/backend/internal/service/payment_topup_progress.go
 new file mode 100644
-index 0000000..60d06ec
+index 0000000..267f31a
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_progress.go
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,174 @@
 +package service
 +
 +import (
@@ -5023,6 +7022,7 @@ index 0000000..60d06ec
 +}
 +
 +type TopupProgress struct {
++	Procurement string              `json:"procurement,omitempty"`
 +	Refund      *TopupRefundSummary `json:"refund,omitempty"`
 +	Stage       string              `json:"stage"`
 +	Revision    int                 `json:"revision"`
@@ -5123,8 +7123,9 @@ index 0000000..60d06ec
 +		fields = "COALESCE(e.actor_id,0), COALESCE(d.target_ciphertext,'')"
 +	}
 +	rows, err := db.QueryContext(ctx, `SELECT d.order_id,d.revision,d.seen_revision,d.stage,
-+        d.target_ciphertext IS NULL, d.consented_ms IS NULL, d.purge_ms, e.revision,e.stage,e.occurred_ms,`+fields+`
++        d.target_ciphertext IS NULL, d.consented_ms IS NULL, d.purge_ms, COALESCE(q.state,''), e.revision,e.stage,e.occurred_ms,`+fields+`
 +        FROM chatgpt_topup_details d JOIN chatgpt_topup_events e ON e.order_id=d.order_id
++        LEFT JOIN chatgpt_topup_procurements q ON q.order_id=d.order_id
 +        WHERE d.order_id IN (`+strings.Join(placeholders, ",")+`) ORDER BY d.order_id,e.revision`, args...)
 +	if err != nil {
 +		return nil, err
@@ -5134,11 +7135,11 @@ index 0000000..60d06ec
 +	for rows.Next() {
 +		var id int64
 +		var revision, seen int
-+		var stage, value string
++		var stage, value, procurement string
 +		var missing, legacy bool
 +		var occurred, purge sql.NullInt64
 +		var event TopupEvent
-+		if err := rows.Scan(&id, &revision, &seen, &stage, &missing, &legacy, &purge, &event.Revision, &event.Stage, &occurred, &event.ActorID, &value); err != nil {
++		if err := rows.Scan(&id, &revision, &seen, &stage, &missing, &legacy, &purge, &procurement, &event.Revision, &event.Stage, &occurred, &event.ActorID, &value); err != nil {
 +			return nil, err
 +		}
 +		o := byID[id]
@@ -5149,7 +7150,8 @@ index 0000000..60d06ec
 +		}
 +		if items[id] == nil {
 +			expired := purge.Valid && purge.Int64 <= now
-+			items[id] = &TopupProgress{Stage: stage, Revision: revision, Unread: revision - seen, NeedsTarget: missing && (stage == topupWaiting || stage == topupProcessing || (admin && legacy))}
++			needsTarget := ChatGPTTopupDelivery(o) != "code" && missing && (stage == topupWaiting || stage == topupProcessing || (admin && legacy))
++			items[id] = &TopupProgress{Stage: stage, Revision: revision, Unread: revision - seen, NeedsTarget: needsTarget, Procurement: procurement}
 +			if admin && !expired && !missing {
 +				targets[id] = value
 +			}
@@ -5300,7 +7302,7 @@ index 0000000..f29402e
 +}
 diff --git a/backend/internal/service/payment_topup_refund_test.go b/backend/internal/service/payment_topup_refund_test.go
 new file mode 100644
-index 0000000..2836287
+index 0000000..ea1cbef
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_refund_test.go
 @@ -0,0 +1,153 @@
@@ -5439,7 +7441,7 @@ index 0000000..2836287
 +	require.NoError(t, err)
 +	_, err = s.entClient.ExecContext(ctx, `INSERT INTO chatgpt_topup_events(order_id,revision,stage,actor_id,occurred_ms,mail_next_ms) VALUES ($1,2,'refunded',42,1234567890000,NULL)`, o.ID)
 +	require.NoError(t, err)
-+	migration, err := migrations.FS.ReadFile("250_chatgpt_topup_refunds.sql")
++	migration, err := migrations.FS.ReadFile("255_chatgpt_topup_refunds.sql")
 +	require.NoError(t, err)
 +	for range 2 {
 +		_, err = s.entClient.ExecContext(ctx, string(migration))
@@ -5459,10 +7461,10 @@ index 0000000..2836287
 +}
 diff --git a/backend/internal/service/payment_topup_target.go b/backend/internal/service/payment_topup_target.go
 new file mode 100644
-index 0000000..2392319
+index 0000000..3816ff3
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_target.go
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,143 @@
 +package service
 +
 +import (
@@ -5510,7 +7512,11 @@ index 0000000..2392319
 +}
 +
 +func topupTargetCipher() (cipher.AEAD, error) {
-+	key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv("CHEAPBUDDY_TOPUP_EMAIL_KEY"))
++	return topupCipher("CHEAPBUDDY_TOPUP_EMAIL_KEY")
++}
++
++func topupCipher(name string) (cipher.AEAD, error) {
++	key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(name))
 +	if err != nil || len(key) != 32 {
 +		return nil, infraerrors.ServiceUnavailable("TOPUP_TARGET_UNAVAILABLE", "target storage unavailable")
 +	}
@@ -5526,6 +7532,9 @@ index 0000000..2392319
 +}
 +
 +func saveTopupTarget(ctx context.Context, tx *dbent.Tx, o *dbent.PaymentOrder, req *ChatGPTTopupRequest) error {
++	if req.Delivery == "code" {
++		return saveCodePurchase(ctx, tx.Client(), o, req)
++	}
 +	if !req.TargetConsent || !validTopupTarget(req.TargetEmail) || o.OrderType != payment.OrderTypeChatGPTTopup {
 +		return infraerrors.BadRequest("INVALID_TOPUP_TARGET", "confirm the target email and consent")
 +	}
@@ -5563,6 +7572,10 @@ index 0000000..2392319
 +	// A second tab can be buying the same plan for a different account.
 +	// Never replace the first address or redirect silently to its payment link.
 +	if o.Status == OrderStatusPending {
++		if ChatGPTTopupDelivery(o) == "code" && req.Delivery == "code" && ChatGPTTopupPlan(o) == req.Plan &&
++			topupSnapshot(o, "topup_offer") == req.OfferID && PaymentOrderCurrency(o) == req.Currency {
++			return topupExistingOrder(o.ID)
++		}
 +		rows, err := tx.Client().QueryContext(ctx, "SELECT COALESCE(target_ciphertext,'') FROM chatgpt_topup_details WHERE order_id=$1", o.ID)
 +		if err != nil {
 +			return err
@@ -5597,7 +7610,7 @@ index 0000000..2392319
 +}
 diff --git a/backend/internal/service/payment_topup_target_test.go b/backend/internal/service/payment_topup_target_test.go
 new file mode 100644
-index 0000000..83b2a9a
+index 0000000..6f179a4
 --- /dev/null
 +++ b/backend/internal/service/payment_topup_target_test.go
 @@ -0,0 +1,269 @@
@@ -5717,7 +7730,7 @@ index 0000000..83b2a9a
 +			}
 +			require.Empty(t, storedTopupTarget(t, s, id))
 +			// Reapplying the migration never restores the address.
-+			schema, err := migrations.FS.ReadFile("249_chatgpt_topup_fulfillment.sql")
++			schema, err := migrations.FS.ReadFile("254_chatgpt_topup_fulfillment.sql")
 +			require.NoError(t, err)
 +			_, err = s.entClient.ExecContext(ctx, string(schema))
 +			require.NoError(t, err)
@@ -5735,7 +7748,7 @@ index 0000000..83b2a9a
 +	// Simulate an order created before the new tables existed.
 +	_, err = s.entClient.ExecContext(ctx, "DELETE FROM chatgpt_topup_details WHERE order_id=$1", created.OrderID)
 +	require.NoError(t, err)
-+	schema, err := migrations.FS.ReadFile("249_chatgpt_topup_fulfillment.sql")
++	schema, err := migrations.FS.ReadFile("254_chatgpt_topup_fulfillment.sql")
 +	require.NoError(t, err)
 +	_, err = s.entClient.ExecContext(ctx, string(schema))
 +	require.NoError(t, err)
@@ -5870,11 +7883,11 @@ index 0000000..83b2a9a
 +		require.Equal(t, 37.0, s.entClient.User.GetX(ctx, meta.UserID).Balance)
 +	}
 +}
-diff --git a/backend/migrations/249_chatgpt_topup_fulfillment.sql b/backend/migrations/249_chatgpt_topup_fulfillment.sql
+diff --git a/backend/migrations/254_chatgpt_topup_fulfillment.sql b/backend/migrations/254_chatgpt_topup_fulfillment.sql
 new file mode 100644
 index 0000000..ad5ab04
 --- /dev/null
-+++ b/backend/migrations/249_chatgpt_topup_fulfillment.sql
++++ b/backend/migrations/254_chatgpt_topup_fulfillment.sql
 @@ -0,0 +1,44 @@
 +-- The payment and its financial reporting remain independent of manual work.
 +-- Times in this table and the event stream are UTC Unix milliseconds.
@@ -5920,11 +7933,11 @@ index 0000000..ad5ab04
 +SELECT id, 1, 'waiting', CASE WHEN status = 'PAID' THEN NULL ELSE 0 END
 +FROM payment_orders WHERE order_type = 'chatgpt_topup'
 +ON CONFLICT (order_id, revision) DO NOTHING;
-diff --git a/backend/migrations/250_chatgpt_topup_refunds.sql b/backend/migrations/250_chatgpt_topup_refunds.sql
+diff --git a/backend/migrations/255_chatgpt_topup_refunds.sql b/backend/migrations/255_chatgpt_topup_refunds.sql
 new file mode 100644
 index 0000000..58e83cf
 --- /dev/null
-+++ b/backend/migrations/250_chatgpt_topup_refunds.sql
++++ b/backend/migrations/255_chatgpt_topup_refunds.sql
 @@ -0,0 +1,14 @@
 +-- One external full refund per paid top-up. The event owns the operator,
 +-- timestamp and notification. Earlier refunds have no invented receipt.
@@ -5940,6 +7953,32 @@ index 0000000..58e83cf
 +    FOREIGN KEY (order_id, stage) REFERENCES chatgpt_topup_events(order_id, stage) ON DELETE CASCADE,
 +    UNIQUE (channel, reference)
 +);
+diff --git a/backend/migrations/256_chatgpt_topup_procurements.sql b/backend/migrations/256_chatgpt_topup_procurements.sql
+new file mode 100644
+index 0000000..f68bcf2
+--- /dev/null
++++ b/backend/migrations/256_chatgpt_topup_procurements.sql
+@@ -0,0 +1,20 @@
++-- Created together with the local order. Only a verified PAID parent is runnable.
++CREATE TABLE IF NOT EXISTS chatgpt_topup_procurements (
++ order_id BIGINT PRIMARY KEY REFERENCES chatgpt_topup_details(order_id) ON DELETE CASCADE,
++ request_no VARCHAR(32) NOT NULL UNIQUE,
++ supplier_user TEXT NOT NULL,
++ shared_code TEXT NOT NULL,
++ max_cost_minor BIGINT NOT NULL CHECK (max_cost_minor > 0),
++ state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','checking','review','delivered','refunded')),
++ attempts INTEGER NOT NULL DEFAULT 0,
++ next_ms BIGINT NOT NULL DEFAULT 0,
++ supplier_trade_no TEXT,
++ cost_minor BIGINT,
++ issue TEXT NOT NULL DEFAULT '',
++ ciphertext TEXT,
++ first_view_ms BIGINT,
++ CHECK ((state='delivered') = (ciphertext IS NOT NULL)),
++ UNIQUE(supplier_user, supplier_trade_no)
++);
++CREATE INDEX IF NOT EXISTS topup_procurement_due ON chatgpt_topup_procurements(next_ms, order_id)
++ WHERE state IN ('queued','checking');
 diff --git a/deploy/cheapbuddy-topup-prices.json b/deploy/cheapbuddy-topup-prices.json
 new file mode 100644
 index 0000000..76a9983
@@ -6002,10 +8041,10 @@ index 0000000..0fb741d
 +})
 diff --git a/frontend/src/api/admin/topup.ts b/frontend/src/api/admin/topup.ts
 new file mode 100644
-index 0000000..979fbc1
+index 0000000..8910bbd
 --- /dev/null
 +++ b/frontend/src/api/admin/topup.ts
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,71 @@
 +import { apiClient } from '../client'
 +import type { BasePaginationResponse } from '@/types'
 +
@@ -6029,7 +8068,8 @@ index 0000000..979fbc1
 +  paid_at: string
 +  stage: TopupStage
 +  revision: number
-+  target_state: 'missing' | 'removed' | 'unavailable' | 'saved'
++  target_state: 'missing' | 'removed' | 'unavailable' | 'saved' | 'code'
++  procurement?: 'queued' | 'checking' | 'review' | 'delivered' | 'refunded'
 +}
 +
 +export interface TopupSummary extends TopupRow {
@@ -6037,6 +8077,10 @@ index 0000000..979fbc1
 +}
 +
 +export interface TopupDetail extends TopupRow {
++  request_no?: string
++  supplier_trade_no?: string
++  supplier_cost_minor?: number
++  procurement_issue?: string
 +  channel?: TopupRefund['channel']
 +  refund?: TopupRefund
 +  target_email?: string
@@ -6100,7 +8144,7 @@ index 4c5b0c5..d5b0c35 100644
  
  const { replayTour } = useOnboardingTour({
 diff --git a/frontend/src/components/layout/AppSidebar.vue b/frontend/src/components/layout/AppSidebar.vue
-index 1d20fef..bdafd8c 100644
+index 87594c3..959d27a 100644
 --- a/frontend/src/components/layout/AppSidebar.vue
 +++ b/frontend/src/components/layout/AppSidebar.vue
 @@ -129,10 +129,12 @@
@@ -6173,7 +8217,7 @@ index 1d20fef..bdafd8c 100644
  const sidebarNavRef = ref<HTMLElement | null>(null)
  const isDark = ref(document.documentElement.classList.contains('dark'))
  
-@@ -731,6 +749,15 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
+@@ -743,6 +761,15 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
      { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
      { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
      { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
@@ -6189,7 +8233,7 @@ index 1d20fef..bdafd8c 100644
      { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
      { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
      { path: '/profile', label: t('nav.profile'), icon: UserIcon },
-@@ -828,11 +855,13 @@ const adminNavItems = computed((): NavItem[] => {
+@@ -843,11 +870,13 @@ const adminNavItems = computed((): NavItem[] => {
        icon: OrderIcon,
        hideInSimpleMode: true,
        expandOnly: true,
@@ -6258,14 +8302,23 @@ index 0000000..8bba376
 +  return changed
 +}
 diff --git a/frontend/src/i18n/locales/en/common.ts b/frontend/src/i18n/locales/en/common.ts
-index 694dbb7..8a175fa 100644
+index 856bd5b..c9cf275 100644
 --- a/frontend/src/i18n/locales/en/common.ts
 +++ b/frontend/src/i18n/locales/en/common.ts
-@@ -1,4 +1,74 @@
+@@ -1,4 +1,83 @@
  export default {
 +  topupAdmin: {
 +    title: 'Subscription fulfillment',
-+    intro: 'Only the designated super admin can process paid ChatGPT orders. Check the target email and plan before fulfilling the order manually.',
++    intro: 'Only the designated super admin can process paid ChatGPT orders. For manual orders, check the email and plan before fulfillment. For automatic code delivery, open the order to view procurement details.',
++    code: 'Automatic code delivery',
++    procurement: {
++      queued: 'Queued', checking: 'Checking', review: 'Needs review', delivered: 'Code delivered', refunded: 'Refunded'
++    },
++    unknown: 'Unknown',
++    requestNo: 'Procurement request ID',
++    supplierTradeNo: 'Supplier order number',
++    supplierCost: 'Procurement cost',
++    procurementIssue: 'Procurement error code',
 +    queue: 'Work queue',
 +    count: '{count} order | {count} orders',
 +    orderNo: 'Order number',
@@ -6336,7 +8389,7 @@ index 694dbb7..8a175fa 100644
    common: {
      loading: 'Loading...',
      submitting: 'Submitting...',
-@@ -201,6 +271,9 @@ export default {
+@@ -201,6 +280,9 @@ export default {
      subscribe: 'Subscription',
      docs: 'Docs',
      myOrders: 'My Orders',
@@ -6347,14 +8400,23 @@ index 694dbb7..8a175fa 100644
      paymentDashboard: 'Payment Dashboard',
      paymentConfig: 'Payment Config',
 diff --git a/frontend/src/i18n/locales/zh/common.ts b/frontend/src/i18n/locales/zh/common.ts
-index d237724..f932584 100644
+index 83556f9..13bcb17 100644
 --- a/frontend/src/i18n/locales/zh/common.ts
 +++ b/frontend/src/i18n/locales/zh/common.ts
-@@ -1,4 +1,74 @@
+@@ -1,4 +1,83 @@
  export default {
 +  topupAdmin: {
 +    title: '订阅代充',
-+    intro: '仅超管可办理已付款的 ChatGPT 订阅代充订单。请核对目标邮箱和套餐，在站外手动办理后更新进度。',
++    intro: '仅超管可办理已付款的 ChatGPT 订阅代充订单。人工单请核对邮箱和套餐，站外办理后更新进度。自动发码单可在详情中查看采购记录。',
++    code: '自动发码',
++    procurement: {
++      queued: '排队中', checking: '核对中', review: '待复核', delivered: '已发码', refunded: '已退款'
++    },
++    unknown: '未知',
++    requestNo: '采购请求号',
++    supplierTradeNo: '供货商订单号',
++    supplierCost: '采购成本',
++    procurementIssue: '采购错误码',
 +    queue: '办理队列',
 +    count: '共 {count} 单',
 +    orderNo: '订单号',
@@ -6425,7 +8487,7 @@ index d237724..f932584 100644
    common: {
      loading: '加载中...',
      submitting: '提交中...',
-@@ -201,6 +271,9 @@ export default {
+@@ -201,6 +280,9 @@ export default {
      subscribe: '订阅',
      docs: '文档',
      myOrders: '我的订单',
@@ -6436,7 +8498,7 @@ index d237724..f932584 100644
      paymentDashboard: '支付概览',
      paymentConfig: '支付配置',
 diff --git a/frontend/src/main.ts b/frontend/src/main.ts
-index 8d29b4c..eabdbb2 100644
+index cafdeef..3381b56 100644
 --- a/frontend/src/main.ts
 +++ b/frontend/src/main.ts
 @@ -6,6 +6,7 @@ import i18n, { initI18n } from './i18n'
@@ -6447,7 +8509,7 @@ index 8d29b4c..eabdbb2 100644
  import './style.css'
  
  function initIOSViewportZoomFix() {
-@@ -50,7 +51,8 @@ async function bootstrap() {
+@@ -67,7 +68,8 @@ async function bootstrap() {
    }
    updateFavicon(appStore.siteLogo)
  
@@ -6527,7 +8589,7 @@ index 7a1670c..02eb399 100644
      const deferred = createDeferred<{ payment_enabled: boolean }>()
      appStore.fetchPublicSettings.mockImplementation(async () => {
 diff --git a/frontend/src/router/index.ts b/frontend/src/router/index.ts
-index 1881ff3..060f58a 100644
+index 38bad80..a629404 100644
 --- a/frontend/src/router/index.ts
 +++ b/frontend/src/router/index.ts
 @@ -10,6 +10,7 @@ import { useAdminSettingsStore } from '@/stores/adminSettings'
@@ -6538,7 +8600,7 @@ index 1881ff3..060f58a 100644
  import { getSetupStatus } from '@/api/setup'
  import { resolveCompletedSetupRedirectPath } from './setupRedirect'
  import { resolveRouteDocumentTitle } from './title'
-@@ -702,6 +703,17 @@ const routes: RouteRecordRaw[] = [
+@@ -725,6 +726,17 @@ const routes: RouteRecordRaw[] = [
        requiresPayment: true
      }
    },
@@ -6556,7 +8618,7 @@ index 1881ff3..060f58a 100644
    {
      path: '/admin/orders/plans',
      name: 'AdminPaymentPlans',
-@@ -903,7 +915,13 @@ router.beforeEach(async (to, _from, next) => {
+@@ -926,7 +938,13 @@ router.beforeEach(async (to, _from, next) => {
        }
      }
    }
@@ -6572,7 +8634,7 @@ index 1881ff3..060f58a 100644
    // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
    // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
 diff --git a/frontend/src/stores/auth.ts b/frontend/src/stores/auth.ts
-index 26da19f..c4cba11 100644
+index 4fdbf17..c249841 100644
 --- a/frontend/src/stores/auth.ts
 +++ b/frontend/src/stores/auth.ts
 @@ -4,6 +4,7 @@
@@ -6582,8 +8644,8 @@ index 26da19f..c4cba11 100644
 +import { consoleCustomer } from '@/utils/console-customer'
  import { ref, computed, readonly } from 'vue'
  import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
- import type {
-@@ -253,9 +254,7 @@ export const useAuthStore = defineStore('auth', () => {
+ import { getStoredUserID } from '@/api/tokenRefresh'
+@@ -270,9 +271,7 @@ export const useAuthStore = defineStore('auth', () => {
        }
  
        // Set auth state from the response
@@ -6594,7 +8656,7 @@ index 26da19f..c4cba11 100644
      } catch (error) {
        // Clear any partial state on error
        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-@@ -273,7 +272,7 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -290,7 +289,7 @@ export const useAuthStore = defineStore('auth', () => {
    async function login2FA(tempToken: string, totpCode: string): Promise<User> {
      try {
        const response = await authAPI.login2FA({ temp_token: tempToken, totp_code: totpCode })
@@ -6603,7 +8665,7 @@ index 26da19f..c4cba11 100644
        return user.value!
      } catch (error) {
        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-@@ -284,7 +283,7 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -301,7 +300,7 @@ export const useAuthStore = defineStore('auth', () => {
    async function loginWithPasskey(proof?: ActionCaptchaRequestProof): Promise<User> {
      try {
        const response = await passkeyAPI.login(proof)
@@ -6612,17 +8674,20 @@ index 26da19f..c4cba11 100644
        return user.value!
      } catch (error) {
        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-@@ -296,7 +295,8 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -313,8 +312,10 @@ export const useAuthStore = defineStore('auth', () => {
     * Set auth state from an AuthResponse
     * Internal helper function
     */
 -  function setAuthFromResponse(response: AuthResponse): void {
+-    sessionVersion++
 +  async function setAuthFromResponse(original: AuthResponse): Promise<AuthResponse> {
++    const attempt = ++sessionVersion
 +    const response = await consoleCustomer.login(original)
++    if (attempt !== sessionVersion) throw sessionChangedError()
      // Store token and user
      token.value = response.access_token
  
-@@ -326,6 +326,7 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -344,6 +345,7 @@ export const useAuthStore = defineStore('auth', () => {
      if (response.refresh_token && response.expires_in) {
        scheduleTokenRefresh(response.expires_in)
      }
@@ -6630,7 +8695,7 @@ index 26da19f..c4cba11 100644
    }
  
    /**
-@@ -339,7 +340,7 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -357,7 +359,7 @@ export const useAuthStore = defineStore('auth', () => {
        const response = await authAPI.register(userData)
  
        // Use the common helper to set auth state
@@ -6639,10 +8704,10 @@ index 26da19f..c4cba11 100644
  
        return user.value!
      } catch (error) {
-@@ -378,6 +379,13 @@ export const useAuthStore = defineStore('auth', () => {
- 
+@@ -398,6 +400,13 @@ export const useAuthStore = defineStore('auth', () => {
      try {
        const userData = await refreshUser()
+       if (session !== sessionVersion) throw sessionChangedError()
 +      if (consoleCustomer.sites && savedRefreshToken && userData.role === 'user') {
 +        await setAuthFromResponse({
 +          access_token: newToken, refresh_token: savedRefreshToken, token_type: 'Bearer', user: userData,
@@ -6653,7 +8718,7 @@ index 26da19f..c4cba11 100644
        startAutoRefresh()
  
        // Start proactive token refresh if we have refresh token and expiry info
-@@ -416,7 +424,7 @@ export const useAuthStore = defineStore('auth', () => {
+@@ -438,7 +447,7 @@ export const useAuthStore = defineStore('auth', () => {
    async function logout(): Promise<void> {
      try {
        // Call API logout (revokes refresh token on server)
@@ -6725,10 +8790,10 @@ index 0000000..70c7e38
 +}
 diff --git a/frontend/src/utils/customer-session.js b/frontend/src/utils/customer-session.js
 new file mode 100644
-index 0000000..b972f03
+index 0000000..1ea2e53
 --- /dev/null
 +++ b/frontend/src/utils/customer-session.js
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,294 @@
 +// Shared by the two independently built CheapBuddy clients. Keep this file
 +// identical to src/customer-session.js when regenerating the Sub2API patch.
 +export function customerSites(origin, local = false) {
@@ -6988,6 +9053,7 @@ index 0000000..b972f03
 +    started = true
 +    // Avoid a blank page on a slow connection without mounting order views
 +    // before an account conflict has been resolved.
++    /** @type {HTMLDivElement | undefined} */
 +    let notice
 +    const timer = setTimeout(() => {
 +      if (document.querySelector('[data-customer-conflict]')) return
@@ -7024,10 +9090,10 @@ index 0000000..b972f03
 +}
 diff --git a/frontend/src/views/admin/orders/AdminTopupsView.vue b/frontend/src/views/admin/orders/AdminTopupsView.vue
 new file mode 100644
-index 0000000..e988980
+index 0000000..c7eb8bf
 --- /dev/null
 +++ b/frontend/src/views/admin/orders/AdminTopupsView.vue
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,416 @@
 +<template>
 +  <AppLayout>
 +    <section class="topup-queue space-y-4" data-testid="topup-queue">
@@ -7072,7 +9138,11 @@ index 0000000..e988980
 +              <div class="break-all font-mono text-xs">{{ row.order_no }}</div>
 +              <span class="text-xs text-gray-500 dark:text-dark-300">{{ formatOrderDateTime(row.paid_at) }}</span>
 +            </div>
-+            <div class="min-w-0 text-sm">
++            <div v-if="row.target_state === 'code'" class="min-w-0 text-sm">
++              <p class="mb-1 text-xs text-gray-500 dark:text-dark-300">{{ t('topupAdmin.code') }}</p>
++              {{ procurementLabel(row) }}
++            </div>
++            <div v-else class="min-w-0 text-sm">
 +              <p class="mb-1 text-xs text-gray-500 dark:text-dark-300">{{ t('topupAdmin.target') }}</p>
 +              <bdi class="break-all" data-testid="target-mask">{{ row.target_mask || t('topupAdmin.' + row.target_state) }}</bdi>
 +            </div>
@@ -7093,7 +9163,7 @@ index 0000000..e988980
 +          <strong class="text-lg">ChatGPT {{ selected.plan }}</strong>
 +          <span class="status-pill" :data-stage="selected.stage">{{ t('topupAdmin.' + selected.stage) }}</span>
 +        </div>
-+        <div v-if="action !== 'refunded'" class="rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-900 dark:bg-primary-900/20">
++        <div v-if="selected.target_state !== 'code' && action !== 'refunded'" class="rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-900 dark:bg-primary-900/20">
 +          <p class="mb-1 text-xs font-medium text-primary-700 dark:text-primary-300">{{ t('topupAdmin.target') }}</p>
 +          <bdi class="select-all break-all text-base font-semibold" data-testid="target-email">{{ selected.target_email || t('topupAdmin.' + selected.target_state) }}</bdi>
 +          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('topupAdmin.privacy') }}</p>
@@ -7101,6 +9171,20 @@ index 0000000..e988980
 +        <dl class="summary">
 +          <dt>{{ t('topupAdmin.orderNo') }}</dt>
 +          <dd class="select-all break-all font-mono text-xs">{{ selected.order_no }}</dd>
++          <template v-if="selected.target_state === 'code'">
++            <dt>{{ t('topupAdmin.code') }}</dt>
++            <dd class="font-semibold">{{ procurementLabel(selected) }}</dd>
++            <dt>{{ t('topupAdmin.requestNo') }}</dt>
++            <dd class="select-all font-mono text-xs">{{ selected.request_no || t('topupAdmin.notRecorded') }}</dd>
++            <dt>{{ t('topupAdmin.supplierTradeNo') }}</dt>
++            <dd class="select-all font-mono text-xs">{{ selected.supplier_trade_no || t('topupAdmin.notRecorded') }}</dd>
++            <dt>{{ t('topupAdmin.supplierCost') }}</dt>
++            <dd>{{ selected.supplier_cost_minor ? (selected.supplier_cost_minor / 100).toFixed(2) + ' CNY' : t('topupAdmin.unknown') }}</dd>
++            <template v-if="selected.procurement_issue">
++              <dt>{{ t('topupAdmin.procurementIssue') }}</dt>
++              <dd class="font-mono text-xs">{{ selected.procurement_issue }}</dd>
++            </template>
++          </template>
 +          <dt>{{ t('topupAdmin.paidTotal') }}</dt>
 +          <dd class="font-semibold">{{ money(selected) }} {{ selected.currency }}</dd>
 +          <dt>{{ t('topupAdmin.channel') }}</dt>
@@ -7192,12 +9276,12 @@ index 0000000..e988980
 +            </button>
 +          </template>
 +          <template v-else>
-+            <button v-if="selected.stage !== 'refunded'" class="btn mr-auto text-red-600 dark:text-red-300" data-action="refunded" @click="choose('refunded')">
++            <button v-if="canAct('refunded')" class="btn mr-auto text-red-600 dark:text-red-300" data-action="refunded" @click="choose('refunded')">
 +              {{ t('topupAdmin.open_refunded') }}
 +            </button>
 +            <button class="btn btn-secondary" @click="close">{{ t('topupAdmin.close') }}</button>
-+            <button v-if="selected.stage === 'waiting'" class="btn btn-primary" data-action="processing" @click="choose('processing')">{{ t('topupAdmin.open_processing') }}</button>
-+            <button v-if="selected.stage === 'processing'" class="btn btn-primary" data-action="completed" @click="choose('completed')">{{ t('topupAdmin.open_completed') }}</button>
++            <button v-if="canAct('processing')" class="btn btn-primary" data-action="processing" @click="choose('processing')">{{ t('topupAdmin.open_processing') }}</button>
++            <button v-if="canAct('completed')" class="btn btn-primary" data-action="completed" @click="choose('completed')">{{ t('topupAdmin.open_completed') }}</button>
 +          </template>
 +        </div>
 +      </template>
@@ -7293,7 +9377,22 @@ index 0000000..e988980
 +  attested.value = false
 +}
 +
++function procurementLabel(order: TopupSummary) {
++  return order.procurement ? t('topupAdmin.procurement.' + order.procurement) : t('topupAdmin.unknown')
++}
++
++function canAct(next: TopupAction) {
++  const order = selected.value
++  if (!order || order.stage === 'refunded') return false
++  if (order.target_state === 'code') {
++    return next === 'refunded' && ['queued', 'review', 'delivered'].includes(order.procurement ?? '')
++  }
++  if (next === 'refunded') return true
++  return order.stage === (next === 'processing' ? 'waiting' : 'processing')
++}
++
 +function choose(stage: TopupAction | null) {
++  if (stage && !canAct(stage)) return
 +  action.value = stage
 +  editRefund()
 +  reference.value = ''
@@ -7330,7 +9429,7 @@ index 0000000..e988980
 +}
 +
 +async function submit() {
-+  if (saving.value || !selected.value || !action.value) return
++  if (saving.value || !selected.value || !action.value || !canAct(action.value)) return
 +  if (action.value === 'refunded' && (!attested.value || !review.value)) return
 +  saving.value = true
 +  try {
@@ -7411,3 +9510,83 @@ index 0000000..e988980
 +  .queue-row > .status-pill { grid-row: 1; grid-column: 2; justify-self: end; }
 +}
 +</style>
+diff --git a/frontend/src/views/admin/orders/__tests__/AdminTopupsView.spec.ts b/frontend/src/views/admin/orders/__tests__/AdminTopupsView.spec.ts
+new file mode 100644
+index 0000000..e3a740c
+--- /dev/null
++++ b/frontend/src/views/admin/orders/__tests__/AdminTopupsView.spec.ts
+@@ -0,0 +1,74 @@
++import { flushPromises, mount } from '@vue/test-utils'
++import { describe, expect, it, vi } from 'vitest'
++import AdminTopupsView from '../AdminTopupsView.vue'
++import zh from '@/i18n/locales/zh/common'
++
++const { list, detail } = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn() }))
++vi.mock('@/api/admin/topup', () => ({ topupAdmin: { list, detail }, refundReasons: [] }))
++vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, isAdmin: true }) }))
++vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
++vi.mock('@/components/payment/orderUtils', () => ({ formatOrderDateTime: () => '' }))
++vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
++vi.mock('@/components/common/BaseDialog.vue', () => ({
++  default: { template: '<div><slot /><slot name="footer" /></div>' }
++}))
++vi.mock('@/components/icons/Icon.vue', () => ({ default: { template: '<i />' } }))
++vi.mock('@/components/common/Pagination.vue', () => ({ default: { template: '<i />' } }))
++vi.mock('vue-i18n', () => ({ useI18n: () => ({
++  locale: { value: 'zh' },
++  t: (key: string) => zh.topupAdmin[key.split('.')[1] as keyof typeof zh.topupAdmin] ?? key
++}) }))
++
++async function openOrder(fields: Record<string, unknown>, cost = 1234) {
++  const row = { id: 1, currency: 'USD', amount_minor: 500, stage: 'waiting', ...fields }
++  list.mockResolvedValue({ data: { items: [row], total: 1 } })
++  detail.mockResolvedValue({ data: {
++    ...row, events: [], channel: 'stripe', request_no: 'REQ123', supplier_trade_no: 'UP456',
++    supplier_cost_minor: cost, procurement_issue: '<em>ERROR</em>', secret: 'PRIVATE_CODE'
++  } })
++  const view = mount(AdminTopupsView)
++  await flushPromises()
++  await view.get('.queue-row button').trigger('click')
++  await flushPromises()
++  return view
++}
++
++describe('top-up fulfillment', () => {
++  it.each([
++    ['queued', '排队中', true], ['checking', '核对中', false], ['review', '待复核', true],
++    ['delivered', '已发码', true], ['refunded', '已退款', false], [undefined, '未知', false]
++  ] as const)('shows %s and restricts actions', async (procurement, label, refund) => {
++    const view = await openOrder({ target_state: 'code', procurement,
++      stage: procurement === 'checking' ? 'processing' : 'waiting' })
++    for (const selector of ['.queue-row', '.topup-detail']) {
++      expect(view.get(selector).text()).toContain('自动发码')
++      expect(view.get(selector).text()).toContain(label)
++    }
++    expect(view.find('[data-action="processing"], [data-action="completed"]').exists()).toBe(false)
++    expect(view.find('[data-action="refunded"]').exists()).toBe(refund)
++    expect(view.text()).not.toContain('PRIVATE_CODE')
++    expect(view.text()).toContain('REQ123')
++    expect(view.text()).toContain('UP456')
++    expect(view.text()).toContain('12.34 CNY')
++    expect(view.text()).toContain('<em>ERROR</em>')
++    expect(view.find('em').exists()).toBe(false)
++    view.unmount()
++  })
++
++  it('shows unknown cost and keeps the external refund form for delivered codes', async () => {
++    const view = await openOrder({ target_state: 'code', procurement: 'delivered', stage: 'completed' }, 0)
++    expect(view.get('.summary').text()).toContain('未知')
++    await view.get('[data-action="refunded"]').trigger('click')
++    expect(view.find('#refund-form').exists()).toBe(true)
++    view.unmount()
++  })
++
++  it.each([['waiting', 'processing'], ['processing', 'completed']])('keeps manual %s actions', async (stage, next) => {
++    const view = await openOrder({ target_state: 'saved', stage, target_email: 'test@example.invalid' })
++    expect(view.get('[data-testid="target-email"]').text()).toBe('test@example.invalid')
++    expect(view.find('[data-action="' + next + '"]').exists()).toBe(true)
++    expect(view.find('[data-action="refunded"]').exists()).toBe(true)
++    expect(view.text()).not.toContain('REQ123')
++    view.unmount()
++  })
++})

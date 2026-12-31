@@ -36,7 +36,7 @@ document.documentElement.lang = t('zh-CN', 'en');
 document.title = ({
   intro: t('ChatGPT 订阅代充', 'ChatGPT subscriptions'),
   checkout: t('订阅结账', 'Subscription checkout'),
-  orders: t('代充订单', 'My subscription orders'),
+  orders: t('订阅订单', 'My subscription orders'),
 })[view] + ' | CheapBuddy';
 
 export function useQuotes(enabled = true) {
@@ -79,7 +79,7 @@ export function Support({ label = t('咨询客服', 'Contact us'), title = t('�
 function MyOrders() {
   const unread = useUnread();
   return <a className="orders-nav" href={url('orders')} aria-current={view === 'orders' ? 'page' : undefined}>
-    <Icon name="bill" size={15} />{t('代充订单', 'My orders')}
+    <Icon name="bill" size={15} />{t('订阅订单', 'My orders')}
     {unread > 0 && <span className="inbox-badge" aria-label={t(unread + ' 条未读消息', unread + ' unread updates')}>{unread > 99 ? '99+' : unread}</span>}
   </a>;
 }
@@ -132,7 +132,7 @@ function useProfile() {
     if (!token) set({ status: 'guest' });
     else getProfile().then(user => {
       if (!validId(user?.id)) throw new Error();
-      if (alive) set({ status: 'signed', id: user.id });
+      if (alive && token === getAuthToken()) set({ status: 'signed', id: user.id, isCurrent: () => alive && token === getAuthToken() });
     }).catch(error => {
       if (alive) set({ status: error.status === 401 ? 'guest' : 'offline' });
     });

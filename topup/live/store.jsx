@@ -32,7 +32,7 @@ function QuoteNotice({ catalog }) {
 function Purchase({ plan, quote, status }) {
   return <div className="purchase" data-plan={plan.id}>
     <div aria-live="polite" aria-atomic="true">
-      <small>{quote ? t('合计 · 1 个月 · 手续费 ¥0', '1 month · $0 fees') : t('暂不可下单', 'Checkout unavailable')}</small>
+      <small>{quote?.delivery === 'code' ? t('自兑授权码 · 1 个月', 'Self-redemption code · 1 month') : quote ? t('合计 · 1 个月 · 手续费 ¥0', '1 month · $0 fees') : t('暂不可下单', 'Checkout unavailable')}</small>
       <strong>{label(quote, status)}</strong>
     </div>
     {quote ? <a href={url('checkout', { plan: plan.id })} className="btn primary">{t('立即购买', 'Buy now')} <Icon name="arrow" /></a> :
@@ -183,7 +183,7 @@ function Comparison({ catalog, current }) {
         </tr>)}</tbody>
       </table>
       <div className="benefit-notes">
-        <p><b>GPT-6.3 Astra</b>{t('正在向 Plus 和 Pro 用户分批开放。付款后由管理员手动办理，具体模型以你的账号显示为准。', 'Rollout is gradual for Plus and Pro. An administrator processes paid orders manually. Check your account for model availability.')}</p>
+        <p><b>GPT-6.3 Astra</b>{t('正在向 Plus 和 Pro 用户分批开放。具体模型以你的账号显示为准。', 'Rollout is gradual for Plus and Pro. Check your account for model availability.')}</p>
         <p><b>Skydive</b>{t('需要 macOS 26 或更高版本。Plus 暂不支持。三档 Pro 在欧洲经济区、英国和瑞士以外的支持地区可用。仅 Pro 500 可选 Fastest，消耗共享用量更快。', 'Requires macOS 26 or later. Available on Pro in supported regions outside the EEA, UK and Switzerland. Plus is excluded. Only Pro 500 offers Fastest, which uses your shared allowance faster.')}</p>
         <p>{t('5x、20x、50x 是套餐标识。Pro 的每周用量由 ChatGPT、Codex 和 Skydive 共享，具体额度与重置时间请在账号内查看。', '5x, 20x and 50x are tier labels. On Pro, ChatGPT, Codex and Skydive share a weekly allowance. Check your account for limits and reset times.')}</p>
         <div>{t('OpenAI 官方说明', 'OpenAI guides')}{guideLinks.map(([name, link]) =>
@@ -215,7 +215,7 @@ function Store() {
         <QuoteNotice catalog={catalog} />
         <PlanGrid catalog={catalog} current={current} setSelected={setSelected} />
         <div className="plan-assist">
-          <p className="note"><Icon name="shield" size={16} />{t('付款后由管理员手动办理。订阅代充不增加 API 余额。', 'Paid orders are processed manually. API credit is separate.')}</p>
+          <p className="note"><Icon name="shield" size={16} />{t('交付方式以结算页为准。订阅订单不增加 API 余额。', 'Check the delivery method at checkout. API credit is separate.')}</p>
           <a href="#compare">{t('查看权益与使用条件', 'Benefits and eligibility')} <Icon name="down" size={16} /></a>
         </div>
       </section>
@@ -235,7 +235,7 @@ function Store() {
         <Icon name="bill" size={24} />
         <div><h3>{t('已下单？查看办理状态', 'Already ordered?')}</h3>
           <p>{t('登录原 CheapBuddy 账号查看本单。网络异常请先查原单，避免重复付款。', 'Sign in with the account you used to order. Check the original order before retrying.')}</p></div>
-        <a href={url('orders')} className="btn">{t('查看代充订单', 'My orders')} <Icon name="arrow" /></a>
+        <a href={url('orders')} className="btn">{t('查看订阅订单', 'My orders')} <Icon name="arrow" /></a>
       </div>}
       <Faq title={t('常见问题', 'FAQ')} back="#plans" backLabel={t('返回选购', 'Back to plans')} questions={planQuestions} />
     </main>

@@ -29,9 +29,25 @@ export const stageLabels = {
   refunded: t('已退款', 'Refunded'),
 };
 
-export function Status({ status, progress }) {
+export function CodeInstructions({ text }) {
+  return <div className="sale-terms">
+    <h3>{t('授权码 · 自行兑换', 'Self-redemption code')}</h3>
+    <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</p>
+  </div>;
+}
+
+export function stageLabel(stage, code, procurement) {
+  if (!code || stage === 'refunded') return stageLabels[stage];
+  if (stage === 'completed' && procurement === 'delivered') return t('授权码已就绪', 'Code ready');
+  if (procurement === 'review') return t('采购待复核', 'Under review');
+  if (procurement === 'checking') return t('正在核对采购结果', 'Checking purchase');
+  if (procurement === 'queued' || stage === 'waiting') return t('等待采购', 'Queued for purchase');
+  return t('授权码处理中', 'Processing code');
+}
+
+export function Status({ status, progress, code }) {
   const labels = {
-    PAID: stageLabels[progress?.stage] || t('已支付', 'Paid'),
+    PAID: (progress && stageLabel(progress.stage, code, progress.procurement)) || t('已支付', 'Paid'),
     CANCELLED: t('订单已取消', 'Canceled'),
     EXPIRED: t('订单已过期', 'Expired'),
     PENDING: t('待支付', 'Pending payment'),
@@ -40,7 +56,7 @@ export function Status({ status, progress }) {
 }
 
 export function OrderLink() {
-  return <a className="btn" href={url('orders')}>{t('代充订单', 'My orders')} <Icon name="arrow" size={16} /></a>;
+  return <a className="btn" href={url('orders')}>{t('订阅订单', 'My orders')} <Icon name="arrow" size={16} /></a>;
 }
 
 export function PlansLink() {

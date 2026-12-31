@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { buildPayload, cleanupUploads, uploadMedia } from '../create/server/payload.mjs'
+import { loadUpload } from '../create/server/media-store.mjs'
 import { protocols, buildSubmitRequest } from '../newapi-plugin/ecophase_minimax_h3/plugin.js'
 
 const video = {
@@ -59,11 +60,8 @@ function request(bytes, mime, length = bytes.length) {
 }
 
 async function fixture(t) {
-  const root = join(process.cwd(), 'test-results/creation/private')
-  await mkdir(root, { recursive: true, mode: 0o700 })
-  const dir = await mkdtemp(join(root, 'media-test-'))
   const calls = []
-  const context = { dir, key: 'mock-only', owner: 9, now: () => 1_800_000_000_000 }
+  const context = { uploads: new Map(), key: 'mock-only', owner: 9, now: () => 1_800_000_000_000 }
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -78,10 +76,7 @@ async function fixture(t) {
     res.writeHead(201)
     res.end(JSON.stringify(context.response || body))
   })
-  t.after(async () => {
-    server.close()
-    await rm(dir, { recursive: true, force: true })
-  })
+  t.after(() => server.close())
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   context.relayBase = 'http://127.0.0.1:' + server.address().port
   return { calls, context }
@@ -177,15 +172,30 @@ test('type, dimensions, size and malformed header rejection precede all Relay up
     })
   }
   const ctx = { ...context, kind: 'image' }
+  await assert.rejects(uploadMedia(request(png(), 'image/png'), { ...ctx, kind: 'other' }), {
+    status: 415,
+    code: 'INVALID_MEDIA',
+  })
+  await assert.rejects(uploadMedia(request(png(), 'image/png'), { ...ctx, key: '' }), {
+    status: 403,
+    code: 'NO_KEY',
+  })
   await assert.rejects(uploadMedia(request(png(), 'video/mp4'), ctx), { status: 415, code: 'INVALID_MEDIA' })
   for (const bytes of [Buffer.alloc(0), png(255), png(700), png(5761), png().subarray(0, 33)]) {
     await assert.rejects(uploadMedia(request(bytes, 'image/png'), ctx), invalid)
   }
   await assert.rejects(uploadMedia(request(png(), 'image/webp'), ctx), invalid)
+  for (const length of [-1, NaN, 1.5, png().length + 1]) {
+    await assert.rejects(uploadMedia(request(png(), 'image/png', length), ctx), invalid)
+  }
+  const chunked = request(Buffer.alloc(30_000_001), 'image/png')
+  delete chunked.headers['content-length']
+  await assert.rejects(uploadMedia(chunked, ctx), { status: 413, code: 'INVALID_MEDIA' })
   assert.equal(calls.length, 0)
+  assert.equal(context.uploads.size, 0)
 })
 
-test('private Relay receipt is owner-bound, restart-safe, ordered by role and expires before cleanup', async (t) => {
+test('private Relay receipt stays in memory, is owner-bound, loses state on restart and expires', async (t) => {
   const { calls, context } = await fixture(t)
   const bytes = png()
   const submit = () => uploadMedia(request(bytes, 'image/png'), { ...context, kind: 'image' })
@@ -194,15 +204,25 @@ test('private Relay receipt is owner-bound, restart-safe, ordered by role and ex
   assert.deepEqual(calls[0], ['POST', '/v1/media', 'Bearer mock-only', bytes])
   assert.deepEqual(Object.keys(a).sort(), ['expiresAt', 'id'])
   assert.equal(a.expiresAt, new Date(context.now() + 300_000).toISOString())
-  const folder = join(context.dir, 'uploads', String(context.owner))
-  assert.ok(!(await readFile(join(folder, a.id + '.json'), 'utf8')).includes(context.key))
+  assert.equal(context.uploads.size, 2)
+  assert.deepEqual(context.uploads.get(a.id), {
+    id: a.id,
+    owner: context.owner,
+    kind: 'image',
+    inspection: { mime: 'image/png', width: 256, height: 256 },
+    url: 'https://relay.invalid/v1/media/' + '1'.padStart(64, '0'),
+    expiresAt: a.expiresAt,
+  })
+  const receipts = JSON.stringify([...context.uploads])
+  assert.ok(!receipts.includes(context.key))
+  assert.ok(!receipts.includes(bytes.toString('base64')))
   const frames = {
     ...video,
     mode: 'frames',
     ratio: 'adaptive',
     uploads: { last_frame: [b.id], first_frame: [a.id] },
   }
-  const payload = await buildPayload(frames, { dir: context.dir, owner: 9, now: context.now })
+  const payload = await buildPayload(frames, { uploads: context.uploads, owner: 9, now: context.now })
   assert.deepEqual(
     payload.content.map((item) => item.role),
     ['first_frame', 'last_frame']
@@ -215,20 +235,134 @@ test('private Relay receipt is owner-bound, restart-safe, ordered by role and ex
     payload.content.map((item) => item.image_url).reverse()
   )
   await assert.rejects(buildPayload(frames, { ...context, owner: 10 }), unavailable)
+  await assert.rejects(buildPayload(frames, { ...context, uploads: new Map() }), unavailable)
   await assert.rejects(buildPayload(mixed([payload.content[0].image_url.url]), context), invalid)
   await assert.rejects(
     buildPayload({ ...video, mode: 'reference', uploads: { reference_audio: [a.id] } }, context),
     unavailable
   )
-  await cleanupUploads(context.dir, context.now)
-  assert.equal((await readdir(folder)).length, 2)
+  await cleanupUploads(context.uploads, context.now)
+  assert.equal(context.uploads.size, 2)
   context.now = () => Date.parse(a.expiresAt)
   await assert.rejects(buildPayload(frames, context), unavailable)
-  await cleanupUploads(context.dir, context.now)
-  assert.deepEqual(await readdir(folder), [])
+  await cleanupUploads(context.uploads, context.now)
+  assert.equal(context.uploads.size, 0)
   context.response = { url: 'https://relay.invalid/unsafe' }
   await assert.rejects(submit(), { status: 502, code: 'MEDIA_UPLOAD_FAILED' })
   assert.equal(calls.length, 3)
+  assert.equal(context.uploads.size, 0)
+})
+
+test('upload and receipt access reject invalid owners, kinds, IDs and mismatched inspected types', async (t) => {
+  const { calls, context } = await fixture(t)
+  const submit = (owner) => uploadMedia(request(png(), 'image/png'), { ...context, kind: 'image', owner })
+  for (const owner of [undefined, 0, -1, 1.5, '9', Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(submit(owner), bad)
+    await assert.rejects(loadUpload({ ...context, owner }, 'image', randomUUID()), bad)
+  }
+  assert.equal(calls.length, 0)
+  const receipt = await submit(context.owner)
+  for (const kind of ['other', '__proto__', undefined]) {
+    await assert.rejects(loadUpload(context, kind, receipt.id), invalid)
+  }
+  for (const id of ['bad', '', undefined, context.uploads.get(receipt.id).url]) {
+    await assert.rejects(loadUpload(context, 'image', id), invalid)
+  }
+  const stored = context.uploads.get(receipt.id)
+  context.uploads.set(receipt.id, { ...stored, inspection: { ...stored.inspection, mime: 'video/mp4' } })
+  await assert.rejects(loadUpload(context, 'image', receipt.id), unavailable)
+})
+
+test('temporary URL validation and the 30-minute receipt TTL remain enforced', async (t) => {
+  const { context } = await fixture(t)
+  const id = 'a'.repeat(64)
+  const valid = {
+    id,
+    url: 'https://relay.invalid/v1/media/' + id,
+    content_type: 'image/png',
+    expires_at: new Date(context.now() + 60 * 60_000).toISOString(),
+  }
+  const submit = () => uploadMedia(request(png(), 'image/png'), { ...context, kind: 'image' })
+  for (const change of [
+    { url: 'http://relay.invalid/v1/media/' + id },
+    { url: 'https://127.0.0.1/v1/media/' + id },
+    { url: 'https://host.local/v1/media/' + id },
+    { url: 'http://127.0.0.1:1/v1/media/' + id },
+    { url: valid.url + '?token=private' },
+    { url: 'https://user:password@relay.invalid/v1/media/' + id },
+    { id: id.toUpperCase() },
+    { content_type: 'video/mp4' },
+    { expires_at: new Date(context.now()).toISOString() },
+    { expires_at: 'invalid' },
+  ]) {
+    context.response = { ...valid, ...change }
+    await assert.rejects(submit(), { status: 502, code: 'MEDIA_UPLOAD_FAILED' })
+    assert.equal(context.uploads.size, 0)
+  }
+  context.response = valid
+  const receipt = await submit()
+  assert.equal(Date.parse(receipt.expiresAt), context.now() + 30 * 60_000)
+  context.response = { ...valid, url: context.relayBase + '/v1/media/' + id }
+  const local = await submit()
+  assert.equal((await loadUpload(context, 'image', local.id)).url, context.response.url)
+})
+
+test('receipt cleanup prunes expired entries and concurrent uploads keep at most 2,000 receipts', async (t) => {
+  const { context } = await fixture(t)
+  const submit = () => uploadMedia(request(png(), 'image/png'), { ...context, kind: 'image' })
+  const first = await submit()
+  const stored = context.uploads.get(first.id)
+  const expired = randomUUID()
+  const malformed = randomUUID()
+  context.uploads.set(expired, { ...stored, id: expired, expiresAt: new Date(context.now()).toISOString() })
+  context.uploads.set(malformed, { ...stored, id: malformed, expiresAt: 'invalid' })
+  await cleanupUploads(context.uploads, context.now)
+  assert.deepEqual([...context.uploads.keys()], [first.id])
+
+  for (let index = 1; index < 2000; index++) {
+    const id = randomUUID()
+    context.uploads.set(id, { ...stored, id })
+  }
+  const latest = await Promise.all([submit(), submit()])
+  assert.equal(context.uploads.size, 2000)
+  assert.equal(context.uploads.has(first.id), false)
+  for (const receipt of latest) assert.ok(context.uploads.has(receipt.id))
+
+  context.now = () => Date.parse(first.expiresAt)
+  const renewed = await submit()
+  assert.deepEqual([...context.uploads.keys()], [renewed.id])
+})
+
+test('only two uploads can be in flight and their slots are released when complete', async (t) => {
+  const { calls, context } = await fixture(t)
+  const bytes = png()
+  const ctx = { ...context, kind: 'image' }
+  await uploadMedia(request(bytes, 'image/png'), ctx)
+  let release
+  let entered
+  let started = 0
+  const gate = new Promise((resolve) => { release = resolve })
+  const reading = new Promise((resolve) => { entered = resolve })
+  const blocked = () => {
+    const req = Readable.from((async function* () {
+      if (++started === 2) entered()
+      await gate
+      yield bytes
+    })())
+    req.headers = { 'content-type': 'image/png', 'content-length': String(bytes.length) }
+    return req
+  }
+  const pending = Promise.all([uploadMedia(blocked(), ctx), uploadMedia(blocked(), ctx)])
+  try {
+    await Promise.race([reading, pending])
+    await assert.rejects(uploadMedia(request(bytes, 'image/png'), ctx), { status: 503, code: 'MEDIA_BUSY' })
+  } finally {
+    release()
+  }
+  await pending
+  assert.equal(calls.length, 3)
+  await uploadMedia(request(bytes, 'image/png'), ctx)
+  assert.equal(context.uploads.size, 4)
 })
 
 test('ffprobe required, clips 2–15s, audio and video each total at most 15s, and 9+3+3 H3 roles', async (t) => {
@@ -246,7 +380,11 @@ test('ffprobe required, clips 2–15s, audio and video each total at most 15s, a
   process.env.CHEAPBUDDY_FFPROBE_PATH = 'relative'
   await assert.rejects(upload('audio', 3), { status: 503, code: 'MEDIA_INSPECTION_UNAVAILABLE' })
   // Exercise the pipe contract with deterministic packet timestamps. No system ffprobe required.
-  const binary = join(context.dir, 'probe.cjs')
+  const root = join(process.cwd(), 'test-results/creation/private')
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  const dir = await mkdtemp(join(root, 'media-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const binary = join(dir, 'probe.cjs')
   await writeFile(
     binary,
     '#!' +

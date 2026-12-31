@@ -63,12 +63,14 @@ export function getSavedUser() {
 
 export function saveSession(data) {
   window.localStorage.setItem('cheapbuddy_auth_token', data.access_token);
+  window.dispatchEvent?.(new Event('cheapbuddy:session-change'));
   if (data.refresh_token) window.localStorage.setItem('cheapbuddy_refresh_token', data.refresh_token);
   if (data.user) window.localStorage.setItem('cheapbuddy_auth_user', JSON.stringify(data.user));
 }
 
 export function clearSession() {
   window.localStorage.removeItem('cheapbuddy_auth_token');
+  window.dispatchEvent?.(new Event('cheapbuddy:session-change'));
   window.localStorage.removeItem('cheapbuddy_refresh_token');
   window.localStorage.removeItem('cheapbuddy_auth_user');
 }
@@ -633,12 +635,34 @@ export function getCheckoutInfo() {
 // Its catalog is public, and its creation endpoint can never default to a balance order.
 export const subscriptionPayments = {
   quotes: () => request('/payment/public/chatgpt-topup', { authToken: null, cache: 'no-store' }),
-  create: ({ plan, currency, payment_type, amount_minor, request_id, return_url, target_email, target_consent }) => {
-    if (target_consent !== true || !target_email) return Promise.reject(new Error('Confirm the target email first'));
+  create: async ({ plan, currency, payment_type, amount_minor, request_id, return_url,
+    delivery, offer_id, code_consent, target_email, target_consent }) => {
+    const purchase = { plan, currency, payment_type, amount_minor, request_id, return_url };
+    if (delivery === 'code') {
+      if (code_consent !== true || typeof offer_id !== 'string' || !/^[0-9a-f]{32}$/.test(offer_id)) {
+        throw new Error('Confirm the code offer first');
+      }
+    } else if (delivery !== undefined || target_consent !== true || !target_email) {
+      throw new Error('Confirm the target email first');
+    }
     return request('/payment/chatgpt-topup', {
       method: 'POST', cache: 'no-store',
-      body: JSON.stringify({ plan, currency, payment_type, amount_minor, request_id, return_url, target_email, target_consent }),
+      body: JSON.stringify(delivery === 'code' ? { ...purchase, delivery, offer_id, code_consent }
+        : { ...purchase, target_email, target_consent }),
     });
+  },
+  reveal: async (id, signal) => {
+    const authToken = getAuthToken();
+    if (!authToken || signal?.aborted || !['number', 'string'].includes(typeof id)
+      || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error('Invalid reveal request');
+    const deadline = Date.now() + API_REQUEST_TIMEOUT_MS;
+    const result = await request('/payment/chatgpt-topup/' + encodeURIComponent(id) + '/reveal', {
+      method: 'POST', cache: 'no-store', signal, authToken,
+    });
+    if (signal?.aborted || Date.now() >= deadline || authToken !== getAuthToken()
+      || (result?.order_id !== Number(id) && result?.order_id !== String(id))
+      || typeof result.code !== 'string' || !result.code.trim()) throw new Error('Invalid reveal response');
+    return { order_id: result.order_id, code: result.code };
   },
   updates: (ids = [], detail = false) => {
     const query = ids.length ? '?ids=' + ids.join(',') : '';

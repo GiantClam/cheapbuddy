@@ -6,7 +6,7 @@ import { Icon } from '../ui.jsx';
 import { Page, SubscriptionLinks, Support, lang, params, root, t, url, useIdentity, useQuotes, view } from './ui.jsx';
 import { canBuy, checkOrder, currencyFor, newAttempt, oneParam, quotePrice, validAttempt, validId } from './catalog.js';
 import { disclaimer } from './content.js';
-import { Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry } from './order-ui.jsx';
+import { CodeInstructions, Heading, Login, Message, OrderLink, PlansLink, Receipt, Retry } from './order-ui.jsx';
 import { Orders } from './orders.jsx';
 import { TargetAccount } from './target-account.jsx';
 import './orders.css';
@@ -34,6 +34,8 @@ function Purchase({ plan, originalAttempt }) {
   const reading = stage === 'review';
   const catalog = useQuotes(reading);
   const price = catalog.quotes[plan];
+  const code = price?.delivery === 'code';
+  const confirmed = accepted && (code || (checked && consent));
   const query = attempt ? { plan, attempt } : { plan };
   const stepTitle = t('确认订阅订单', 'Review your order');
 
@@ -57,7 +59,7 @@ function Purchase({ plan, originalAttempt }) {
   }, [attempt, stage, user.status, user.id]);
 
   async function create() {
-    if (!reading || !price || !checked || !consent || !accepted || user.status !== 'signed' || busy.current) return;
+    if (!reading || !price || !confirmed || user.status !== 'signed' || busy.current) return;
     busy.current = true;
     const id = attempt || newAttempt();
     checkAccount(false);
@@ -66,13 +68,14 @@ function Purchase({ plan, originalAttempt }) {
     setNotice('');
     history.replaceState(null, '', url('checkout', { plan, attempt: id }));
     try {
-      const order = await api.create({ ...price, request_id: id, target_email: target, target_consent: consent,
+      const permission = code ? { code_consent: accepted } : { target_email: target, target_consent: consent };
+      const order = await api.create({ ...price, request_id: id, ...permission,
         return_url: location.origin + '/payment/result' });
       openOrder(order.order_id);
     } catch (error) {
       if (error.reason === 'TOPUP_ORDER_EXISTS' && validId(error.metadata?.order_id)) {
         openOrder(error.metadata.order_id);
-      } else if (error.reason === 'TOPUP_ACCOUNT_CONFLICT') {
+      } else if (!code && error.reason === 'TOPUP_ACCOUNT_CONFLICT') {
         setStage('different-target');
       } else if (error.status === 401) {
         setStage('login');
@@ -110,7 +113,7 @@ function Purchase({ plan, originalAttempt }) {
   }
   if (stage === 'rejected') {
     return <Message title={t('暂时无法下单', 'Unable to place the order')}
-      body={t('请检查代充订单是否有未付款项，或稍后再试。', 'Check for pending orders or try again later.')}><OrderLink /><Support /></Message>;
+      body={t('请检查订阅订单是否有未付款项，或稍后再试。', 'Check for pending orders or try again later.')}><OrderLink /><Support /></Message>;
   }
 
   const reviewQuote = user.status === 'signed' ? price : null;
@@ -133,29 +136,31 @@ function Purchase({ plan, originalAttempt }) {
             <Retry />
           </> : <>
             {!price && <p className="warning">{t('暂未取得有效报价，当前不可付款。请稍后刷新或联系客服。', 'No current quote is available. Checkout is closed. Refresh later or contact support.')}</p>}
-            <TargetAccount quote={reviewQuote} checked={checked} onChecked={checkAccount} />
+            {code ? <CodeInstructions text={price.instructions} /> :
+              <TargetAccount quote={reviewQuote} checked={checked} onChecked={checkAccount} />}
             <div className="sale-terms">
               <h3>{t('购买须知', 'Order terms')}</h3>
               <ul>
-                <li>{disclaimer}</li>
+                <li>{code ? t('付款确认后自动采购。请在本人订单中查看授权码，按说明自行兑换。', 'After payment, we source your code automatically. Open your order to view it and redeem it yourself.') : disclaimer}</li>
                 <li>{t('本次只购买 1 个月，不自动续费，不增加 API 余额。', 'This is a one-month order with no auto-renewal or API credit.')}</li>
                 <li>{t('订单创建后金额和渠道固定。断网时请先查看原单，避免重复付款。', 'Price and payment method are fixed at checkout. Check the order after a connection loss before retrying.')}</li>
               </ul>
             </div>
             {!price && <div className="action-row"><Retry onRetry={catalog.reload} /><Support /></div>}
             {reviewQuote && <>
-              <div className="target-permission">
+              {!code && <div className="target-permission">
                 <label className="email-consent">
                   <input type="checkbox" disabled={!checked} checked={consent} onChange={e => setConsent(e.target.checked)} />
                   {t('同意随单加密保存目标邮箱，供管理员在收款后查看并手动办理。', 'I agree to store the target email encrypted with this order so an administrator can process it after payment.')}
                 </label>
                 <p>{t('完成或登记退款后最多保留 30 天，未付款取消或过期后保留 24 小时。进度邮件发至下单的 CheapBuddy 邮箱。', 'We remove it within 30 days of completion or a recorded refund, or 24 hours after an unpaid order is canceled or expires. Updates go to your CheapBuddy email.')}</p>
-              </div>
+              </div>}
               <label className="consent">
-                <input type="checkbox" disabled={!checked} checked={accepted} onChange={e => setAccepted(e.target.checked)} />
-                {t('我已核对套餐和金额，并同意购买须知', 'I’ve reviewed the plan, total and order terms.')}
+                <input type="checkbox" disabled={!code && !checked} checked={accepted} onChange={e => setAccepted(e.target.checked)} />
+                {code ? t('我已核对套餐和金额，同意购买须知并自行兑换授权码', 'I’ve reviewed the plan and total, accept the terms and will redeem the code myself.')
+                  : t('我已核对套餐和金额，并同意购买须知', 'I’ve reviewed the plan, total and order terms.')}
               </label>
-              <button type="button" className="btn primary place-order" disabled={!checked || !consent || !accepted} onClick={create}>
+              <button type="button" className="btn primary place-order" disabled={!confirmed} onClick={create}>
                 {t('确认下单', 'Place order')} · {quotePrice(price)} <Icon name="arrow" />
               </button>
             </>}
@@ -163,7 +168,7 @@ function Purchase({ plan, originalAttempt }) {
           </>}
       </section>
     </div>
-    <p className="manage-link">{t('已经有订单？', 'Already ordered?')} <a href={url('orders')}>{t('查询代充订单', 'View my orders')} <Icon name="arrow" size={15} /></a></p>
+    <p className="manage-link">{t('已经有订单？', 'Already ordered?')} <a href={url('orders')}>{t('查询订阅订单', 'View my orders')} <Icon name="arrow" size={15} /></a></p>
   </>;
 }
 

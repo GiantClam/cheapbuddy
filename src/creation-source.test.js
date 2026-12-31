@@ -19,7 +19,7 @@ function tar(flags, input) {
 test('Studio footer keeps the upstream notice and offers this version in both languages', () => {
   const footer = read('create/main.jsx').toString().match(/<footer\b[^>]*>.*?<\/footer>/s)?.[0];
   assert.match(footer, /href="https:\/\/github.com\/QuantumNous\/new-api"[^>]*>Frontend design and development by New API contributors\.<\/a>/);
-  assert.match(footer, /href="\/studio-source\.tar\.gz" download[^>]*>.*源码.*[Ss]ource.*<\/a>/);
+  assert.match(footer, /href="\/studio-source\.tar\.gz\?v=2" download[^>]*>.*源码.*[Ss]ource.*<\/a>/);
 });
 
 test('a standard tar reader gets only relative, reproducible source files with original bytes', async () => {
@@ -44,6 +44,8 @@ test('archive covers Vite entries, local imports, assets, blog glob and Studio r
     'package.json', 'package-lock.json', 'vite.config.js', 'scripts/generate-llms-txt.mjs',
     'scripts/studio-source.mjs', 'scripts/start.mjs', 'scripts/public-pages.mjs',
     'create/main.jsx', 'create/LICENSE', 'create/NOTICE', 'create/README.md', 'create/server/route.mjs',
+    'create/templates.js', 'create/templates.jsx', 'create/assets/README.md',
+    'create/assets/landscape.webp', 'create/assets/product.webp', 'create/assets/portrait.webp', 'create/assets/city.webp',
     'src/main.jsx', 'src/BlogPage.jsx', 'src/DocsPages.jsx', 'public/cheapbuddy-mark.svg',
     ...Array.from(inputs, match => match[1]),
     ...fs.readdirSync(resolve(root, 'content/blog')).filter(n => /^[a-z0-9-]+\.md$/.test(n)).map(n => 'content/blog/' + n),

@@ -59,7 +59,7 @@ function Studio({ api }) {
     <footer className="studio-footer">
       <span>CheapBuddy · {t('AI 创作', 'AI Studio')}</span>
       <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Frontend design and development by New API contributors.</a>
-      <a href="/studio-source.tar.gz" download>{t('下载对应源码', 'Download source code')}</a>
+      <a href="/studio-source.tar.gz?v=2" download>{t('下载对应源码', 'Download source code')}</a>
     </footer>
   </>;
 }

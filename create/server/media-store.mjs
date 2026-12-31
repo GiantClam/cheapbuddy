@@ -1,20 +1,18 @@
 // A Relay media URL is a temporary bearer capability. Only the random,
 // owner-scoped local id is safe to return to the editor.
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile, readdir, rename, rm, lstat } from 'node:fs/promises'
 import { isIP } from 'node:net'
-import { join } from 'node:path'
 import { failure, readJson } from './studio-account.mjs'
 import { inspectMedia, limits } from './media-validation.mjs'
 
 const ttl = 30 * 60_000
+const maxReceipts = 2000
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-let uploads = 0
+let activeUploads = 0
 
-function folder(dir, owner) {
+function validateContext(owner, uploads) {
   if (!Number.isSafeInteger(owner) || owner < 1) throw failure(400, 'INVALID_INPUT')
-  if (!dir) throw failure(503, 'MEDIA_STORAGE_UNAVAILABLE')
-  return join(dir, 'uploads', String(owner))
+  if (!(uploads instanceof Map)) throw failure(503, 'MEDIA_STORAGE_UNAVAILABLE')
 }
 
 async function send(bytes, mime, relayBase, key, now) {
@@ -80,48 +78,37 @@ async function readUpload(req, max) {
   return Buffer.concat(chunks, bytes)
 }
 
-export async function uploadMedia(req, { kind, owner, dir, relayBase, key, now = Date.now }) {
-  const parent = folder(dir, owner)
+export async function uploadMedia(req, { kind, owner, uploads, relayBase, key, now = Date.now }) {
+  validateContext(owner, uploads)
+  cleanupUploads(uploads, now)
   const mime = (req.headers['content-type'] || '').trim().toLowerCase()
   if (typeof kind !== 'string' || !Object.hasOwn(limits, kind) || !limits[kind].types.includes(mime)) {
     throw failure(415, 'INVALID_MEDIA')
   }
   if (!key) throw failure(403, 'NO_KEY')
-  if (uploads >= 2) throw failure(503, 'MEDIA_BUSY')
-  uploads++
+  if (activeUploads >= 2) throw failure(503, 'MEDIA_BUSY')
+  activeUploads++
   try {
     const bytes = await readUpload(req, limits[kind].bytes)
     const inspection = await inspectMedia(bytes, mime)
     const id = randomUUID()
     const receipt = await send(bytes, mime, relayBase, key, now)
-    const path = join(parent, id + '.json')
-    try {
-      await mkdir(parent, { recursive: true, mode: 0o700 })
-      await writeFile(path + '.tmp', JSON.stringify({ id, owner, kind, inspection, ...receipt }), {
-        mode: 0o600,
-        flag: 'wx',
-        flush: true,
-      })
-      await rename(path + '.tmp', path)
-    } catch {
-      throw failure(503, 'MEDIA_STORAGE_UNAVAILABLE')
-    }
+    // Recheck after the upstream await so concurrent uploads cannot exceed the cap.
+    cleanupUploads(uploads, now)
+    if (uploads.size === maxReceipts) uploads.delete(uploads.keys().next().value)
+    uploads.set(id, { id, owner, kind, inspection, ...receipt })
     return { id, expiresAt: receipt.expiresAt }
   } finally {
-    uploads--
+    activeUploads--
   }
 }
 
-export async function loadUpload({ dir, owner, now = Date.now }, kind, id) {
-  const parent = folder(dir, owner)
-  if (typeof id !== 'string' || !uuid.test(id)) throw failure(400, 'INVALID_MEDIA')
-  const path = join(parent, id + '.json')
-  let item
-  try {
-    item = JSON.parse(await readFile(path, 'utf8'))
-  } catch {
-    throw failure(400, 'MEDIA_UNAVAILABLE')
-  }
+export async function loadUpload({ uploads, owner, now = Date.now }, kind, id) {
+  validateContext(owner, uploads)
+  if (typeof kind !== 'string' || !Object.hasOwn(limits, kind) || typeof id !== 'string' || !uuid.test(id))
+    throw failure(400, 'INVALID_MEDIA')
+  cleanupUploads(uploads, now)
+  const item = uploads.get(id)
   if (
     item?.id !== id ||
     item.owner !== owner ||
@@ -134,35 +121,10 @@ export async function loadUpload({ dir, owner, now = Date.now }, kind, id) {
   return item
 }
 
-async function entries(directory) {
-  try {
-    return await readdir(directory, { withFileTypes: true })
-  } catch (error) {
-    if (error.code === 'ENOENT') return []
-    throw error
+export function cleanupUploads(uploads, now = Date.now) {
+  const current = now()
+  for (const [id, receipt] of uploads) {
+    if (!(Date.parse(receipt?.expiresAt) > current)) uploads.delete(id)
   }
-}
-
-export async function cleanupUploads(dir, now = Date.now) {
-  const base = join(dir, 'uploads')
-  for (const owner of await entries(base)) {
-    if (!owner.isDirectory() || !/^[1-9]\d*$/.test(owner.name)) continue
-    const parent = join(base, owner.name)
-    for (const file of await entries(parent)) {
-      if (!file.isFile() || !uuid.test(file.name.replace(/\.json(?:\.tmp)?$/, ''))) continue
-      const path = join(parent, file.name)
-      try {
-        if (file.name.endsWith('.json.tmp')) {
-          if ((await lstat(path)).mtimeMs + ttl > now()) continue
-        } else if (file.name.endsWith('.json')) {
-          const receipt = JSON.parse(await readFile(path, 'utf8'))
-          if (Date.parse(receipt?.expiresAt) > now()) continue
-        } else continue
-      } catch (error) {
-        if (error.code === 'ENOENT') continue
-        if (!(error instanceof SyntaxError)) throw error
-      }
-      await rm(path, { force: true })
-    }
-  }
+  while (uploads.size > maxReceipts) uploads.delete(uploads.keys().next().value)
 }

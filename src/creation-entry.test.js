@@ -12,7 +12,7 @@ test('studio login accepts only the two fixed language destinations', () => {
   }
 });
 
-import { activeInputs, fileMime, restoreDraft } from '../create/studio.js';
+import { activeInputs, clearLegacyDrafts, fileMime, imageBlob, restoreDraft } from '../create/studio.js';
 
 test('draft restoration selects supported parameters and keeps inactive uploads out of each submission', () => {
   const models = ['MiniMax-H3', 'gpt-image-2.6'];
@@ -37,4 +37,18 @@ test('expired roles keep their original numbering and missing browser MIME gets 
   assert.deepEqual(activeInputs(draft).uploads.reference_audio, ['expired', 'recent']);
   assert.equal(fileMime({ name: 'clip.WAV', type: '' }), 'audio/wav');
   assert.equal(fileMime({ name: 'clip.wav', type: 'text/plain' }), 'text/plain');
+});
+
+test('legacy draft cleanup leaves login and explicitly saved templates intact', () => {
+  const values = new Map([['cb-creation-1', 'private'], ['cb-creation-1-pending', 'private'],
+    ['cb-studio-templates-v1:1', 'template'], ['cheapbuddy_auth_token', 'login']]);
+  clearLegacyDrafts({ length: values.size, key: index => [...values.keys()][index], removeItem: key => values.delete(key) });
+  assert.deepEqual([...values.keys()], ['cb-studio-templates-v1:1', 'cheapbuddy_auth_token']);
+});
+
+test('inline image results become browser blobs without a server content cache', async () => {
+  const blob = imageBlob({ type: 'image/png', data: btoa('image-bytes') });
+  assert.equal(blob.type, 'image/png');
+  assert.equal(await blob.text(), 'image-bytes');
+  assert.throws(() => imageBlob({ type: 'text/html', data: btoa('<script>') }));
 });

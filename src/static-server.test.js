@@ -40,6 +40,7 @@ test('production static server serves model pages and preserves missing-resource
     await writeFile(join(directory, 'dist', route, 'index.html'), appHtml, 'utf8');
   }
   await writeFile(join(directory, 'dist', '404.html'), '<h1>Not found</h1>', 'utf8');
+  await writeFile(join(directory, 'dist', 'studio-source.tar.gz'), 'current-studio-source');
   await cp(fileURLToPath(new URL('../public/llms.txt', import.meta.url)), join(directory, 'dist', 'llms.txt'));
   await cp(fileURLToPath(new URL('../public/robots.txt', import.meta.url)), join(directory, 'dist', 'robots.txt'));
   await cp(fileURLToPath(new URL('../public/sitemap.xml', import.meta.url)), join(directory, 'dist', 'sitemap.xml'));
@@ -81,6 +82,14 @@ test('production static server serves model pages and preserves missing-resource
       assert.match(response.headers.get('cache-control'), /no-store/);
       assert.deepEqual(await response.json(), { code: 'LOGIN_REQUIRED' });
     }
+  });
+
+  await t.test('the current Studio source download is never cached across deployments', async () => {
+    const response = await fetch('http://127.0.0.1:' + port + '/studio-source.tar.gz?v=2');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+    assert.equal(await response.text(), 'current-studio-source');
   });
 
   await t.test('only public HTML can be cached briefly at the edge and only home preloads the hero', async () => {
