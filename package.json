@@ -35,6 +35,9 @@
     "@hypit/studio": {
       "vite": "8.2.6"
     },
-    "cross-spawn": "7.1.1"
+    "cross-spawn": "7.1.1",
+    "puppeteer-core@25.10.0": "25.13.0",
+    "sharp@0.35.4": "0.35.6",
+    "tsx@4.21.0": "4.22.5"
   }
 }
