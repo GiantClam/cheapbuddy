@@ -129,7 +129,7 @@ def remove_own_test_thread(page, frame, project, session):
         row = frame.locator('.threadList li').filter(has=frame.locator('.threadRow[aria-current=page]'))
         assert '松林记录' in row.inner_text()
         row.hover()
-        row.locator('.threadDelete').click()
+        row.get_by_role('button', name='删除对话', exact=True).click()
         dialog = frame.locator('.el-message-box:visible')
         dialog.get_by_text('删除对话？', exact=True).wait_for()
         return dialog
@@ -190,9 +190,15 @@ def check(browser):
     send(page, frame, '同一项目内的第二轮')
     complete(frame, 2)
     shot(page, 'A02-follow-up')
-    send(page, frame, '这一轮主动停止')
+    with page.expect_response(lambda r: r.url.split('?')[0] == studio + '/api/agent'
+                              and r.request.method == 'POST') as streaming:
+        send(page, frame, '这一轮主动停止')
+    assert streaming.value.ok, streaming.value.status
     frame.locator('.messageList:visible').get_by_text('这一轮主动停止', exact=True).first.wait_for()
-    frame.locator('.stopButton:visible').first.click()
+    with page.expect_response(lambda r: r.url.split('?')[0] == studio + '/api/agent/stop'
+                              and r.request.method == 'POST') as stopped:
+        frame.locator('.stopButton:visible').first.click()
+    assert stopped.value.status == 200, stopped.value.status
     frame.get_by_text('已停止生成').first.wait_for()
     assert traffic[(200, '/api/agent/stop')] == 1
     shot(page, 'A07-stop')
@@ -211,7 +217,10 @@ def check(browser):
     assert session in frame.url
     frame.locator('.chatThreadTrigger').first.click()
     frame.locator('.chatThreadPopover input').first.fill('松林记录')
-    frame.locator('.threadRow').filter(has_text='松林记录').first.wait_for()
+    result = frame.locator('.threadRow').filter(has_text=greeting).first
+    result.wait_for()
+    expect(result.locator('.threadName')).to_have_text(greeting)
+    expect(result).to_have_attribute('title', greeting)
     shot(page, 'A02-search')
     page.keyboard.press('Escape')
     frame.locator('.chatNewThreadBtn').click()

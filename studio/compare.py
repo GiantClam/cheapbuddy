@@ -316,6 +316,10 @@ def toolbar():
                 def skills(p):
                     click('.composerPanel [data-action="skills"]:visible')(p)
                     p.locator('.chatToolsPanel .toolTabs:visible').first.wait_for()
+                    panel=p.locator('.chatToolsPanel:visible').first
+                    loading=panel.locator('.toolStatus').filter(has_text=re.compile('正在读取工具|Loading tools'))
+                    loading.wait_for(state='hidden',timeout=30000)
+                    assert not panel.locator('[role=alert]:visible').count(), 'The tool catalog did not load'
                 if step('V08-02','技能与连接器 · 官方技能',skills,720):
                     for idx,label in [(2,'我的购买'),(4,'我的技能'),(3,'扩展与 MCP'),(0,'视频模板')]:
                         step('V08-0'+str(3+idx),'技能与连接器 · '+label,click('.chatToolsPanel .toolTabs:visible button',idx))

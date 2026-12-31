@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--original', default='http://127.0.0.1:4832')
+parser.add_argument('--baseline', default='89c39b3', help='Commit of the original site served for comparison')
 parser.add_argument('--target', default='http://127.0.0.1:4831')
 parser.add_argument('--out', type=Path, default=Path('test-results/entry'))
 args = parser.parse_args()
@@ -91,11 +92,13 @@ def run(browser, lang, size, original):
     if mobile:
         page.locator('.menu-button').click()
     elif not original:
-        for width in [1121, 1199, 1200, 1250, size]:
+        page.evaluate('document.fonts.ready')
+        for width in [1121, 1179, 1180, 1199, 1200, 1249, 1250, size]:
             page.set_viewport_size({'width': width, 'height': 800})
             assert page.evaluate("""() => {
                 const nav = document.querySelector('.nav-wrap');
-                return nav.scrollWidth <= nav.clientWidth && nav.querySelector('.nav-links a').clientHeight < 25;
+                const chat = nav.querySelector('.nav-links a[href^="/chat/"]');
+                return nav.scrollWidth <= nav.clientWidth && chat?.clientHeight > 0 && chat.clientHeight < 25;
             }"""), (lang, width, 'navigation overflow')
     if original:
         snapshot(page, stem, 'before-nav')
@@ -211,7 +214,7 @@ with sync_playwright() as pw:
 
 body = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
         '<title>CheapBuddy · V01</title><style>body{max-width:1200px;margin:auto;padding:22px;font:16px/1.6 system-ui;background:#091522;color:#e0eefa}a{color:#68e2bb}img{max-width:100%;display:block}h2{margin-top:48px;font-size:19px}p{max-width:75ch}</style>',
-        '<h1>V01 · 登录与工作台入口</h1><p>左侧为 CheapBuddy 原主站 89c39b3 的导航或登录界面，右侧为本地迁入后的对应画面。新增功能以原登录页作为入口上下文。共 ' + str(len(report)) + ' 组，中文和英文分别按 1366 × 800 与 390 × 844 验证。浏览器为 Chromium ' + version + '。</p>',
+        '<h1>V01 · 登录与工作台入口</h1><p>左侧为 CheapBuddy 原主站 ' + escape(args.baseline) + ' 的导航或登录界面，右侧为本地迁入后的对应画面。新增功能以原登录页作为入口上下文。共 ' + str(len(report)) + ' 组，中文和英文分别按 1366 × 800 与 390 × 844 验证。浏览器为 Chromium ' + version + '。</p>',
         '<p>账号、分组及工作台响应均使用隔离替身。没有截图展示替身工作台。此处只验证主站导航、登录回跳、选择授权、换号、退出和拒绝状态，不能代表实际 Studio 或 Fari 生产站通过验收。</p>']
 for name, original, after, compare, reason in report:
     body.append(f'<h2 id="{name}">{name}</h2><p>{escape(reason)} <a href="{original}">原图</a> · <a href="{after}">目标图</a></p><a href="{compare}"><img loading="lazy" alt="{name}" src="{compare}"></a>')

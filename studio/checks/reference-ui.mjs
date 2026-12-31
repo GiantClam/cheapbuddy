@@ -31,7 +31,7 @@ for(const side of ['fari','cheapbuddy']){
   if(target){
     for(const name of ['SamplePlayer','TemplatePolicy','TemplateCard'])files['CB'+(name==='SamplePlayer'?'LocalSample':name)+'.vue']=text('studio/'+name+'.vue')
     stageSamples(root,adapt,false,code=>files['CBTemplateIndex.ts']=code,true)
-    adaptTemplateGallery(adapt,true,'const bundledExamples=new Set<string>();\n')
+    adaptTemplateGallery(adapt,'const bundledExamples=new Set<string>();\n')
   }
   for(const [name,source] of Object.entries(files)){
     const id='data-v-'+hash(name).slice(0,8)

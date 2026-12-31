@@ -125,6 +125,7 @@ export function installContext(runtime){
 export function adaptContext(adapt){
   adapt('../agent/replyStream.ts',questionState)
   adapt('../agent/conversation/messageInput',source=>change(source,'data-edit-impact',[
+    ['.projectPicks :deep(.el-tag__content)', '.projectPicks .el-tag__content'],
     ['class="editingBanner"><span>编辑消息</span>',
      'class="editingBanner"><span data-edit-impact>{{ locale.startsWith("zh") ? "重发将替换此处及以后的对话。可先创建分支保留原文。" : "Resending replaces this message and later replies. Branch first to keep them." }}</span>']
   ]))

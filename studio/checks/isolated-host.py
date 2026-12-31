@@ -25,6 +25,9 @@ else:
     (tmp/'events').touch()
     for name in ['.local/bin','.local/runtime','dist','src','chat','scripts','node_modules','studio/theme.css','studio/fari','studio/market','studio/bridge']:
         (tmp/name).symlink_to(root/name)
+for name in ['studio/remix', '.local/remix']:
+    if (root/name).is_dir() and not (tmp/name).is_symlink():
+        (tmp/name).symlink_to(root/name)
 if '--restart' not in sys.argv or '--refresh-server' in sys.argv:
     assert tmp.resolve().parent==out and not (tmp/'studio').is_symlink()
     def replace_ports(code):

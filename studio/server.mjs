@@ -105,11 +105,12 @@ async function forward(req,res,session,config) {
     if(req.method==='HEAD')return res.end()
     return pipeline(createReadStream(file,{start,end}),res)
   }
-  if(req.method==='GET'&&/^\/assets\/[\w.@~-]+$/.test(url.pathname)){
+  const cover=/^\/fari\/opuscar\/styles\/[a-z0-9-]+\.jpg$/.test(url.pathname)
+  if(req.method==='GET'&&(cover||/^\/assets\/[\w.@~-]+$/.test(url.pathname))){
     const path=new URL(url.pathname.slice(1),bundle)
     const type=mime[extname(url.pathname)]
     if(type&&(await stat(path).catch(()=>null))?.isFile()){
-      res.writeHead(200,{'content-type':type,'cache-control':'private, max-age=31536000, immutable','x-content-type-options':'nosniff'})
+      res.writeHead(200,{'content-type':type,'cache-control':cover?'private, no-cache':'private, max-age=31536000, immutable','x-content-type-options':'nosniff'})
       return pipeline(createReadStream(path),res)
     }
   }

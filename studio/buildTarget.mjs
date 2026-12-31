@@ -42,6 +42,23 @@ try {
   // this request, even when another tab has changed the session fallback.
   adapt('../../lib/http.ts',s=>s.replace('"x-toonflow-workspace": "1"',
     '"x-toonflow-workspace": "1", "x-cb-language": document.documentElement.lang.startsWith("en") ? "en" : "zh"'))
+  // CheapBuddy does not host the upstream public project directory. Keep
+  // private projects local and use the existing unavailable state.
+  adapt('../../pages/home/pages/home/index',s=>s.replace('  void loadExploreProjects();',''))
+  adapt('../../pages/home/pages/explore/index',s=>s
+    .replace('const unavailable = ref(false);','const unavailable = ref(true);')
+    .replace('if (disposed || loading.value || !hasMore', 'if (unavailable.value || disposed || loading.value || !hasMore')
+    .replace('<div class="toolbarActions">','<div v-if="!unavailable" class="toolbarActions">')
+    .replace('<div class="categoryFilters"', '<div v-if="!unavailable" class="categoryFilters"')
+    .replace('aria-live="polite">未开放</div>', `aria-live="polite">{{ words('本站暂未接入社区作品库。','The community gallery is not connected on this site.','Esta galeria da comunidade não está conectada.') }}</div>`))
+  // The empty chat and shared panels import a separate upstream logo.
+  const mark=readFileSync(join(root,'public/cheapbuddy-mark.svg'),'base64')
+  adapt('fariStudioBrand.ts',s=>s.replace('import fariLogoUrl from "@toonflow/assets/fari-logo.png";',
+    'const fariLogoUrl="data:image/svg+xml;base64,'+mark+'";'))
+  for(const page of ['../../pages/home/index','../../pages/home/pages/home/index',
+    'FariStudioInspiration','FariStudioProjectRail','FariStudioQuick','FariStudioPurchaseDialog']){
+    adapt(page,s=>s.replaceAll('/fari/logo-symbol.png','/cheapbuddy-mark.svg'))
+  }
   adaptRecovery(adapt)
   adaptErrors(adapt)
   adapt('../../pages/home/pages/trumanMap/sceneProject',adaptPrevis)
@@ -111,7 +128,7 @@ try {
     .replace('v-if="hoveredClip === clip.file','v-if="bundledExamples.has(clip.file) && hoveredClip === clip.file')
     .replace('<span class="showcasePlay">','<span v-if="bundledExamples.has(clip.file)" class="showcasePlay">')
     .replace('{{ clip.duration }}',`{{ bundledExamples.has(clip.file) ? clip.duration : words('查看介绍','Details','Detalhes') }}`))
-  adaptTemplateGallery(adapt,localSamples,available)
+  adaptTemplateGallery(adapt,available)
   adapt('FariStudioSkills', adaptMarketSkills)
   adapt('FariStudioCommandPalette',s=>s
     .replace('"订阅与积分包", "Plans and credits", "Planos e créditos"', '"创作者中心", "Creator center", "Central do criador"')

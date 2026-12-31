@@ -51,7 +51,7 @@
 
 .section-wrap, .nav-wrap { width: min(1180px, calc(100% - 64px)); margin: 0 auto; }
 .topbar { position: relative; z-index: 10; border-bottom: 1px solid rgba(181, 213, 226, .1); background: rgba(7, 17, 31, .78); backdrop-filter: blur(18px); }
-.nav-wrap { height: 78px; display: flex; align-items: center; justify-content: space-between; gap: 22px; }
+.nav-wrap { height: 78px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; letter-spacing: -.06em; white-space: nowrap; }
 .logo-accent { color: var(--green); }
 .logo small { color: var(--faint); font-family: 'DM Mono'; font-size: 10px; letter-spacing: 0; margin-left: 2px; }
@@ -60,7 +60,7 @@
 .logo-mark span:first-child { height: 7px; }
 .logo-mark span:nth-child(2) { height: 12px; }
 .logo-mark span:last-child { height: 17px; }
-.nav-links { display: flex; gap: 15px; margin-left: auto; color: #8699a3; font-size: 12px; }
+.nav-links { display: flex; gap: 14px; margin-left: auto; color: #8699a3; font-size: 12px; }
 .nav-links > a[href^="/chat/"] { color: var(--blue); white-space: nowrap; font-weight: 700; }
 .nav-links a { transition: color .2s; }
 .nav-links a:hover { color: var(--ink); }
@@ -73,6 +73,10 @@
   .nav-wrap { gap: 14px; }
   .nav-wrap .nav-actions, .nav-links { gap: 10px; }
   .nav-wrap .logo small { display: none; }
+}
+@media (min-width: 1121px) and (max-width: 1179px) {
+  .nav-wrap { width: calc(100% - 36px); gap: 12px; }
+  .nav-wrap .language-switch > .icon { display: none; }
 }
 @media (max-width: 650px) {
   .nav-wrap { gap: 6px; }

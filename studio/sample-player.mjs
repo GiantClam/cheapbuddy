@@ -1,4 +1,4 @@
-import {readFileSync,copyFileSync,existsSync} from 'node:fs'
+import {readFileSync,copyFileSync,existsSync,readdirSync} from 'node:fs'
 import {stageReferences} from './gallery-references.mjs'
 import {requirements} from './model-requirements.mjs'
 import {join} from 'node:path'
@@ -41,6 +41,20 @@ export function stageSamples(root,adapt,enabled,writeIndex,references=false,repl
     files.push([cover,coverName])
     index[id]='/assets/'+sample
     previews[id]={poster:poster||'/assets/'+coverName,src:src||index[id]+'.mp4',captions:src?undefined:index[id]+'.vtt'}
+  }
+  // Only expose files that actually ship in this build. A normal checkout
+  // may have posters without the optional videos or QA reference assets.
+  if(!enabled){
+    for(const [slug,entry] of Object.entries(source)){
+      const poster=local(entry?.poster),src=local(entry?.video)
+      if(poster||src)previews['motion.'+slug]={poster,src}
+    }
+    const folder='/fari/opuscar/styles'
+    const dir=join(root,'.local/runtime/apps/web/public',folder)
+    if(existsSync(dir))for(const file of readdirSync(dir,{withFileTypes:true})){
+      if(!file.isFile()||!/^[a-z0-9-]+\.jpg$/.test(file.name))continue
+      previews['opuscar.'+file.name.slice(0,-4)]={poster:folder+'/'+file.name}
+    }
   }
   if(references){
     const resolved=stageReferences(root,previews,files,source,local)

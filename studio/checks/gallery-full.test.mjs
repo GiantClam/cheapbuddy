@@ -6,6 +6,7 @@ import {createRequire} from 'node:module'
 import {dirname,join} from 'node:path'
 import test from 'node:test'
 import {verifiedFullExample} from '../gallery-references.mjs'
+import {stageSamples} from '../sample-player.mjs'
 import {adaptTemplateGallery} from '../template-gallery.mjs'
 
 const project=join(import.meta.dirname,'../..')
@@ -57,11 +58,41 @@ test('An extra sound stream cannot qualify even if the file hash matches',t=>{
   assert.throws(()=>read(),assert.AssertionError)
 })
 
+test('Default gallery exposes only the posters and clips present in this build',t=>{
+  const root=mkdtempSync(join(project,'.local/test-gallery-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const motion=join(root,deploy,'motion')
+  mkdirSync(motion,{recursive:true})
+  symlinkSync(join(project,deploy,'motion/templates.json'),join(motion,'templates.json'))
+  const poster='/assets/fari-skills/example.webp'
+  const video='/assets/fari-skills/example.mp4'
+  writeFileSync(join(motion,'previews.json'),JSON.stringify({
+    welcome:{poster,video},
+    remote:{poster:'https://example.invalid/poster.webp',video:'https://example.invalid/video.mp4'}
+  }))
+  function previewIndex(){
+    let code
+    stageSamples(root,()=>{},false,value=>{code=value})
+    return JSON.parse(code.match(/^export const previews:Record<string,Preview>=(.*)$/m)[1])
+  }
+  const assets=join(root,'.local/runtime/apps/web/public')
+  mkdirSync(dirname(join(assets,poster)),{recursive:true})
+  assert.deepEqual(previewIndex(),{})
+  writeFileSync(join(assets,poster),'')
+  assert.deepEqual(previewIndex(),{'motion.welcome':{poster}})
+  writeFileSync(join(assets,video),'')
+  assert.deepEqual(previewIndex(),{'motion.welcome':{poster,src:video}})
+  const still='/fari/opuscar/styles/caption-news.jpg'
+  mkdirSync(dirname(join(assets,still)),{recursive:true})
+  writeFileSync(join(assets,still),'')
+  assert.deepEqual(previewIndex()['opuscar.caption-news'],{poster:still})
+})
+
 test('The adapted Vue dialog selects the full preview, falls back only once and resets on the next open',()=>{
   const {parse,compileScript}=createRequire(join(project,'.local/runtime/apps/web/package.json'))('vue/compiler-sfc')
   const files={FariStudioTemplatePreview:readFileSync(join(project,deploy,'modes/ui/FariStudioTemplatePreview.vue'),'utf8'),
     SamplePlayer:readFileSync(join(project,'studio/SamplePlayer.vue'),'utf8')}
-  adaptTemplateGallery((name,fn)=>{if(name in files)files[name]=fn(files[name])},true,'const bundledExamples=new Set<string>();\n')
+  adaptTemplateGallery((name,fn)=>{if(name in files)files[name]=fn(files[name])},'const bundledExamples=new Set<string>();\n')
   const compiled={}
   for(const [key,body] of Object.entries(files)){
     const {descriptor,errors}=parse(body,{filename:key+'.vue'})

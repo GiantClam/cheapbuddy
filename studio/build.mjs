@@ -8,6 +8,7 @@ import {installCanvasRoute} from './bridge/canvas.mjs'
 import {installInputs} from './checks/input-build.mjs'
 import {installContext} from './checks/context-build.mjs'
 import {installRetention} from './checks/retention-build.mjs'
+import {patchSessionTitle} from './checks/session-title-build.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const local = join(root, '.local')
@@ -62,7 +63,7 @@ installCanvasRoute(runtime)
 const agentPath=join(runtime,'apps/server/src/agent/runtime/index.ts')
 const routePath=join(runtime,'apps/server/src/routes/workspaces/fariStudioModes.ts')
 const delivery=patchAcceptance(readFileSync(agentPath,'utf8'),readFileSync(routePath,'utf8'))
-writeFileSync(agentPath,delivery.agentSource)
+writeFileSync(agentPath,patchSessionTitle(delivery.agentSource))
 writeFileSync(routePath,delivery.routeSource)
 // @types/node in the upstream lock keeps stream option types private. Infer
 // the overloads from the public API instead, without changing runtime checks.

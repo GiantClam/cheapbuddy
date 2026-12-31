@@ -1,6 +1,6 @@
 // The gallery and quick picker share the same local media and eligibility table.
 // Never load third-party example URLs as a fallback for an unavailable quote.
-export function adaptTemplateGallery(adapt, local, available) {
+export function adaptTemplateGallery(adapt, available) {
   adapt('FariStudioTemplatePreview',s=>s.replace('const videoState =',available+'const videoState =')
     // An upstream catalogue estimate cannot authorize spending a user's group quota.
     .replace(/<div v-if="credits">[\s\S]*?<\/div>/,`<div v-if="credits">
@@ -24,12 +24,15 @@ import {templateKey, templateRules, previews} from './CBTemplateIndex'
 const cbOpen=ref(false)
 const cbFallback=ref(false)
 const cbId=computed(()=>templateKey(item.value))
-const cbView=computed(()=>cbOpen.value ? previews[cbId.value] : undefined)
+const cbView=computed<import('./CBTemplateIndex').Preview | undefined>(()=>cbOpen.value && cbId.value ? previews[cbId.value] ?? {} : undefined)
 const cbPreviewKind=computed(()=>cbView.value?.shortSrc ? cbFallback.value ? 'fallback' : 'full' : cbView.value?.silent ? 'short' : undefined)
 const cbRule=computed(()=>templateRules[cbId.value])
 `)
     .replace('  item.value = template;', '  item.value = template; cbFallback.value=false; cbOpen.value = true;')
     .replace('function close() {','function close() { cbOpen.value = false;')
+    .replace('  return inspirationMediaFor(template).poster ??', `  const key = templateKey(template);
+  if (key) return previews[key]?.poster;
+  return inspirationMediaFor(template).poster ??`)
     .replace('  loadVideo(template.driving_video_url);','  if(!cbView.value)loadVideo(template.driving_video_url);')
     .replace('const motionDetailsOnly = computed(() => !!motionInfo.value','const motionDetailsOnly = computed(() => !cbView.value && !!motionInfo.value')
     .replace('<div v-show="!motionDetailsOnly" class="previewMedia">',`<div v-if="cbView" class="cb-native-media" :data-current-template="cbId" :data-preview-kind="cbPreviewKind">
@@ -50,7 +53,7 @@ const cbRule=computed(()=>templateRules[cbId.value])
         </template>
         <div v-else class="cb-no-video"><b>{{cbRule?.code}}</b><h3>{{title}}</h3><span>{{words('暂无本地示例视频','No local preview clip','Sem prévia local')}}</span></div>
       </div>
-      <div v-else v-show="!motionDetailsOnly" class="previewMedia">`)
+      <div v-else-if="!cbId" v-show="!motionDetailsOnly" class="previewMedia">`)
     .replace('<p v-else class="previewDescription">{{ motionDescription }}</p>',`<p v-else class="previewDescription">{{ motionDescription }}</p>
             <CBTemplatePolicy v-if="cbRule" :template-id="cbId"/>`)
     .replace('class="previewPanel">','class="previewPanel" :data-cb-template="cbId || undefined">')
@@ -63,11 +66,10 @@ const cbRule=computed(()=>templateRules[cbId.value])
 import {templateRules as cbTemplateRules} from '@/components/fariStudio/CBTemplateIndex'`)
     .replace('else emit("create", draft);',`else if(template?.id && Object.hasOwn(cbTemplateRules,template.id))emit("create-mode","chat",draft);
   else emit("create", draft);`))
-  if(!local)return
   adapt('FariStudioHomeTemplates',s=>s
     .replace('<script setup lang="ts">',`<script setup lang="ts">
 import {templateKey, previews} from './CBTemplateIndex'
 import CBTemplateCard from './CBTemplateCard.vue'`)
-    .replaceAll('<FariStudioMotionArtwork v-if="template.motion?.preview?.sheet || template.motion?.preview?.filmstrip"',`<CBTemplateCard v-if="previews[templateKey(template)] && !previews[templateKey(template)].reference" :media="previews[templateKey(template)]" :active="active" :name="catalogName(template.name, template.localized_names)"/>
+    .replaceAll('<FariStudioMotionArtwork v-if="template.motion?.preview?.sheet || template.motion?.preview?.filmstrip"',`<CBTemplateCard v-if="templateKey(template) && !previews[templateKey(template)]?.reference" :media="previews[templateKey(template)] ?? {}" :active="active" :name="catalogName(template.name, template.localized_names)"/>
               <FariStudioMotionArtwork v-else-if="template.motion?.preview?.sheet || template.motion?.preview?.filmstrip"`))
 }

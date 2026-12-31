@@ -14,12 +14,14 @@ import {media,mediaModels,billingReceipt} from './fixtures.mjs'
 
 const home=mkdtempSync(join(import.meta.dirname,'../../test-results/bridge/task-'))
 const session={userId:1,groupId:1,keyId:1,token:'local-only-user-1'}
-let count=0, handler
+let handler
+const dispatches=[]
 const server=createServer(async(req,res)=>{
   const json=body=>res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(body))
   try {
     if(req.url==='/identity')return json({userId:1,groupId:1,keyId:1,projectId:session.projectId,
-      models:['member-text'],mediaModels:mediaModels.map(m=>m.id)})
+      models:['member-text'],mediaModels:mediaModels.map(m=>m.id),
+      imageEditModels:['gpt-image-2.5'],imageEditLimits:{'gpt-image-2.5':1}})
     if(/^\/(wallet|quotes|tasks)(?:\/|$)/.test(req.url)) {
       req.url='/chat/api/bridge'+req.url
       return await handler.internal(req,res,session)
@@ -29,7 +31,8 @@ const server=createServer(async(req,res)=>{
     if(req.url==='/api/v1/groups/available')return json({data:[{id:1,name:'local',subscription_type:'standard',status:'active'}]})
     if(req.url.startsWith('/api/v1/keys'))return json({data:[{id:1,user_id:1,group_id:1,key:session.token,status:'active'}]})
     if(req.url==='/v1/models')return json({data:mediaModels})
-    if(req.url==='/v1/images/generations'||req.url==='/v1/videos')count++
+    if(req.method==='POST'&&['/v1/images/generations','/v1/images/edits','/v1/videos'].includes(req.url))
+      dispatches.push({endpoint:req.url,id:req.headers['x-request-id']})
     if(await fixtureInput(req,res))return
     if(!await media(req,res))res.writeHead(404).end()
   }catch(error){console.error(error.message);res.writeHead(500).end()}
@@ -54,22 +57,30 @@ try{
       env:{PATH:join(import.meta.dirname,'../../.local/bin')+':'+process.env.PATH,HOME:home,TOONFLOW_DATA_DIR:home,TOONFLOW_SHARED_INSTANCE_ID:randomUUID(),CB_BRIDGE_ORIGIN:base}})
   const [code]=await once(child,'exit')
   assert.equal(code,0)
-  assert.equal(count,15)
+  assert.equal(dispatches.length,15)
   const journal=new DatabaseSync(join(home,'bridge/receipts.sqlite'),{readOnly:true})
   const tasks=journal.prepare('SELECT data FROM operations ORDER BY rowid').all().map(r=>JSON.parse(r.data))
   journal.close()
+  assert.equal(tasks.length,15)
+  assert.equal(new Set(dispatches.map(d=>d.id)).size,15)
+  assert.deepEqual(dispatches.map(d=>d.id).sort(),tasks.map(t=>t.requestId).sort())
+  assert.equal(dispatches.filter(d=>d.endpoint==='/v1/videos').length,6)
+  assert.equal(dispatches.filter(d=>d.endpoint==='/v1/images/generations').length,8)
+  assert.deepEqual(dispatches.filter(d=>d.endpoint==='/v1/images/edits').map(d=>d.id),[tasks[10].requestId])
   assert.deepEqual(tasks.slice(8,13).map(t=>t.source),['manual','chat','template','automation','market'])
   assert.ok(tasks.slice(8,13).every(t=>t.billing==='settled'&&t.actual===tasks.at(-1).actual&&t.keyId===1&&t.groupId===1))
   assert.equal(tasks[12].marketOrder,'101')
   assert.ok(checks>=3)
-  assert.equal(tasks[10].context.tool,'motion.stick-a1')
+  assert.equal(tasks[10].context.tool,'motion.ecom-pilot-pack')
+  assert.equal(tasks[10].model,'gpt-image-2.5')
+  assert.equal(tasks[10].count,1)
   assert.ok(tasks[11].context.version)
   console.log('PASS database owner and source mapping, identical charges, market authorization verified',checks,'times')
   assert.equal(uploaded.length,7)
   const canvas=tasks.slice(13)
   assert.ok(canvas.every(t=>t.billing==='settled'&&t.actual===tasks[8].actual&&t.source==='canvas'))
   assert.deepEqual(canvas.map(t=>t.model).sort(),['gpt-image-2.5','gpt-image-2.6'])
-  console.log('PASS fifteen approved fixture requests, nine image dispatches, six video dispatches, seven authorized reference uploads')
+  console.log('PASS fifteen unique fixture requests, eight image generations, one multipart edit, six videos and seven authorized video reference uploads')
 } finally {
   server.closeAllConnections()
   server.close()

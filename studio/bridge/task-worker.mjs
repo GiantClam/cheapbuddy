@@ -159,12 +159,16 @@ app.use((err,_req,res,_next)=>{
 })
 const server=app.listen(0,'127.0.0.1')
 await new Promise(resolve=>server.once('listening',resolve))
-const call=async(path,method='GET',body,foreign=false,expected=200)=>{
+const call=async(path,method='GET',body,foreign=false,expected=200,expectedError)=>{
   const response=await http('http://127.0.0.1:'+server.address().port+'/api/faristudio'+path,
     {method,redirect:'error',body:body && JSON.stringify(body),
       headers:{'content-type':'application/json',...(foreign&&{'x-other':'true'})}})
   const answer=await response.json()
   assert.equal(response.status,expected,answer.message)
+  if(expectedError){
+    assert.equal(answer.message,expectedError)
+    assert.equal(answer.data?.id,undefined)
+  }
   return answer.data
 }
 const settings=(p,foreign=false,expected=200)=>call('/autoPreferences?projectId='+p.id,'GET',undefined,foreign,expected)
@@ -195,9 +199,13 @@ console.log('PASS original Studio /quote preview, firm quote, foreign /run denie
 // minimal v3 journals contain neither model completions nor any credentials.
 const journals=join(first.directory,'.agent/sessions')
 mkdirSync(journals,{recursive:true,mode:0o700})
+// T100 only allows video. T548 can edit a reviewed product reference, here
+// the first approved local PNG belonging to this same project and owner.
+const reference={path:output.path,mimeType:output.mimeType}
 for (const [name,meta] of [
   ['chat',{}],
-  ['template',{turn:{activeSkills:[{id:'motion.stick-a1',params:{source:'gallery'}}]}}],
+  ['videoOnly',{turn:{activeSkills:[{id:'motion.stick-a1',params:{source:'gallery'}}]}}],
+  ['template',{turn:{activeSkills:[{id:'motion.ecom-pilot-pack',params:{source:'gallery'}}]}}],
   ['automation',{automation:{taskId:randomUUID(),runId:randomUUID(),name:'local schedule'}}],
   ['market',{turn:{activeSkills:[{id:'mkt.'+'1'.repeat(24),params:{source:'composer'}}]}}]
 ]){
@@ -211,8 +219,17 @@ for (const [name,meta] of [
   ]
   writeFileSync(join(journals,session),rows.map(row=>JSON.stringify(row)).join('\n')+'\n',{mode:0o600})
   const request={...body,anchor:{session,turn}}
+  if(name==='videoOnly'||name==='template'){
+    const reason=name==='videoOnly'?'TEMPLATE_MODEL_UNAVAILABLE':'TEMPLATE_REFERENCE_REQUIRED'
+    for(const preview of [true,false])await call('/quote','POST',{...request,preview},false,422,reason)
+    console.log('PASS template preview and firm quotes refused without approval',reason)
+    if(name==='videoOnly')continue
+    request.parameters={...parameters,images:[reference]}
+  }
+  const reviewStart=checked.length
   const pre=await call('/quote','POST',{...request,preview:true})
   const firm=await call('/quote','POST',request)
+  assert.ok(!pre.id&&firm.id)
   assert.equal(pre.credits,offer.credits)
   assert.equal(firm.credits,offer.credits)
   const confirm={projectId:first.id,quoteId:firm.id}
@@ -220,6 +237,10 @@ for (const [name,meta] of [
   const started=await call('/run','POST',confirm)
   const [output]=await tasks.wait(first.directory,started.taskId,owner,AbortSignal.timeout(10000))
   assert.equal(output.mimeType,'image/png')
+  if(name==='template'){
+    const reviewed=checked.slice(reviewStart)
+    assert.ok(reviewed.includes('input:image')&&reviewed.includes('output:image'))
+  }
   assert.equal((await call('/run','POST',confirm)).taskId,started.taskId)
   const payment=await call('/receipt?projectId='+first.id+'&taskId='+started.taskId)
   assert.deepEqual(payment,{status:'settled',reserved:firm.credits,charged:firm.credits})
