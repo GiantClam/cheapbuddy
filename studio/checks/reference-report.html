@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模板逐屏复核 · CheapBuddy</title>
+<style>
+:root{color-scheme:dark;--bg:#07111f;--card:#102033;--text:#ebf4f6;--muted:#afc4d8;--green:#50e3a4;--edge:#29405a}
+*{box-sizing:border-box}body{margin:auto;max-width:1580px;padding:28px 3vw;background:var(--bg);font:15px/1.6 system-ui,sans-serif;color:var(--text)}
+header,nav,.line,.tabs,.tools{display:flex;flex-wrap:wrap;align-items:center;gap:9px 18px}
+header{justify-content:space-between}header b{font-weight:750;letter-spacing:.04em;color:var(--green)}
+h1{margin:.5em 0 0;font-size:clamp(25px,3vw,39px)}h2{font-size:21px;margin:0}h3{font-size:16px;margin:22px 0 8px}p{color:var(--muted);margin:6px 0 14px}
+a{color:#81ebc4;text-underline-offset:4px;text-decoration-thickness:1px}small,figcaption{font-size:13px;color:var(--muted)}
+input,button,select{font:inherit;padding:8px 12px;color:inherit;border:1px solid var(--edge);border-radius:9px;background:#0d1e30;max-width:100%;cursor:pointer}
+input{cursor:text;flex:1 1 220px;min-width:0}button:hover,select:hover{border-color:var(--green)}
+button[aria-pressed=true]{color:#062323;background:var(--green);border-color:transparent;font-weight:650}
+input:focus-visible,button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:3px}
+.tools{padding:16px 0;border-top:1px solid var(--edge);margin:18px 0 0;gap:8px}
+#item{flex:2 1 290px;min-width:0}section,aside{border-radius:14px;padding:18px 20px;background:var(--card);border:1px solid var(--edge);margin:12px 0;overflow-wrap:anywhere}
+.tabs{margin:10px 0;gap:6px}figure{margin:0;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+img{width:100%;max-height:560px;object-fit:contain;display:block;background:#050e19;border-radius:9px}
+figcaption{padding:5px 0}.line{justify-content:space-between}strong{color:#90f2ce}
+aside{border-left:3px solid #e8ba7b;color:#ffe2b7;padding:11px 15px}
+summary{cursor:pointer;color:#cde3f3;font-weight:600}.intro{max-width:1100px}
+@media(max-width:620px){body{padding:14px}section{padding:14px}nav{gap:7px 14px}button,select{font-size:14px}.grid{grid-template-columns:1fr}}
+</style>
+<header><b>CheapBuddy　/　模板复核</b><nav><a href="README.md">范围与结论</a><a href="artwork/index.html">原始双帧</a><a href="repair.csv">29 项依赖</a><a href="comparison.csv">逐屏记录</a><a href="alignment.jpg">差异复查</a></nav></header>
+<h1>从原版预览到本站画面</h1>
+<p class="intro">固定版本 b6094a6 · 离线验收。452 项来自 578 个创作者模板。每项核对中英文、桌面和窄屏。另在登录后的完整工作台抽查 10 项，覆盖 40 组页面。</p>
+<aside>421 个原版无声短预览、4 个动图格、1 个序列图、26 个静态格。原站详情的外部正片未加载时，截图保留原来的失败状态。未核验完整影片导出。在线同款编辑器不在本地模板库内。</aside>
+<div class="tools"><input id="search" aria-label="搜索" placeholder="搜索编号、名称或目录标识"><select aria-label="类型" id="type"><option value="">全部类型</option><option>Opuscar</option><option>工程双帧</option><option>限定镜头</option><option value="grid">卡片视频</option><option value="drawing">动图格</option><option value="filmstrip">序列图</option><option value="static">静态格</option><option value="app">登录抽查</option></select>
+<select aria-label="模板" id="item"></select><button id="prev">上一项</button><button id="next">下一项</button><small id="counter"></small></div>
+<main id="body"></main>
+<script>
+const rows=/*ROWS*/,stats=/*STATS*/
+const el=id=>document.getElementById(id),q=el('search'),type=el('type'),item=el('item'),body=el('body')
+const strings={static:'静态格',drawing:'动图格',filmstrip:'序列图',grid:'无声短预览'}
+const escapeText=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const link=(path,text)=>'<a target="_blank" rel="noopener" href="'+escapeText(path)+'">'+escapeText(text)+'</a>'
+const image=(path,caption)=>'<figure><a target="_blank" rel="noopener" href="'+escapeText(path)+'"><img alt="'+escapeText(caption)+'" src="'+escapeText(path)+'"></a><figcaption>'+escapeText(caption)+'</figcaption></figure>'
+const pair=(list,what)=>'<div class="grid">'+list.map(([path,t],i)=>image(path,what+' '+(i+1)+' · '+t+' 秒')).join('')+'</div>'
+let filtered=[],layout='zh-1366',part='screens',tab=0
+function buttons(items,field,key){return '<div class="tabs">'+items.map(([v,t])=>'<button data-'+field+'="'+v+'" aria-pressed="'+(key===v)+'">'+escapeText(t)+'</button>').join('')+'</div>'}
+function render(){
+ const d=filtered.find(r=>r.code===item.value)
+ el('counter').textContent=filtered.length?(item.selectedIndex+1)+' / '+filtered.length:'0 项'
+ if(!d){body.textContent='没有符合的模板';return}
+ location.hash=d.code
+ const app=d.screens.some(s=>s.part==='application')
+ if(!app)part='screens'
+ const s=d.screens.find(x=>x.part===part&&x.layout===layout)
+ if(tab>=s.images.length)tab=0
+ let h='<section><div class="line"><h2>'+d.code+'　'+escapeText(s.name)+'</h2><small>'+escapeText(d.id)+' · '+strings[d.kind]+'</small></div>'
+ if(app)h+=buttons([['screens','组件'],['application','登录后工作台']],'part',part)
+ h+=buttons([['zh-1366','中文桌面'],['zh-390','中文窄屏'],['en-1366','英文桌面'],['en-390','英文窄屏']],'layout',layout)
+ h+=buttons(s.images.map((x,i)=>[i,i<2?'卡片 '+(i+1)+' · '+d.original[i][1]+' 秒':i===2?'详情':'详情续页 '+(i-2)]),'tab',tab)
+ if(tab>1&&s.originalError)h+='<aside>Fari 详情外部正片未加载。本站播放已核验的短预览，此画面仅核对布局、文案、按钮及降级状态。</aside>'
+ if(s.review.length)h+='<p>差异复核涉及圆角、裁剪和位置取整。'+link('alignment.jpg','查看逐帧裁剪')+'</p>'
+ h+='<div class="grid">'+s.images[tab].map((path,i)=>image(path,['Fari · 原版','CheapBuddy · 本站','全屏像素差异'][i])).join('')+'</div>'
+ h+='<div class="line"><small>卡片两帧平均像素差 '+s.match.map(x=>x.toFixed(2)).join(' / ')+'　取值 0–255</small><nav>'+link(s.record,'逐项记录')+(s.previous?link(s.previous,'修复前本站截图'):'')+'</nav></div></section>'
+ h+='<section><h2>源资源 · '+strings[d.kind]+'</h2><p>'+(d.kind==='static'?'同一静态画格的两次观察，不计为动画。':'按原始时间点解码，未使用本站制作的样片。')+'</p>'+pair(d.original,'原始画面')+'</section>'
+ if(d.stage){
+ h+='<section><div class="line"><h2>原始工程 · '+d.stage+'</h2>'+ (d.evidence?link(d.evidence,'工程记录'):'')+'</div><p>先前问题　'+escapeText(d.prior)+'</p><p>'+escapeText(d.note)+'</p>'+pair(d.engine,'本机复验')+'<h3>发布方另附的四张正片静帧</h3>'+pair(d.official,'官方静帧')+'</section>'
+ }
+ body.innerHTML=h
+}
+function filter(preferred){const v=type.value
+ filtered=rows.filter(r=>(!v||r.kind===v||r.stage===v||v==='Opuscar'&&r.stage||v==='app'&&r.screens.length>4)&&[r.id,r.name,r.code,...r.screens.map(s=>s.name)].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))
+ item.replaceChildren(...filtered.map(r=>new Option(r.code+' · '+r.name,r.code)))
+ if(filtered.some(r=>r.code===preferred))item.value=preferred
+ render()
+}
+q.oninput=type.onchange=()=>filter(item.value)
+item.onchange=render
+function step(k){if(filtered.length){item.selectedIndex=(item.selectedIndex+k+filtered.length)%filtered.length;render()}}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1)
+body.onclick=e=>{const d=e.target.dataset;if(d.layout)layout=d.layout;else if(d.part)part=d.part;else if(d.tab)tab=+d.tab;else return;render()}
+filter(location.hash.slice(1))
+</script></html>

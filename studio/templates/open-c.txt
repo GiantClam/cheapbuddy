@@ -1,0 +1,61 @@
+458 white|随身听见|摘下耳机，让色彩回到眼前。|giant audio gradient end
+459 ocean|工作一页纸|从一行文字，到一页清楚的工作记录。|type site headline docs
+460 lime|夜间模式|在柔和的光线里，打开夜间工作面板。|gradient type layers
+461 black|数字商店|从折扣数字，走到不同商品的展示架。|sale tag rack
+462 violet|周末穿搭|选一身周末穿搭，打开试穿邀请。|sale people hoodie end
+463 orange|限时橱窗|转动折扣贴纸，看看橱窗里的商品。|tag rack deal
+464 ruby|红色星期五|让红色字阵揭开新款背包。|repeat pack stripes price
+465 black|数码专场|穿过黑白波浪，看看数码专区的耳机。|fluid audio tag deal
+466 paper|生活手记|把咖啡和花瓶，贴进周末选集。|coffee-print vase-collage weekend-type
+467 orange|鲜艳一刻|刷开一片颜色，看看今天的耳机。|stripes audio sale
+468 orchid|换件衣服|把一件卫衣放到新的商品页面。|giant hoodie site
+469 black|霓虹购物夜|霓虹灯亮起，看看折扣和截止日期。|neon-title glowing-offer deadline
+470 smoke|打开电脑|电脑不动，促销字样像波浪一样翻转。|laptop-demo wave-promo wave-reduction
+471 mono|街角广告|走过街角，一张海报亮了起来。|photo sale tag
+472 violet|礼盒旅行|礼盒在传送带上，排着队向前走。|gift queue price
+473 black|玫红印记|让一枚鲜亮印记落在白色大字上。|giant stamp sale
+474 white|红色小物|从彩色小物中，找到字形的轮廓。|rack grid giant
+475 red|红色购物界面|字母展开，接着出现价格和购物键。|initial-f friday-letters price-counter cart-button
+476 lime|绿色字牌|亮色字牌后面，藏着一组小小的数字。|repeat type digits
+477 gold|金色闪片|灯光从标题上掠过，露出金色的字。|particles giant stripes
+478 violet|阅读工具|选一张标签，打开文档和阅读工具。|shapes tag docs
+479 orchid|模板商店|打开网站，与助手聊聊想找的模板。|site chat cards digits
+480 red|红色快闪|红色的图形快速叠成一张活动海报。|mark repeat sale
+481 red|蓝色卫衣|让圆形衬出卫衣，看看它的颜色。|sphere hoodie deal
+482 gold|一副耳机|跟着黄箭头，看同一副耳机的三种版式。|stereo-arrow headset-display format-studies
+483 mono|黑白折扣|描边符号换成字阵，最后标出日期。|percent-outline alternating-type date-reveal
+484 lime|夜场滚动|留意滚动字条里的活动名称。|bands headline stripes
+485 paper|环形画框|人物和同心圆，轮流走进白色画框。|portrait giant orbit
+486 ocean|腕上数字|色块推开，手表和价格依次亮相。|colour-push watch-plinth product-detail
+487 ruby|手表价签|手表和机箱依次亮相，白色价签落下。|diagonal-display watch-swing computer-tower cabinet-swing
+488 white|红色圆章|用一枚圆章，标出样品的折扣。|burst audio tag
+489 violet|彩灯亮起|斜条穿过彩光，露出一双运动鞋。|gradient bands shoe tag
+490 ice|周末好物|耳机、水壶和滑板车，轮流上场。|earbud-case electric-kettle folding-scooter
+491 mono|商品细节|展开耳机的细节卡，再查看价格。|audio docs deal
+492 aqua|蓝色波纹|蓝色波纹里，光点渐渐聚到一起。|fluid particles giant
+493 orange|彩色小格|把人物、商品和数字放进彩色小格。|tile people rack tag
+494 orchid|周末购物|购物人群走过，看看周末的限时牌。|grid people tag last
+495 black|黑色橱窗|打开服装橱窗，看看今天的组合。|hoodie tag rack price
+496 violet|周末三联画|从圆章到三张照片，把周末拼在一起。|tag cards photo
+497 ruby|秋季搭配|酒红色边框里，展示一组鞋服搭配。|shoe hoodie people
+498 orchid|黄色标题|人物剪影后面，展开一排黄色大字。|portrait repeat giant
+499 violet|人物切片|从流动色彩里，找出人物与数字。|fluid portrait digits repeat
+500 black|周五字阵|把周五的海报放进重复的字阵。|repeat photo bands
+501 violet|试衣间|两道斜带之间，聚焦这件紫色外套。|clothes-rail dress-form jacket-orbit
+502 smoke|晶体陈列|在银灰色反光中，轮流展示四种单品。|glass shoe notebook watch pack
+503 night|发光购物袋|购物袋亮起，跟着光圈走到活动页面。|bag orbit gradient site
+504 black|居家时刻|在家里的小角落，打开运动背包。|headline pack deal
+505 mono|白色纸袋|白色纸袋，印着周一的演示折扣。|portrait-bag printed-discount paper-signature
+506 aqua|夜间倒数|沿着青色圆环倒数，看看活动日期。|orbit count sale agenda
+507 violet|电子价卡|穿过荧光切片，找到桌上电脑的价签。|glitch notebook deal
+508 paper|海报墙|把鞋子、耳机和衣服做成一面海报墙。|shoe audio hoodie cards
+509 pop|漫画橱窗|从爆炸气泡里，跳出一双运动鞋。|burst tag shoe giant
+510 lime|工业字牌|跟着工业风的箭头，走向亮黄色字牌。|path portrait tag
+511 smoke|最后一天|灰色背景上的橙色字牌，提醒活动收尾。|last sale tag
+512 black|字块拼接|红色字块交错滑动，侧栏保持不动。|sale-entries stagger-switch tile-rest
+513 violet|紫色飘带|一条亮色飘带，穿过深紫色画面。|bezier bands headline
+514 black|灯下饮料|手电筒照亮一罐饮料，价签随后出现。|torch can deal
+515 pink|瓶中蓝色|转动蓝色瓶子，对照圆形价签。|sphere bottle tag
+516 night|断裂光环|蓝紫光圈逐渐合拢，围出活动标题。|orbit burst sale
+551 ruby|样品特价|这是一个包装样品。演示价格从八十元降到六十八元。再看瓶身的图案、金属拉环和一圈细纹。|packshot price-impact checklist safe-card
+552 ice|音箱外观对照|滑动分界线，对比两版音箱草图。放大看，乙版顶部多了提手，正面多了一块标牌。尺寸还要等商家确认。|speaker-wipe handle-loupe feature-table pending-specs

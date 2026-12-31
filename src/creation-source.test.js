@@ -45,11 +45,13 @@ test('archive covers Vite entries, local imports, assets, blog glob and Studio r
     'scripts/studio-source.mjs', 'scripts/start.mjs', 'scripts/public-pages.mjs',
     'create/main.jsx', 'create/LICENSE', 'create/NOTICE', 'create/README.md', 'create/server/route.mjs',
     'src/main.jsx', 'src/BlogPage.jsx', 'src/DocsPages.jsx', 'public/cheapbuddy-mark.svg',
+    'chat/index.html', 'chat/entry.jsx', 'chat/entry.css', 'chat/middleware.mjs', 'src/chat-entry.js',
     ...Array.from(inputs, match => match[1]),
     ...fs.readdirSync(resolve(root, 'content/blog')).filter(n => /^[a-z0-9-]+\.md$/.test(n)).map(n => 'content/blog/' + n),
   ]) assert.ok(files.has(name), name);
 
   for (const name of files) {
+    assert.doesNotMatch(name, /^(?:studio\/|public\/fari\/|\.local\/)/);
     if (!/\.(?:m?jsx?|css|html)$/.test(name)) continue;
     const refs = read(name).toString().matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|url\(\s*|src=)['"]((?:\.\.?\/|\/)[^'"?#\s]+)['"]/g);
     for (const [, ref] of refs) {

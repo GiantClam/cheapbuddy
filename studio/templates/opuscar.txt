@@ -1,0 +1,99 @@
+1 blue|山谷新线|示意线路连接山谷和城南，看看沿途的站点。|bulletin subway city
+2 sepia|晨报开印|老报纸翻开，清晨的街道动了起来。|reel street photo
+3 black|最后三秒|从两侧同时出发，倒数最后三秒。|split count split
+4 aqua|城市入夜|天色渐暗，街道两边亮起灯火。|city street citylight
+5 paper|地图上的线索|放大地图上的标记，回到报道寻找线索。|bulletin camera boardmap source
+6 red|向前|从城市建筑的斜线里，找到前进的节奏。|city bands shapes
+7 leaf|传球路线|队员分散跑动，球沿中路向前传递。|tactics
+8 night|今夜城中|看夜色中的城市，再看这张线路示意图。|citylight bulletin subway
+9 cream|气球旅行|一只蜡笔画的气球，越过远处的小山。|balloon-crayon mountain-crayon
+10 ice|雨后的山|一层浅色，一层深色，远山渐渐清楚。|mountain-sketch mountain-water
+11 gold|花园暖光|用厚重的笔触，把花瓣铺成暖色。|flower-oil mountain-oil
+12 paper|街角速写|先画街道，再用淡彩留下远山。|street mountain-sketch mountain-wash
+13 mint|花瓣观察|先从中心起笔，再数数外面的花瓣。|flower-sketch flower-pencil
+14 mono|远山一笔|一笔越过山脊，绕出太阳和河湾。|single-mountain-river
+15 white|白板里的路线|画出选择，再沿着分支找到目标。|board-origin board-route magnetic-goal
+16 dark|月亮的形状|在黑板上，画出月亮的明暗变化。|moon-chalk watch-etch
+17 cream|旅行笔记|用一张图，记下沿途的站点和风景。|subway mountain-pencil docs
+18 mono|跑向哪里|跑到分岔处，沿着红线往前。|arrival fork crossing
+19 smoke|平板画室|在平板上，从轮廓画到完整的狐狸。|tablet fox-stylus fox-flat
+20 paper|纸上的灯塔|从灯塔的轮廓画到海面，最后加上亮光。|sea-stylus sea-flat
+21 mono|墨山|落笔为山，留白为天。|mountain-ink
+22 gold|纸幕背后|灯光亮起，影子从纸幕前走过。|backlight shadow-theatre bow
+23 paper|海边暮色|沿着浪尖望去，灯塔和游鱼先后出现。|sea-etch fish-flat
+24 red|新春窗花|转动对称的花瓣，展开一朵窗花。|fan flower-cut
+25 gold|纸灯|灯光穿过一层层纸，投下花的影子。|lantern flower-cut lantern
+26 violet|彩窗|光线沿铅条移动，照亮彩色的窗格。|arch-light sunbeam-glass
+27 gold|金色花纹|从中心向外，描出金色的花纹。|flower-etch fan
+28 pink|套色练习|给花和灯塔，各套上一层网点颜色。|flower-risograph sea-risograph
+29 cream|纸上档案|从报纸里的照片，找回旧日的街景。|reel photo city
+30 sepia|木刻海浪|用粗细不同的刻痕，画出水面的起伏。|sea-etch fish-etch
+31 mono|刻痕里的时间|跟着指针移动，观察细线刻出的表盘。|watch-etch
+32 orange|海边假日|把海边的风景，印在旅行海报上。|sea-flat photo type
+33 black|夜航|沿着黑色水面，跟着远处的光前进。|sea-etch
+34 pop|放大一点|鲜亮的色块里，花和圆点轮番出现。|tile flower-dots burst
+35 paper|旧相册|撕下老报纸的一角，拼回旧相册。|reel fox-collage photo
+36 mono|排列有序|让字形随网格，从大到小重新排列。|modular-type snap-columns
+37 black|暗号|镜头追着一个小点，最后找到暗号。|radar compass giant
+38 gold|金色大厅|沿着对称的纹样，找到大厅中央的灯。|central-lacquer mirrored-bulbs
+39 ocean|公共指引|沿着图标和线路，找到下一站。|commute-pattern station-pictogram
+40 pop|基础形状|面积相等，圆和方块看起来也不同。|ruler equal-area tessellation
+41 ice|从山谷到星球|拉远镜头，从一座山谷走向一颗星球。|scene photo planet
+42 red|今天出发|看完倒数，向着远方出发。|count type giant scene
+43 dark|影子起舞|灯下的影子，跟着脚步向前移动。|shadow wave shadow
+44 ocean|齿轮图解|在工程图上，观察两只齿轮的转动。|watch-blue gears
+45 blue|叠层数据|把分开的图层放到同一个坐标里观察。|iso bars iso
+46 smoke|打开设备|外壳抬起，看看里面几层部件的排列。|notebook teardown
+47 ice|剖面观察|先拆开外壳，再看里面的弹簧。|teardown button
+48 white|机械联动|比较两组颜色，观察部件如何同步动作。|gears probe
+49 mono|操作步骤|按下按钮，松开以后观察弹簧复位。|button watch-sketch
+50 blue|绘图仪|笔尖沿着轨迹，描出一个表盘。|bezier watch-stylus
+51 mint|装配工序|从装配到装箱，沿着流水线依次前进。|flow factory gift
+52 mono|弹性脚步|小人伸展四肢，向前跳过一道障碍。|stick jump
+53 violet|黄昏的旅人|黄昏时分，旅人跑过最后一条街。|city runner street
+54 aqua|星际值班室|小小的值班员，盯着星球和雷达。|portrait planet radar
+55 cream|小狐狸与花|小狐狸一回头，看见花园开满了花。|fox-flat flower-flat
+56 sepia|古城赛跑|两座石柱之间，今天上演一场赛跑。|myth jump people
+57 mono|分格小剧场|从一格跳到下一格，别错过最后的表情。|grid jump portrait
+58 night|像素闯关|从城里出发，收集前方的星点。|city pixel jump
+59 violet|像素楼层|穿过城市，登上层层叠起的平台。|citylight iso pixel
+60 lime|三秒挑战|倒数开始，跳过平台，看看完成多少。|count pixel digits
+61 red|准备好了吗|左边出题，右边跟着节拍拍手回应。|rhythm-question rhythm-answer rhythm-judgement
+62 dark|字符终端|一行行字符亮起，屏幕上出现波纹。|code ascii wave
+63 sepia|无声街道|旧影片里的旅人，一路跑过街角。|type street stick
+64 gold|旧录像|灯光扫过走廊，画面里有一个人影。|camera shadow tv
+65 black|胶片划痕|几条发亮的刻线，在画面上交错前进。|scope path flowline
+66 smoke|重叠的风景|小兔的剪影里，还亮着山里的灯。|hare-landscape village-lamps
+67 dark|一枚新表|从材质细节，拉开到完整的表盘。|glass watch brand
+68 aqua|桌面跑者|像素小人跑过桌面，来到任务窗口。|window pixel board
+69 night|全息观察站|从雷达找到目标，再查看球形投影。|radar sphere network
+70 blue|桌面穿梭|沿着一排卡片，找到需要的桌面窗口。|cards layers window
+71 mint|表格里的变化|先查表格，再把数值变成图形。|table bars hover
+72 mono|黑白明暗|只用黑白两种颜色，看看球面上的光。|sphere scene flower-dots
+73 aqua|线路追踪|沿着线路板，找到亮起的节点。|boardmap network scan
+74 gold|夜里的微光|微小的光点，在夜空里缓缓起伏。|fireflies
+75 ice|风的路径|一条条细线，让风的方向显现出来。|flowline
+76 lime|示波器|横向和纵向的变化，合成连续的曲线。|scope
+77 night|霓虹街角|小鱼游过灯牌，倒影在雨中晃动。|tube-fish wet-pavement
+78 pop|积木城市|把积木叠高，搭出小小的城市。|brick city
+79 paper|翻开故事|翻开纸页，一座山和小狐狸立了起来。|deck mountain-cut fox-cut
+80 cream|微缩街道|从高处望去，街道像一排小模型。|iso street city
+81 mint|几何村庄|从三角形的山谷，走向层叠的村庄。|mountain-flat iso
+82 ice|玻璃瓶|观察玻璃边缘亮起的那道光。|glass bottle
+83 pink|彩色景观|把几何图形组合成一片彩色景观。|shapes iso mountain-flat
+84 leaf|楼层之间|沿着楼层的边缘，走到下一个平台。|iso runner brick
+85 cream|蜡笔世界|画出一座山，再用积木把它搭起来。|mountain-crayon brick
+86 aqua|俯瞰山谷|从高处扫描山谷，标出线路交会处。|camera scan boardmap
+87 smoke|工程简报|先看结构，再看测量的示意读数。|teardown probe report
+88 dark|点云扫描|从点的位置，看出物体的空间轮廓。|cloud scan cloud
+89 mint|圆形视野|在圆形视野里，观察细小颗粒的移动。|lab
+90 sepia|档案看片台|从旧报纸找到照片，再放大看细节。|reel photo camera
+91 aqua|透视背包|从背包外观，切换到内部物品示意。|pack xray
+92 dark|雷达观察|跟着转动的扫描线，寻找画面里的亮点。|radar scan
+93 night|温度色谱|用不同的颜色，表示画面中的温度变化。|thermal
+94 blue|一周动态图|从七天的记录里，寻找曲线的变化。|table graph hover
+95 smoke|白色模型|拆开模型，观察每层之间的距离。|teardown iso
+96 pop|数字与实物|每一块代表一本书，数数三排各有几本。|unit-book count-stack
+97 white|换乘示意|沿着彩色线路，找到下一座换乘站。|subway
+98 leaf|地形解说|从远山拉近，看看沿线有哪些站点。|mountain-flat camera boardmap
+99 cream|一起出发|给小人分好路线，一起出发。|team tree runner

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, rmdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { studioRoute } from '../create/server/route.mjs';
+import { handleChat } from '../chat/middleware.mjs';
 
 const root = resolve('dist');
 // Fail before the platform switches traffic if the private volume or media
@@ -78,6 +79,7 @@ function isSpaDocumentRoute(pathname) {
 
 const studio = studioRoute();
 const server = createServer(async (request, response) => {
+  if (await handleChat(request, response)) return;
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
   if (requestUrl.pathname.startsWith('/create/api/')) return studio(request, response);
 
@@ -148,6 +150,10 @@ const server = createServer(async (request, response) => {
   if (hero && requestUrl.pathname === '/') {
     response.setHeader('Link', `</assets/${hero}>; rel=preload; as=image; fetchpriority=high`);
   }
+  // The public icon fonts are shared with the isolated Studio origin.
+  if (/^\/fari\/design\/[\w-]+\.woff2$/.test(requestedPath)) {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+  }
   response.writeHead(200, {
     'Cache-Control': cacheControlFor(servedPath),
     'Content-Type': mimeTypes[extname(servedPath)] || 'application/octet-stream',
@@ -155,7 +161,7 @@ const server = createServer(async (request, response) => {
   createReadStream(servedPath).on('error', () => response.destroy()).pipe(response);
 });
 
-server.listen(port, '0.0.0.0', () => {
+server.listen(port, process.env.HOST || '0.0.0.0', () => {
   console.log(`CheapBuddy static server listening on ${port}`);
 });
 

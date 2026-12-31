@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { studioRoute } from './create/server/route.mjs';
 import { blogSummaries, publicPages } from './scripts/public-pages.mjs';
+import { handleChat } from './chat/middleware.mjs';
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
@@ -19,11 +20,27 @@ function serveTopupDirectories(server) {
   });
 }
 
+function serveChat(server) {
+  server.middlewares.use(async (req, res, next) => {
+    if (await handleChat(req, res)) return;
+    if (/^\/fari\/design\/[\w-]+\.woff2(?:\?|$)/.test(req.url)) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    req.url = req.url.replace(/^\/chat(?=\?|$)/, '/chat/');
+    next();
+  });
+}
+
 export default defineConfig({
   plugins: [
     react(),
     blogSummaries(),
     publicPages(),
+    {
+      name: 'chat-workspace',
+      configureServer: serveChat,
+      configurePreviewServer: serveChat,
+    },
     {
       name: 'topup-directory-urls',
       configureServer: serveTopupDirectories,
@@ -35,6 +52,7 @@ export default defineConfig({
       input: {
         home: resolve(projectRoot, 'index.html'),
         create: resolve(projectRoot, 'create/index.html'),
+        chat: resolve(projectRoot, 'chat/index.html'),
         apiDocs: resolve(projectRoot, 'api-docs/index.html'),
         comfyUI: resolve(projectRoot, 'comfyui/index.html'),
         hypit: resolve(projectRoot, 'hypit/index.html'),
@@ -49,8 +67,9 @@ export default defineConfig({
     },
   },
   server: {
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/test-results/creation/private/**'] },
-    watch: { ignored: ['**/test-results/creation/**'] },
+    // Studio and its per-account storage are served only through authenticated handlers.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.local/**', '**/studio/**', '**/test-results/**'] },
+    watch: { ignored: ['**/.local/**', '**/studio/**', '**/test-results/**'] },
     proxy: {
       // Keep the trailing slash so the /api-docs multi-page route is never proxied.
       '/api/': {

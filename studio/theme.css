@@ -1,0 +1,264 @@
+/* Target only. Shared values come from the CheapBuddy header and entry page. */
+@font-face{font-family:Manrope;font-weight:400 800;font-display:swap;src:url(/assets/cb-manrope.woff2) format("woff2")}
+@font-face{font-family:"DM Mono";font-weight:400;font-display:swap;src:url(/assets/cb-dm-mono.woff2) format("woff2")}
+html.fari-tv-managed[theme-mode=dark] {
+  --cb-bg:#07111f;
+  --cb-base:#0a1727;
+  --cb-card:#102033;
+  --cb-field:#14283b;
+  --cb-line:rgba(180,204,220,.15);
+  --cb-text:#ecf4f5;
+  --cb-muted:#a1b4c3;
+  --cb-green:#50e3a4;
+  --cb-blue:#71b9ff;
+  --cb-soft:#133b38;
+  --cb-font:Manrope,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --fari-light-sans:var(--cb-font);
+  --el-font-family:var(--cb-font);
+  --el-bg-color:var(--cb-card);
+  --el-bg-color-page:var(--cb-bg);
+  --el-bg-color-overlay:var(--cb-card);
+  --el-fill-color:var(--cb-field);
+  --el-fill-color-light:#182d41;
+  --el-fill-color-lighter:#1a3146;
+  --el-fill-color-blank:var(--cb-base);
+  --el-border-color:var(--cb-line);
+  --el-border-color-light:var(--cb-line);
+  --el-border-color-lighter:var(--cb-line);
+  --el-text-color-primary:var(--cb-text);
+  --el-text-color-regular:#c5d7e0;
+  --el-text-color-secondary:var(--cb-muted);
+  --el-text-color-placeholder:#8398a9;
+  --fari-light-pink:var(--cb-green);
+  --fari-light-pink-soft:var(--cb-soft);
+  --fari-light-pink-ink:var(--cb-green);
+  --fari-shell-page:var(--cb-bg);
+  --fari-shell-bar:var(--cb-base);
+  --fari-shell-line:var(--cb-line);
+  --fari-shell-ink:var(--cb-text);
+  --fari-shell-subtle:var(--cb-muted);
+  color-scheme:dark;
+  background:var(--cb-bg);
+}
+
+/* Wrap English draft prose between words. Long URLs can still break safely. */
+html.fari-tv-managed:lang(en) .messageInput [contenteditable=true],
+html.fari-tv-managed:lang(en) .messageInput [contenteditable=true] * {
+  word-break:normal !important;
+  overflow-wrap:anywhere !important;
+}
+.chatToolsPanel button.cb-sample-open,
+dialog.cb-clip button {
+  min-height:32px;padding:4px 10px;flex:none;background:#133634;color:#71edc7;border:1px solid #2e645a;
+  font-size:12px;font-weight:600;line-height:1.35;border-radius:8px;cursor:pointer
+}
+.chatToolsPanel button.cb-sample-open:hover,
+dialog.cb-clip button:hover {background:#225146}
+dialog.cb-clip {
+  color:#f4faf9;box-sizing:border-box;width:min(92vw,680px);max-height:90dvh;
+  border-radius:18px;padding:18px;background:#0e1e2d;border:1px solid #294257;margin:auto;
+  box-shadow:0 24px 84px #02081080;overflow:auto;overscroll-behavior:contain
+}
+dialog.cb-clip:has(.cb-watch.expanded) {
+  width:100dvw;max-width:100dvw;height:100dvh;max-height:100dvh;
+  margin:0;display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:0
+}
+dialog.cb-clip:has(.cb-watch.expanded)>:not(.cb-watch,.cb-clip-head){display:none}
+dialog.cb-clip::backdrop {background:#010914b8}
+dialog.cb-clip .cb-clip-head,dialog.cb-clip footer {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.5
+}
+dialog.cb-clip .cb-clip-head strong {font-size:16px;overflow-wrap:anywhere;text-align:left}
+dialog.cb-clip video {margin:16px 0;display:block;width:100%;max-height:60dvh;background:#04090f;border-radius:10px}
+dialog.cb-clip p,dialog.cb-clip footer {font-size:14px;color:#bed0dd;line-height:1.55;text-align:left;flex-wrap:wrap}
+dialog.cb-clip a {color:#66e9bc;text-decoration:underline;text-underline-offset:3px}
+html.fari-tv-managed[theme-mode=dark] {
+  & body, & #app, & :is(button,textarea,input,select,.el-dialog,.el-popper) {font-family:var(--cb-font)}
+  & body, & #app, & #app > .home, & .workspacePage.fariStudio {background:var(--cb-bg);color:var(--cb-text)}
+  & :is(.studioProjectLayout,.studioSurface,.workspacePage.fariStudio,.studioUnifiedStage,.studioStoryboard,.fari-tv-home-surface,.home,.studioModeBar) {
+    --fari-work-page:var(--cb-bg);
+    --fari-work-panel:var(--cb-card);
+    --fari-work-rail:var(--cb-base);
+    --fari-work-inset:var(--cb-field);
+    --fari-work-ink:var(--cb-text);
+    --fari-work-line:var(--cb-line);
+    --fari-work-muted:var(--cb-muted);
+    --fari-work-accent:var(--cb-green);
+    --fari-work-active:var(--cb-soft);
+    --fari-tv-action:var(--cb-green);
+    --fari-tv-action-ink:#061c1d;
+    --fari-home-glow:rgb(42 210 173 / 9%);
+  }
+  & #app .homePanel {background:transparent}
+  & #app .fari-tv-home-surface {
+    background:radial-gradient(ellipse 55% 49% at 43% 14%, #11525244, transparent),
+               radial-gradient(ellipse 55% 50% at 75% 28%, #18376840, transparent),var(--cb-bg);
+  }
+  & #app .homePanel .brand {justify-content:center; text-align:center}
+  & #app .homePanel .brand h1 {
+    color:var(--cb-text);font-family:var(--cb-font);font-weight:750;
+    letter-spacing:-.04em;line-height:1.25;text-wrap:balance;
+  }
+  & #app .homePanel .promptCard {
+    background:var(--cb-card);border:1px solid #28465b;
+    border-radius:20px;box-shadow:0 12px 45px #01081442;
+  }
+  & #app .homePanel .promptCard:focus-within {border-color:#50e3a492;box-shadow:0 0 0 3px #50e3a414}
+  & #app .homePanel .promptCard textarea {color:var(--cb-text);background:transparent;box-shadow:none}
+  & #app .homePanel .promptCard textarea::placeholder {color:var(--cb-muted)}
+  & #app .studioEntrances button {
+    background:var(--cb-card);border:1px solid #22384a;border-radius:14px;color:var(--cb-text);
+  }
+  & #app .studioEntrances .modeShade {background:linear-gradient(90deg,#0f2133 15%,#0f2133e6 43%,#0f213300 100%)}
+  & #app .studioEntrances .modeTitle strong {color:var(--cb-text)}
+  & #app .studioEntrances .modeTitle small {color:#c5d7e0}
+  & #app .studioEntrances button:is(:hover,[aria-current=true]) {border-color:#50e3a49a;box-shadow:0 0 0 2px #50e3a40d}
+  & #app .studioEntrances :is(.modeRecommendation,.modeCheck) {background:var(--cb-green);color:#061e1e}
+  & #app .fari-global-sidebar {
+    --rail-glass-bg:linear-gradient(185deg,#0d1c2d,#091523);
+    --rail-glass-rim:transparent;
+    --rail-glass-edge:inset -1px 0 var(--cb-line);
+    --rail-field-bg:var(--cb-field);
+    --rail-lens-bg:var(--cb-soft);
+    --rail-lens-border:#50e3a440;
+    --rail-lens-shadow:none;
+    --rail-border:var(--cb-line);
+    --rail-spot:none;
+    --rail-surface:var(--cb-base);
+    --rail-hover-bg:#172c3e;
+    --rail-pink:var(--cb-green);
+    --rail-ink:var(--cb-text);
+    --rail-muted:var(--cb-muted);
+    --rail-secondary:#b6c7d0;
+    background:var(--rail-glass-bg);box-shadow:var(--rail-glass-edge);
+  }
+  & #app .globalRailBrand .brandName {font-family:Manrope,sans-serif;letter-spacing:-.045em;font-weight:800}
+  & #app .fari-global-sidebar .sidebarItem.active {color:var(--cb-green);background:#50e3a41a}
+  & #app .fari-global-sidebar .sidebarItem.fari-studio-upgrade {
+    background:#50e3a413;color:var(--cb-green);border:1px solid #50e3a444;box-shadow:none;
+  }
+  & #app :is(.quick,.messageInput,.homePanel) .el-button--primary:not(.is-text,.is-plain,.is-disabled) {
+    background:var(--cb-green);border-color:var(--cb-green);color:#05201e;
+  }
+  & #app :is(.quick,.messageInput,.homePanel) .el-button--primary.is-disabled {
+    background:#213b47;border-color:#274755;color:#96b3bf;
+  }
+  & #app .fariSkillsPage {
+    --sk-glass-dock:var(--cb-field);--sk-glass-lens:#26415a;
+    --sk-glass-rim:var(--cb-line);--sk-glass-shadow-inner:#07111f66;
+    --sk-bg:var(--cb-bg);--sk-surface:var(--cb-card);--sk-surface-warm:var(--cb-base);
+    --sk-pill-bg:var(--cb-field);--sk-pill-active:#26415a;--sk-border:var(--cb-line);
+    --sk-border-strong:#3a5369;--sk-ink:var(--cb-text);--sk-sub:var(--cb-muted);
+    --sk-muted:#8c9eb0;--sk-cta-bg:var(--cb-green);--sk-cta-ink:#06201d;
+    --sk-accent:var(--cb-blue);--sk-spot:#71b9ff0a;
+  }
+  & :is(.priceLine,.charge,.fariStudioCredits,code,pre) {font-family:"DM Mono",monospace}
+  & #app .homePanel .previewSection .moreButton {color:var(--cb-blue);background:#71b9ff12}
+  & #app .homePanel .promptCard :is(.attachmentPickerButton,.modelButton,.voiceButton,.composerTools) {color:#bfd1dd;background:transparent}
+  & #app .homePanel .promptCard .sendButton:not(.is-disabled) {color:#05201e;background:var(--cb-green)}
+  & #app .homePanel .promptCard .sendButton.is-disabled {color:#91a7b3;background:var(--cb-field)}
+  & #app .globalRailBrand .fari-managed-mark {display:none}
+  & #app .collapsed .globalRailBrand .fari-managed-mark {display:block}
+  & #app .fari-global-sidebar .sidebarItem:is(.fari-studio-upgrade,.active)::before,
+  & #app .fari-global-sidebar .sidebarItem:is(.fari-studio-upgrade,.active)::after {background:none;box-shadow:none}
+  & #app .fari-global-sidebar .sidebarItem.active {box-shadow:inset 2px 0 0 var(--cb-green)}
+  & :is(a,button,select,[role=button]):focus-visible {outline:2px solid var(--cb-blue);outline-offset:2px}
+  & .homeShowcase .showcaseDuration {font-family:var(--cb-font);letter-spacing:0}
+  & dialog.studioTemplatePreview .cb-poster {margin:12px 0;padding:10px 12px;background:var(--cb-field);color:var(--cb-muted);border:1px solid var(--cb-line);border-radius:10px;font-size:13px;line-height:1.6}
+  & dialog.studioTemplatePreview .remixTemplate {background:var(--cb-green);color:#061c1d}
+  & dialog.studioTemplatePreview .previewContent h2 {font:700 clamp(22px,2.2vw,30px)/1.2 var(--cb-font);overflow-wrap:anywhere}
+  & dialog.studioTemplatePreview .previewPanel {min-width:0}
+  & dialog.studioTemplatePreview .previewContent {overflow-x:hidden;overflow-wrap:anywhere}
+  & dialog.studioTemplatePreview .previewContent pre {white-space:pre-wrap;overflow-wrap:anywhere}
+  & .homeTemplates.gallery {
+    --fari-glass-trough:var(--cb-field);
+    --fari-glass-lens-bg:#20483f;
+    --fari-glass-surface:var(--cb-card);
+    --fari-glass-rim:var(--cb-line);
+    --fari-glass-line:transparent;
+  }
+  & .homeTemplates.gallery .templateFilters button[aria-pressed="true"] {color:#8bf3c7}
+  & .homeTemplates.gallery .templateMeta {color:var(--cb-text)}
+  & .homeTemplates.gallery .templateMeta small {color:var(--cb-muted)}
+  & .cb-native-media {
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-width:0;min-height:0;background:#061421;overflow:hidden;color:var(--cb-text)
+  }
+  & .cb-native-media .cb-artwork {position:relative;width:100%;height:100%;min-height:0}
+  & .cb-native-media .cb-watch {width:100%;margin:0;display:flex;flex-direction:column;flex:1;min-height:0}
+  & dialog.studioTemplatePreview .cb-native-media video {width:100%;min-height:0;flex:1;max-height:none;border-radius:0;background:#040c16}
+  & .cb-native-media .cb-cues {font:14px/1.45 var(--cb-font);box-sizing:border-box}
+  & .cb-native-media .cb-watch.expanded {position:absolute;inset:0;z-index:99}
+  & .cb-native-media .cb-bar button {border:0;border-radius:10px}
+  & .cb-native-media img {object-fit:contain;min-height:0;max-width:100%;flex:1}
+  & .cb-media-label {font:13px/1.5 var(--cb-font);color:#c0d6e9;display:block;text-align:center;padding:7px 10px;background:#102339;width:100%}
+  & .cb-no-video {text-align:center;padding:24px;font-size:14px;color:var(--cb-muted)}
+  & .cb-no-video b {font:600 15px/1.5 'DM Mono',monospace;color:var(--cb-green)}
+  & .cb-no-video h3 {font:700 clamp(22px,3vw,34px)/1.3 var(--cb-font);color:var(--cb-text);margin:12px auto}
+  @media(max-width:700px){
+    & dialog.studioTemplatePreview:has(.cb-native-media) .previewLayout{grid-template-rows:min(45dvh,400px) minmax(0,1fr)}
+    & .cb-native-media .cb-bar {padding-bottom:6px}
+    & .cb-native-media .cb-bar button:last-child {margin-left:auto}
+    & .cb-native-media .cb-media-label {font-size:12px;padding:5px}
+    /* Use the existing media label as the mobile header. Keep the close
+       button clear of the picture and keep the expanded player unobstructed. */
+    & .cb-native-media:is([data-preview-kind="full"],[data-preview-kind="fallback"]) .cb-media-label {
+      order:-1;display:flex;align-items:center;text-align:start;box-sizing:border-box;
+      min-height:calc(54px + max(10px, env(safe-area-inset-top)));
+      padding: max(10px, env(safe-area-inset-top)) calc(54px + max(10px, env(safe-area-inset-right))) 10px 16px;
+      line-height:1.45;flex-shrink:0
+    }
+    & .cb-native-media .cb-cues {font-size:13px}
+  }
+  @media(max-height:540px) and (max-width:700px){
+    & dialog.studioTemplatePreview:has(.cb-native-media) .previewLayout {overflow:auto;grid-template-rows:320px minmax(350px,auto)}
+  }
+  & #app .assetBrowser.fari-asset-home .browserMain .browserHeader .headerActions .el-button.uploadButton:not(.is-disabled) {
+    background:var(--cb-green)!important;color:#05201e!important;border-color:transparent!important
+  }
+  & #app .assetBrowser.fari-asset-home .browserMain .browserHeader .filterButton.active {
+    color:var(--cb-green)!important;background:rgba(80,227,164,.12)!important;border-color:rgba(80,227,164,.46)!important
+  }
+  & #app .assetBrowser.fari-asset-home .browserMain .browserHeader .filterButton.active span {color:inherit!important}
+  & .messageInput:focus-within {box-shadow:0 0 0 1px #50e3a475}
+  @media(max-width:600px) {
+    /* The inline picker grows after its async catalog arrives. Popper's
+       initial placement can otherwise leave all tabs above the viewport. */
+    & .el-popper:has(.composerPanel .chatToolsPanel), & .el-popper:has(.atlasSettings) {
+      position:fixed!important;
+      inset:auto 12px max(12px,env(safe-area-inset-bottom)) 12px!important;
+      transform:none!important;
+      box-sizing:border-box;
+      width:auto!important;
+      max-width:calc(100vw - 24px)!important;
+      max-height:calc(100dvh - 42px);
+      overflow:auto;
+      border:1px solid var(--cb-line);
+      box-shadow:0 -16px 65px #020711a3!important;
+    }
+    & .composerPanel:has(.chatToolsPanel) {max-height:calc(100dvh - 58px)}
+    & .composerPanel .chatToolsPanel .toolRows {max-height:min(44dvh,370px);overscroll-behavior:contain}
+    & .composerPanel .chatToolsPanel .searchBox input {font-size:16px}
+    & .composerPanel .chatToolsPanel .toolTabs button {min-height:38px}
+    & #app .homePanel .brand h1 {font-size:clamp(23px,6.8vw,30px)}
+    & #app .homePanel .promptCard {border-radius:15px}
+    & #app .homePanel .studioEntrances {grid-template-columns:1fr;gap:10px}
+  }
+}
+
+/* The three decorative stills use an opaque white backdrop. Multiplying the
+   artwork against the navy theme otherwise hides the entire illustration. */
+html.fari-tv-managed[theme-mode=dark] #app :is(.skMineBannerArt,.skEarnIllustration,.skPublishHeaderCard) img{
+  mix-blend-mode:normal;border-radius:16px
+}
+
+/* Keep long English tool names inside the original 3D scene dock, including
+   on phones where an expanded rail would overlap the asset panel. */
+html.fari-tv-managed:lang(en) .sceneStudio .worldDock > button > span {
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  hyphens:auto;
+  text-align:center;
+  text-wrap:balance;
+}

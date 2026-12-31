@@ -1,0 +1,207 @@
+251 ice|收件箱满了|从四面八方来的请求，堆满了收件箱。|mail queue stack inbox
+252 mint|出发清单|看完建议，改好待办，再确认出发日期。|task chat review agenda
+253 pink|声音点名|沿着手机逐个点名，听见不同的声音。|phone voice phone
+254 paper|写下愿望|从一个人的愿望，走向大家的未来。|portrait path scene people
+255 dark|留下说明|运行代码以后，再生成一份说明文档。|code prompt docs
+256 blue|让图动起来|一句要求，变成时间线上一段动态画面。|prompt timeline cards
+257 white|假日课程|从课程要求开始，翻开图表和练习页。|prompt docs graph deck
+258 violet|保存为技能|把一段有用的对话，保存成可启用的技能。|chat pick switch
+259 dark|历史分支|从同一个历史节点，试试另一种做法。|timeline tree pair
+260 blue|任务分解|输入一个目标，让几项工作同时推进。|prompt tasks layers
+261 mint|如果与那么|先填条件，再选动作，最后检查执行结果。|form pick task
+262 white|独立窗口|把网页移出浏览器，放到自己的窗口。|site layers site
+263 ice|消息中的图片|把小鱼发进对话，看它游出手机屏幕。|fish-upload chat-reply aquarium-open phone-return
+264 night|持续运行|离开窗口以后，队列里的工作继续执行。|code clock queue report
+265 white|定期提醒|从日历选中一天，再看重复任务的记录。|agenda clock chat tasklist
+266 blue|换一块屏幕|一项任务，接着在不同屏幕里完成。|tasks tablet mobile
+267 black|修复记录|先扫描，找到差异，修正后提交评审。|search code diff review
+268 pop|三列节奏|保持三列的位置，让图形换个方向。|L-tiles product-baseline tile-return
+269 black|点亮招牌|走到招牌前面，让字母逐个亮起。|people mark type
+270 dark|并排查看|展开窗口，把代码和预览并排放置。|window code pair
+271 mint|改完再导出|提出想法，局部修改，再导出新版本。|prompt site editor export
+272 violet|层层叠叠|让窗口依次展开，最后揭晓标题。|window layers giant
+273 paper|第五页|翻到第五页，让不同的材质围成一个图案。|deck grid glass
+274 gold|弧线相遇|沿着弧线移动，找到圆环里的指针。|bezier orbit compass
+275 orange|主动提醒|看到提醒，亲自确认，再查看任务结果。|inbox review report
+276 blue|圆形取景器|从圆点望进去，沿原路回到起点。|mark sphere scene mark
+277 ice|掌上确认|手机提出任务，电脑执行，再回手机确认。|mobile tasks mobile
+278 dark|业务追踪|先读数据，再沿业务流程追溯原因。|prompt graph flow report
+279 mint|归拢窗口|把不同窗口里运行的任务收在一起。|portrait layers code board
+280 cream|秋季图册|从一页秋季图册开始，做出多种尺寸。|deck cards mobile docs
+281 leaf|周末远足|想去山谷远足，看看记录，再选出发日期。|scene graph agenda photo
+282 white|搜索形状|彩点变成搜索框，命中的一项亮起来。|dot-taxonomy capsule-query result-focus
+283 blue|轻触反馈|轻轻点一下，看看卡片旁边的变化。|cards hover task
+284 paper|邮件里的计划|打开同一封邮件，勾选刚刚完成的内容。|mail inbox task mail
+285 pink|下一站|旧名字散成微粒，在另一端重新汇合。|type scatter particles giant
+286 white|问得更清楚|从两个关键词开始，把问题写完整。|search prompt docs
+287 pop|相片里的数字|拉动边框，照片拼成的七也会变宽。|gather-seven stretch-frame yield-anchor
+288 cream|照片分类|用颜色，把人物、地点和物品分别整理。|particles people scene cards
+289 red|圆形舞步|从圆片到花瓣，沿着弧线跳一支舞。|coin sound mark path
+290 white|限时任务|提出任务和时间要求，再逐项确认结果。|mobile clock tasklist
+291 pink|轻轻落下|新伙伴落下时，整支队伍也摇了摇。|face-stack wobble zoom-out
+292 orchid|现场邀请|看看活动现场，选个位置，加入我们。|stamp scene people end
+293 ice|我的助手|给助手选好设置，再和伙伴分享。|portrait switch site team
+294 violet|两间工作室|在同一片色彩里，两间工作室相遇。|duo fluid duo
+295 blue|来源笔记|查找不同来源，把资料汇成一页笔记。|search cards source docs
+296 orange|轮到你了|需要确认时接手操作，然后继续任务。|task form review tasks
+297 violet|日落时分|看着日落的颜色，从天空流到海面。|gradient horizon gradient
+298 blue|开口记录|对着手机说一句话，留下一份任务文档。|mobile voice task docs
+299 paper|语音摘要|给摘要设定时长，再切换到语音形式。|prompt clock slider voice
+300 mono|翻开答案|随着目光，翻开下一张卡片。|portrait cards portrait
+301 white|问答时刻|先听清问题，再打开助手准备好的结果。|people chat report
+302 smoke|山与海|山和海的颜色，在两个标记间流过。|duo gradient duo
+303 aqua|同行|蓝色光带穿过时，两枚标记保持并列。|duo path duo
+304 aqua|下次再读|记录这次的内容，下次还能重新打开。|docs files search article
+305 blue|运行一下|生成应用后动手试试，再预览它的页面。|pair switch site
+306 mint|帮我找笔记|从手机发出要求，在桌面找到并编辑笔记。|mobile search docs editor
+307 dark|左右对照|在左边运行代码，到右边查看页面反馈。|code pair site
+308 white|问与答|每一个问题，都跟着一份对应的结果。|prompt photo chat report
+309 dark|运行条件|写清条件，阅读代码，再运行看结果。|form code pair
+310 paper|像素手记|从小小的方格开始，记下今天的变化。|grid headline docs
+311 violet|四块屏幕|四块并排的屏幕，各自记录一段进度。|phone mobile phone
+312 blue|掌上预览|搭好页面，再到手机上看一遍。|pair site mobile
+313 ice|随身工作台|工作量增加之后，手机也成了工作台。|graph window mobile
+314 night|来电助手|几个行业都在等接听，助手逐一回应。|callers assistant-orb caller-question return-answer
+315 white|文字变化|先选好测量维度，再观察段落变化。|slider docs diff
+316 black|调整节奏|改变速度与段落，观察声波的变化。|prompt slider wave
+317 pink|声音标签|从声音库里挑一条，试试不同的标签。|files voice pick cards
+318 aqua|三条路线|沿着三条业务路线，分别核对记录。|digits tree table
+319 mint|依赖关系|先备好画面和声音，然后再合成短片。|prompt-to-nodes replace-source finish-merge
+320 pop|活动榜单|公布参与方式，按名次查看活动奖励。|type end table coins
+321 paper|拼合地图|拼起示意地图，再放大其中一区。|assemble-regions region-zoom illustrative-distribution
+322 dark|条件练习|在演示终端里，逐项设置模拟条件。|code form slider review
+323 lime|二选一|从复杂的表格中，找到两条可选路径。|prompt table tree
+324 violet|等待揭晓|确认选择，倒计时结束后再打开结果。|pick count stamp
+325 white|实时模拟|看左边的代码怎样影响右边的画面。|pair switch pair
+326 dark|同步项目|新建或同步项目，再逐行查看差异。|tree sync files diff
+327 aqua|运行面板|从代码配置切换到运行面板，检查进度。|code board graph
+328 blue|同时进行|在同一段对话里，追加好几项工作。|chat tasks board
+329 cream|逐项批注|跟着画布上的选区，把意见写下来。|editor chat review
+330 black|写完运行|写好配置，缩到左边，边运行边查看。|code pair report
+331 blue|大任务小步骤|把计划拆成任务，再把任务分成小步骤。|tree flow tasks
+332 white|共用色卡|先找到已有的色卡，再建立新的画板。|search palette editor
+333 mint|平板归档|切换到平板，把同一批资料整理归档。|site mobile tablet files
+334 dark|比较进度|两组同时开始，看看慢的一组停在哪里。|compare diff review
+335 mono|黑白切换|一句话，一次操作，轮流出现。|headline switch type slider
+336 white|从零开始|看过已有项目，选择从零开始搭建。|files prompt site
+337 blue|设备配对|配对通过后，消息出现在另一台设备。|review mobile mail
+338 aqua|准备完成|等每个准备步骤完成，再打开应用预览。|tasklist code site
+339 dark|指针读数|移动指针，查看曲线上每个位置的读数。|report graph hover
+340 mint|两种触发|收到消息或到达指定时间，都可以触发任务。|mail task clock review
+341 white|同一项目|在项目里提问，团队的答复变成任务。|project-question team-response project-summary
+342 ice|向外展开|从页面中心，逐步展开背后的风景。|central-aperture landscape-reveal aperture-return
+343 dark|本机任务|确定运行位置，执行后留下报告和待办。|window code report task
+344 violet|一起比较|一起回答同个问题，再看共识和分歧。|parallel-answers merge-evidence compare-sources
+345 white|多种结果|同一个入口，得到图片、文档和图表。|prompt photo docs bars
+346 dark|查一查数据|从数据卡提出问题，连接来源后查看报告。|cards prompt switch report
+347 paper|追溯来源|先分工查找资料，再把来源附在报告旁。|tree search source report
+348 cream|观察手册|写出观察主题，查阅资料，留下三种记录。|prompt source docs graph photo
+349 blue|邮件交办|附件到达后再处理，结果回到原邮件。|mail files task mail
+350 aqua|按需连接|本机工具围成一圈，需要时再连接云端。|mobile loop network
+351 white|存放位置|先检查资料，再把公开摘要送到云端。|privacy-check local-clean cloud-index
+352 night|安装向导|安装完成后，先确认再连接其他工具。|digits network review switch
+353 dark|逐档改变|拨动滑杆，观察数字和长度一起改变。|slider digits slider
+354 blue|操作建议|输入搜索词，从建议里选出需要的操作。|search pick form
+355 mint|文字接力|手机里选中的文字，出现在电脑文档里。|mobile editor docs
+356 dark|键入内容|按下键盘，把输入内容填到表格里。|keyboard prompt table
+357 smoke|前后两层|前后两扇窗口，依次露出各自的内容。|layers cards layers
+358 white|排版规则|写下字体要求，再阅读排好版的页面。|prompt docs site
+359 black|选一张|滑动整排模板，让选中的画面亮起来。|blue-cover portfolio-cover editorial-cover
+360 ice|透明字条|字形逐步出现，玻璃条从左到右展开。|type glass giant
+361 blue|调整行程|连接助手，再在对话里重新安排行程。|switch chat agenda
+362 dark|模拟账本|从通知回到账本，查看每一项模拟记录。|inbox pay cards chat
+363 ocean|构造图|从字形拉近，看看弧线是怎样画出的。|glyph-plan bezier-detail type-specimen
+364 black|任务分配|把不同的任务，对照表格分给助手。|type table code
+365 paper|整理剪贴|把海湾图片拖入笔记，再添一行说明。|trip-note drag-preview inline-picture
+366 ice|工作片段|从团队讨论，切换到手机上的语音记录。|flow chat team mobile voice
+367 orange|笔画重组|笔画回到固定位置，再转成活动徽章。|stroke-docking technical-lockup badge-rotation
+368 violet|客户面板|从一个请求，搭出面板，再连接外部工具。|prompt board team switch
+369 dark|数据轮廓|从标题切入，看看数据变化的轮廓。|headline graph network
+370 pink|团队亮相|伙伴的头像，依次在中心周围出现。|people-circle directory-query fixed-results
+371 orange|结构化记录|把叠放的网页，整理成一张清楚的表。|stack flow table
+372 white|收集灵感|输入链接，收拢海报，再提取颜色。|prompt cards palette logo
+373 pop|画出一个字|沿着彩色光标，连起字形的控制点。|path bezier giant
+374 cream|角色设定|从草图画出角色，再把它放进时间线。|editor portrait timeline
+375 night|放大星球|从整张海报，放大到星球边上的一段弧。|orbit-poster smooth-magnification emblem-return
+376 black|穿越网格|沿着中心点前进，看网格向两侧退去。|tunnel-motion paired-signs folded-corridor
+377 aqua|上下连接|把云端与设备连起来，检查终端反馈。|network mobile code
+378 dark|发送瞬间|把视频和邮件一起发出，等待整理结果。|light-ascent reference-tags reply-unfold
+379 ocean|中央徽记|蓝色光线从页面边缘移向中央徽记。|site gradient stamp
+380 black|键帽落下|键帽散开，波形带着文字一起出现。|key-drop voice-pill live-input
+381 blue|横竖之间|把手机转到横向，展开并排的两栏。|mobile tablet pair
+382 paper|倒回起点|从成品倒回请求，重新选择画面颜色。|site prompt palette photo
+383 lime|状态更新|观察终端里的状态，等待绿色标记亮起。|code task mark
+384 black|录音开始|按下录音按钮，再到声音列表里查找。|switch wave files voice
+385 orange|边缘的光|观察图形边缘，暖色逐层叠起。|glass giant mark
+386 cream|咖啡小店|先做网页，再用同样的内容排海报。|coffee-web coffee-slides coffee-posters
+387 orange|连词成句|用鲜亮的短线，把一个个词连起来。|type path repeat
+388 white|演示文稿|输入一个主题，翻看封面、内容和讲稿。|prompt deck article docs
+389 ice|拆开方块|从旋转的方块中间，看到逐渐打开的缝隙。|shapes grid scatter
+390 pop|缩小看全图|把满屏的大字和几何图形缩进同一张海报。|giant grid photo
+391 dark|逐层深入|先看整个工作区，再走进会话和终端。|window tree code phone
+392 white|寻找伙伴|输入能力条件，选中伙伴，再查看记录。|search team portrait docs
+393 smoke|玻璃背后|玻璃不动，移动的瓶子被切成小格。|bottle-enter refraction-close bottle-stop
+394 blue|日常小事|从消息里读懂要求，一件件处理日常小事。|chat task agenda report
+395 ruby|拉远镜头|让巨大的字形退远，留下小小的印记。|giant mark logo
+396 dark|账本一览|从一张卡片展开，查看明细和汇总图表。|cards pay report
+397 mint|同步公告|选择一个新选项，同步更新页面公告。|pick sync headline
+398 mono|字的重音|跟着重音，让几个短词先后进入画面。|type giant repeat
+399 blue|个人偏好|把个人偏好，延伸到团队和项目设置。|portrait form team board
+400 violet|网站样式|浏览多种样式，选中一张，展开完整页面。|cards pick site
+401 cream|常用配色|保存常用要求，下次换颜色时直接调用。|prompt switch palette editor
+402 white|画布指令|对着画布提出要求，把图形重新排好。|prompt editor shapes tile
+403 black|看清字形|从近处的笔画，退到看得清整行字的位置。|giant type headline
+404 ice|拼成一组|三个小模块分开，再沿着缺口拼回去。|mark scatter particles
+405 pop|中心变化|留意轮廓，看看中间的孔怎样张开。|fold-bubble iris-globe
+406 white|数字方阵|三个数字倒数，再把视线拉到整张网格。|count grid digits
+407 leaf|绿色材质|风景、玻璃和曲线，依次切入同一个位置。|scene glass path
+408 smoke|银色切片|玫红切片环，逐渐合成银色轮廓。|arc-slices vector-selection silver-arc
+409 cream|同一轮廓|从线条到花瓣，再到一张拼贴海报。|bezier glass mark photo
+410 orange|橙色轨迹|沿着暖色曲线，经过流体，来到花瓣。|path fluid wave mark
+411 pop|三件几何|圆片和方片，一前一后绕着球体转。|elliptic-pass occlusion-loop
+412 mint|硬与软|折角的硬节奏，逐渐过渡到柔软的波浪。|grid shapes fluid wave
+413 blue|从目标到成果|沿着一个项目，经过调研、设计和开发。|task source editor pair
+414 dark|轻重缓急|把挤在一起的任务，按顺序重新排好。|queue inbox board
+415 lime|一道绿光|一道绿色扫光，让新名字从暗处出现。|gradient glass logo
+416 white|预约时间|告诉助手想要的日期，再确认预约。|chat agenda review
+417 ice|资料查询|提出一个具体问题，查找并整理来源。|prompt search source table
+418 dark|工作步骤|把工作拆成步骤，再按顺序查看指标。|flow task report
+419 violet|彩虹表面|从反光表面抽出弧线，收成一枚符号。|glass bezier mark
+420 paper|检查记录|选好要检查的对象，再逐项核对资料。|pick table review report
+421 pop|许多样本|从一张图拉远，看不同样本聚在一起。|persimmon sample-wall pollen-exchange
+422 orchid|服务小组|从一位助手扩展到一组，再分配任务。|portrait team pick tasks
+423 white|事实拼图|把问题拆成可查的事实，再拼成行动清单。|prompt tree search task
+424 cream|网络记忆|把知识插图和历史记录放在同一页。|type photo stack article
+425 mono|上下文|沿着细圆环，找到助手依赖的资料。|portrait orbit source
+426 orange|重新组装|把旧图形拆开，重新拼出另一个标记。|shapes scatter particles brand
+427 dark|运行结果|读完代码和状态，再核对任务的汇总数字。|code task digits
+428 black|安静的收件箱|收件箱来到前景，再让大字亮起来。|layers inbox giant
+429 gold|双面硬币|两枚硬币交替转动，露出各自的正面。|coin coins coin
+430 blue|请求和结果|对照请求和结果，替换附件再更新。|prompt pair files sync
+431 mint|自定义面板|切换选项，调整滑杆，看看界面变化。|switch slider site
+432 night|版本更新|标记和版本依次更新，名称留在原位。|mark logo type brand
+433 lime|掌心一页|一部手机里，换着展示不同的信息。|mobile type mobile
+434 violet|创建助手|在手机里创建助手，试用后查看资料。|mobile chat portrait
+435 mono|对齐字母|散落的字母转到同一个阅读方向。|scatter particles giant
+436 cream|行李排队|重复的行李图案，从旅行标语旁经过。|repeat cards end
+437 pop|钱包充盈|金币从上方落下，看看钱包里的变化。|coin coins pay
+438 white|私人工具|从对话做出几个小工具，放到同一块面板。|chat site cards board
+439 aqua|模拟余额|从余额变化，看到图表和菜单里的记录。|pay graph pick
+440 paper|材料对照|对照草图、画面和录制结果，逐个查看。|editor photo timeline pair
+441 blue|大纲成稿|先把主题写成大纲，再展开一组演示页。|prompt docs deck
+442 dark|圆弧字标|从字形里抽出圆弧，变成独立图标。|arch-guides round-letter half-circle arch-icon soft-square circle-icon
+443 violet|交接镜头|先选预设，再交出片段，核对时间线。|pick files timeline review
+444 ice|矢量练习|编辑一条路径，把它放进不同的作品里。|bezier editor cards
+445 pop|试着操作|动手调节控件，让作品回应每次操作。|switch slider hover
+446 blue|共同的线索|两束细线相遇，汇入一条共同的路径。|fluid wave path
+447 mint|数据助手|从增长曲线开始，查询并保存一份报告。|graph search export report
+448 white|接入资料|打开菜单，启用连接，再输入问题。|pick switch prompt source
+449 dark|分担流量|观察任务积压，调整目标，再进行同步。|queue form sync flow
+450 gold|伙伴计划|从一位伙伴开始，看看团队如何扩大。|portrait digits team tree
+451 ice|问答入口|从一个小入口，找到答案和原始资料。|prompt chat source
+452 violet|呼吸波形|让背景像呼吸一样缓慢起伏。|gradient wave gradient
+453 pink|流动色彩|让文字随颜色切换，再从细小光点中浮现。|gradient particles type
+454 dark|点阵风景|用连成片的小点，画出风景和标记。|particles grid scene mark
+455 mono|聚散之间|点聚起来，读完这句话，又慢慢散开。|particles type scatter
+456 paper|笔画来处|从纸上的字形细节，到页面中的标题。|docs bezier giant site
+457 night|轨道上的光|沿轨道飞行的光点，渐渐停在中央。|orbit particles brand

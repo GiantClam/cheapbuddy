@@ -68,6 +68,10 @@ export function saveSession(data) {
 }
 
 export function clearSession() {
+  // Revoke the HttpOnly workspace grant too, even when the chat tab is closed.
+  if (getAuthToken()) {
+    void fetch('/chat/api/session', { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {});
+  }
   window.localStorage.removeItem('cheapbuddy_auth_token');
   window.localStorage.removeItem('cheapbuddy_refresh_token');
   window.localStorage.removeItem('cheapbuddy_auth_user');
