@@ -50,6 +50,8 @@ test('home and subscriptions share navigation and footer with working home secti
         assert.doesNotMatch(html, /topup\/demo|模拟体验/);
       }
       assert.ok(header.includes(`href="/topup/?lang=${language}"`));
+      assert.ok(header.includes(`href="/chat/?lang=${language}"`));
+      assert.ok(header.includes(language === 'en' ? 'AI Chat' : 'AI 对话'));
       for (const key of ['authAction', 'generateConfig', 'announcements']) assert.ok(header.includes(t(key)));
       for (const key of ['footerNote', 'serviceStatus', 'joinWechatGroup']) assert.ok(footer.includes(t(key)));
     }

@@ -1,0 +1,156 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #07111f; }
+button, select { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+a { text-decoration: none; color: inherit; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+
+.entry {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background:
+    radial-gradient(ellipse 54% 58% at 43% 31%, #11525255, transparent),
+    radial-gradient(ellipse 52% 55% at 69% 52%, #1837684a, transparent);
+}
+.entry-header {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 22px 28px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.entry-header .logo { margin-right: auto; }
+.entry-header button { flex-shrink: 0; }
+.entry-header .text-button { white-space: nowrap; }
+.entry-card, .workspace dialog {
+  width: min(440px, calc(100% - 44px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.entry-card { margin: auto; padding: 24px 0 max(48px, 10vh); }
+.chat-emblem {
+  width: 148px;
+  margin-bottom: 12px;
+  filter: drop-shadow(0 20px 36px #29c7b230);
+}
+.entry-card h1, .group-picker h1 {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 760;
+  line-height: 1.25;
+  letter-spacing: -.045em;
+}
+.entry-card p, .group-picker p {
+  max-width: 390px;
+  margin: 16px auto 28px;
+  font-size: 15px;
+  line-height: 1.82;
+  color: #abc1ce;
+  text-wrap: pretty;
+}
+.entry-card .button, .group-picker .button {
+  min-width: min(246px, 100%);
+  padding: 15px 20px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+.entry-card .text-button, .group-picker .text-button {
+  margin-top: 16px;
+  padding: 8px 0;
+  font-size: 14px;
+  color: #b8ccd8;
+}
+.entry-card .text-button:hover, .group-picker .text-button:hover, .return:hover { color: var(--green); }
+.return {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 34px;
+  padding: 8px;
+  font-size: 13px;
+  color: #8ba1b2;
+}
+.return svg { transform: rotate(180deg); }
+.group-picker { width: min(100%, 368px); }
+.group-picker h1 { font-size: 26px; }
+.group-picker p { margin: 12px 0 22px; font-size: 14px; }
+.group-picker p[role="alert"] { color: #ffada6; }
+.group-picker label {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 13px;
+  color: #aec4d5;
+  text-align: left;
+}
+.group-picker select, .current-group {
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px;
+  font-size: 15px;
+  border-radius: 10px;
+  border: 1px solid #90c8da42;
+  background: #0c2233;
+  color: #e3f2f9;
+  text-overflow: ellipsis;
+}
+.group-picker .button { width: 100%; margin-top: 8px; }
+.workspace {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.workspace .entry-header { width: 100%; padding: 9px 18px; }
+.workspace .entry-header .current-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  max-width: 260px;
+  flex-shrink: 1;
+  font-size: 13px;
+}
+.current-group span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.current-group svg { flex: none; }
+.workspace iframe { width: 100%; height: 100%; border: 0; }
+.workspace dialog {
+  padding: 40px 28px 24px;
+  background: #091928;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--ink);
+}
+.workspace dialog:not([open]) { display: none; }
+.workspace dialog::backdrop { background: #010919a8; backdrop-filter: blur(7px); }
+.dismiss {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 38px;
+  height: 38px;
+  font-size: 24px;
+  color: #a5bbca;
+  background: none;
+  border: none;
+}
+@media (max-width: 610px) {
+  .entry-header { padding: 16px 14px; gap: 10px; }
+  .entry-header .logo small, .workspace .logo > span:nth-child(2) { display: none; }
+  .entry-header .logo { font-size: 16px; gap: 6px; }
+  .entry-header .language-switch > svg { display: none; }
+  .entry-card { padding: 10px 0 44px; }
+  .entry-card p { font-size: 14px; }
+  .workspace .entry-header { padding: 8px 10px; gap: 8px; }
+  .workspace .entry-header .current-group { font-size: 12px; gap: 2px; padding: 8px; }
+  .workspace dialog { padding: 42px 18px 18px; }
+}
+@media (max-width: 359px) {
+  .entry-header .logo > span:nth-child(2) { display: none; }
+  .entry-header .logo { gap: 0; }
+}

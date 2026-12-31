@@ -1,0 +1,27 @@
+/* The pinned page references controls that the source global CSS does not
+   define. Supply their focus rings, spacing and overflow in this host only. */
+.adm-btn,.adm-input {
+  border:1px solid #ccd6e5;
+  border-radius:9px;
+  background:#fff;
+  padding:.5rem .8rem;
+  font-size:13px;
+  color:#263249
+}
+.adm-btn { font-weight:600; line-height:1.25; min-height:34px }
+.adm-btn:hover:not(:disabled) { border-color:#bd1551; color:#ae124a }
+.adm-btn-primary,.adm-btn-primary:hover:not(:disabled) { background:#b71650; border-color:#b71650; color:white }
+.adm-btn:focus-visible,.adm-input:focus-visible{outline:3px solid #1765d6;outline-offset:2px}
+.adm-btn:disabled { cursor:not-allowed; opacity:.5 }
+.adm-table th,.adm-table td { padding:11px 12px; border-bottom:1px solid #e0e7f1; vertical-align:middle }
+.adm-table { background:white }
+.adm-table th { color:#42516c; background:#f7f9fc }
+.adm-table tr:last-child td { border-bottom:0 }
+.adm-table button { white-space:nowrap }
+.adm-table .font-mono { overflow-wrap:anywhere }
+.adm-input { min-height:38px }
+@media(max-width:700px) {
+  .adm-table { min-width:680px }
+  #app div:has(>.adm-table) { overflow-x:auto }
+  .adm-btn { min-height:40px }
+}

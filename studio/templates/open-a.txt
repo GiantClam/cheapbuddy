@@ -1,0 +1,85 @@
+166 blue|你好，云帆|欢迎来到云帆，试着做出你的第一张海报。|brand editor end
+167 mint|山海图集|把山谷装进一座随身携带的画廊。|type cards mobile end
+168 dark|七日观察|七天的记录里，看看曲线在哪里转弯。|bars graph hover
+169 white|分岔路口|先选出行方式，再决定去哪里。|travel-question route-selection route-outcome
+170 smoke|片场报告|今天的片场报告，看看记录里的变化。|portrait cards report
+171 violet|沿线移动|推动播放头，画布上的圆点跟着走。|editor timeline path timeline
+172 white|分工有序|把堆满桌面的任务，分到各自的队列。|queue stack team board
+173 night|蓝光计划|沿蓝色光线找到分支，完成编辑再发布。|path tree editor export
+174 cream|山间配色|输入配色要求，调出傍晚的山谷。|day-poster sunset-edit time-response
+175 dark|丝线成形|从一缕细丝出发，拉远看完整的图形。|fluid wave mark brand
+176 blue|跨组协作|一个请求，让几个小组同时行动。|prompt flow team table
+177 black|运行轨道|让文字退到远处，留出卡片的位置。|giant type layers
+178 ice|掌心时刻|透过玻璃边缘，看小组件回到掌心。|glass mobile cards phone
+179 pop|曲线练习|拉动控制点，看看轮廓怎样改变。|photo bezier slider editor
+180 mint|汇聚线索|分散的资料，汇成一份研究笔记。|orbit queue network docs
+181 white|海岛主页|先搭建主页，再为山谷图册换一组颜色。|prompt site palette site
+182 blue|接着写|从桌面到掌心，同一份记录继续更新。|docs tablet mobile
+183 ocean|三瓣花|三片花瓣合拢，组成一枚蓝色印记。|glass sphere mark
+184 lime|花园里的队伍|花园里，每个小组都有自己的任务。|headline grid team loop
+185 dark|项目地图|沿着项目关系，回到最初的那份文档。|layers board network source
+186 aqua|漂浮色标|选定色彩和形状，跟着光球寻找出口。|logo palette type sphere
+187 violet|穿过窗口|沿着光球的轨迹，穿过层层窗口。|sphere layers form flow
+188 red|一线相连|同一根线，把不同地方的人联系起来。|mark people path team
+189 white|一间画室|网站、画布和演示文稿，都在同一间画室。|site editor mobile deck
+190 black|向前一步|从字的侧面出发，回到正面看完整的句子。|giant repeat type
+191 dark|展开星图|微光从中心展开，又收回一枚印记。|orbit burst grid logo
+192 gold|零钱匣|硬币转动时，注意余额表格的变化。|coin pay coins table
+193 pink|前景与背景|让大字留在后面，把窗口推到前面。|repeat layers window
+194 blue|并行片段|一张网格，收下好几段独立的小循环。|grid tile timeline
+195 black|小圆点|从网址里的小圆点，走进镜头光圈。|address-zoom aperture-tld
+196 white|一键整理|窗口越堆越高，拨动开关，重新排好。|stack queue switch board
+197 orange|一笔新生|一条轮廓，从画布走到彩色图案。|editor bezier mark tile
+198 ruby|谢谢聆听|从创作到聆听，感谢每一个停下脚步的人。|brand headline sound portrait people
+199 paper|合同拼贴|纸上的圆孔收拢，合同回到项目中央。|paper-orbit square-aperture contract-centre
+200 blue|笔尖网络|从笔迹里分离出小点，再把它们连成网。|path scatter network tree
+201 mint|一起成长|记录增长的比例，看看背后的团队。|digits team network
+202 dark|行星巡游|下一颗行星，正从画面右侧进入中心。|planet orbit planet
+203 pink|心跳波形|分散的声波，慢慢合成一颗心。|sound wave heart
+204 black|计算切片|给平常的风景，加上一层计算切片。|code tile scene
+205 gold|远方的光|地平线上，亮起一道金色的弧线。|horizon sun horizon
+206 white|打开空间|从紧凑的代码窗口，进入开阔的山谷。|code layers rays scene
+207 blue|数据小径|从一个问题出发，把几条数据线索合起来。|search path tree report
+208 violet|组件清单|五个组件，组成一套操作界面。|form switch slider pick task
+209 aqua|连接方式|从一次访问，走向成排的请求。|open-hub request-matrix indexed-globe
+210 night|穿越昼夜|加速穿过星光，从太阳飞向月牙。|rays sun moon
+211 pop|季度回顾|用大字和色块，压缩一个季度的记录。|giant grid repeat
+212 pink|一起动手|两间画室，邀请身边的伙伴一起动手。|duo team end
+213 white|从代码到画面|把生成的界面放回画布，对照两种结果。|code pair editor
+214 blue|继续修改|沿用上一版画面，改颜色，再补内容。|chat palette editor article
+215 dark|集合时刻|散落的字形汇成一句话，再慢慢散开。|particles giant scatter
+216 ice|来回穿梭|工具之间来回切换，作品依旧在中心。|loop tile cards mark
+217 orchid|创作接力|从一个图案开始，让作品接力登场。|tile type cards end
+218 mint|修改记录|读完反馈，更新设计，留下修改记录。|mail editor docs
+219 aqua|连接画板|把文字和图片接上画板，生成新的页面。|editor tree photo site
+220 white|从批注开始|选中画面，把批注交给下一位伙伴。|editor chat pair
+221 dark|整理证据|把设计和代码汇在文档里，再按意见调整。|pair docs chat board
+222 blue|可编辑的颜色|先画图，换颜色，再让画面动起来。|editor palette timeline
+223 cream|框选山谷|选中山谷的一角，调整色彩，查看结果。|photo editor slider scene
+224 dark|完整一圈|光点沿着轨道，依次经过六个位置。|loop network loop
+225 aqua|汇入主线|支线汇合以后，拉远查看完整的网络。|attached-questions confluence task-map
+226 black|触发之后|选好触发条件，沿着轨道检查执行结果。|pick loop task
+227 dark|环境清单|逐张打开环境卡片，对照每一行配置。|layers cards table
+228 blue|每周提醒|选定每周重复的日期，再设置提醒时间。|pick agenda clock
+229 smoke|等待时长|把指针移到数据点上，查看等待的变化。|graph hover
+230 dark|提交评审|选中改动，核对差异，最后提交评审。|pick diff chat review
+231 black|掌上代码|在手机上输入一段代码，提交后收起键盘。|code keyboard mobile
+232 white|同一话题|先听伙伴的提问，再在同一条消息下回应。|team chat
+233 blue|连接工具|从工具组里选择一个，连接到输入框。|network pick prompt
+234 paper|亲眼看看|带着问题打开网页，核对后再回来回答。|chat site mail
+235 ice|向右浏览|写下想找的页面，沿着横向队列浏览。|prompt cards site
+236 violet|漂浮形状|不同大小的形状，在文字周围慢慢旋转。|sphere gradient orbit
+237 dark|选择助手|执行任务时，可以更换模型，连接已有工具。|task pick switch
+238 blue|任务进度|从分类到规划，最后把任务推进完成栏。|board tasklist export
+239 mint|两条路径|分享给伙伴，或者把作品保存在本机。|team-dialog local-dialog distribution-merge
+240 gold|共享方法|把文档里的方法同步给几位伙伴。|docs sync team
+241 violet|试用一次|选一位助手，导出设置，试着调用一次。|team pick export prompt
+242 white|展开阅读|收起侧边栏，为正文多留一点空间。|layers article docs
+243 black|不变的印记|桌面不断切换，中心的印记始终保留。|dock-swap window-change signature-alone
+244 aqua|需求落地|输入需求，检查代码，确认后预览页面。|prompt code review site
+245 white|曲线背后|先看增长幅度，再沿时间线查看记录。|numeric-hook dated-traces press-note
+246 violet|画布与时间|拖动时间线，观察画布里的变化。|prompt timeline editor
+247 blue|跨工具任务|选择工具，输入要求，再逐步跟进。|pick prompt tasks
+248 dark|一问多答|同一份需求，交给不同模型分头处理。|model-fanout separate-pricing setup-checks instance-gather
+249 ice|研究节点|把不同的研究图形，归纳成一组节点。|shapes particles network
+250 white|工具演示|在每个小窗口里，看看操作留下的证据。|type slider report

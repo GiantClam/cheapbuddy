@@ -29,3 +29,9 @@ output/
 hypit-provider.zip
 __pycache__/
 *.py[cod]
+
+/.local/
+# Locally provisioned Studio dependencies. Never publish source mirrors or media.
+/studio/fari/
+/studio/toonflow/
+/public/fari/

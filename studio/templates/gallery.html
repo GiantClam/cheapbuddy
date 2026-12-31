@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模板样片与交付核验 · CheapBuddy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui;background:#f3f6f5;color:#182e30}
+header{background:#092f34;color:white;padding:28px max(5%,calc((100% - 1220px)/2))}header a{color:#99f3d1}
+h1{font-size:clamp(22px,3vw,30px);margin:12px 0 4px}h2{margin:0 0 8px;line-height:1.5;font-size:23px;overflow-wrap:anywhere}
+header p{max-width:940px;margin:9px 0;color:#cde5e1}header b{color:#93f5cc}a{color:#096d58;text-underline-offset:3px}
+main{width:90%;max-width:1220px;margin:24px auto 54px;display:grid;grid-template-columns:minmax(270px,32%) minmax(0,1fr);gap:20px}
+section,aside{background:white;border:1px solid #dfe6e1;border-radius:16px;min-width:0;padding:22px}
+aside{padding:14px}input,select,button{font:inherit;color:inherit;cursor:pointer}
+input,select{min-width:0;padding:9px;border:1px solid #c6d5d1;border-radius:9px;background:white}
+input{width:100%;cursor:text;margin-bottom:8px}nav,footer{display:flex;gap:8px}select{width:50%;font-size:14px}
+#list{max-height:710px;overflow:auto;scrollbar-width:thin}
+small{display:block;font-size:13px;color:#546d6e;overflow-wrap:anywhere}
+#count{margin:12px 4px}button{border:0;background:#eaf3f1;text-align:left;padding:9px 13px;border-radius:9px}
+#list button{display:block;width:100%;background:white;border-bottom:1px solid #edf1ef;font-weight:600}
+#list button small{font-size:12px;font-weight:400}
+#list button[aria-current=true],button:hover,#list button:hover{background:#dcf6eb;color:#0b604b}
+#list button:hover{background:#eaf5f2}
+footer{justify-content:space-between;align-items:center;margin-bottom:14px}video{width:100%;max-height:460px;display:block;background:#0c1718;border-radius:11px;margin:15px 0}
+p{margin:10px 0}figure{display:flex;gap:6px;margin:15px 0}figure a{min-width:0;flex:1}figure img{display:block;width:100%;max-height:130px;object-fit:contain;background:#112225;border-radius:6px}
+.links{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0}
+details{border-top:1px solid #e2e9e6;padding-top:12px;margin-top:12px}summary{cursor:pointer}
+.stop{padding:16px;color:#81520a;background:#fff5dd;border-radius:10px;margin:15px 0}
+table{width:100%;text-align:left}td,th{padding:4px}aside>a{display:inline-block;margin:8px 6px 0}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:15px;margin:14px auto}#list{max-height:140px}aside,section{padding:14px}header{padding:16px 5%}h2{font-size:19px}body{font-size:14px}}
+
+.player{display:flex;flex-direction:column;overflow:hidden;margin:16px 0;border-radius:12px;background:#0b1f22;color:#fff}
+.player video{width:100%;max-height:min(460px,58vh);object-fit:contain;cursor:pointer;border-radius:0;margin:0;min-height:0}
+.player:fullscreen,.player.fill-window{width:100%;height:100%;margin:0;border-radius:0}
+.player.fill-window{position:fixed;inset:0;z-index:10}
+html:has(.player.fill-window){overflow:hidden}
+.player:fullscreen video,.player.fill-window video{max-height:none;flex:1 1 0}
+.player .subtitles{display:grid;align-items:center;min-height:3.75em;text-align:center;padding:10px 15px;line-height:1.5;
+  font-size:clamp(15px,1.2vw,18px);background:#102e33;overflow-wrap:anywhere}
+.player .subtitles span{grid-area:1/1}
+.player .spacer{visibility:hidden}
+.player .actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px;background:#0a252a}
+.player .actions div{display:flex;gap:6px;align-items:center;justify-content:space-between;flex:1 0 min(100%,250px)}
+.player .actions button,.player .actions select{width:auto;background:transparent;min-width:40px;min-height:40px;
+  padding:5px 7px;font-size:14px;color:white;border:1px solid transparent;line-height:1.1;text-align:center}
+.player .actions button:hover,.player .actions select:hover{background:#244347}
+.player .actions button[aria-pressed=true]{color:#9ceacb;border-color:#5db398}
+.player button:focus-visible,.player select:focus-visible,.player input:focus-visible{outline:2px solid #abf7cf;outline-offset:0}
+.player select option{background:#0a252a;color:white}
+.player .time{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.player input{min-width:26px;flex:1 1 1px;margin:0;padding:0;height:38px;accent-color:#91ebcc}
+.player .volume{max-width:86px}
+.player .msg{font-size:14px;text-align:center;background:#58311c;color:#fff7e6}
+.player .right{max-width:335px}
+@media(max-width:760px){.player .actions{padding:5px 8px;gap:0}.player .actions div{gap:2px}.player .right{max-width:none}}
+</style>
+<header><a href="../../index.html">← 逐屏验收</a><h1>模板样片与交付核验</h1>
+<div id="numbers"></div><p>按固定目录的运动或风格说明，用原创画面验证本地制作流程。Science3D 采用随附的三维示例。语音来自本机朗读，未使用外部配乐。交付回执使用本地审核替身。未核验原品牌素材、完整成片时长、逐项风格保真度或生产审核。缺少确认报价和授权的模型不派单。</p></header>
+<main><aside>
+<input type="search" id="search" aria-label="搜索模板" placeholder="搜索编号、名称或标识">
+<nav><select id="family" aria-label="系列"><option value="">所有系列</option></select><select id="filter" aria-label="状态">
+<option value="">全部状态</option><option value="video">有样片</option><option value="model">全部模型模板</option><option value="mock">模拟视觉片段</option><option value="blocked">前置条件不足</option><option value="reference">仅参考条目</option><option value="pending">未获回执</option></select></nav>
+<small id="count"></small><div id="list"></div><a href="../templates.csv">模板总表</a><a href="summary.json">统计</a><a href="manifest.json">核验记录</a><a href="mock/matrix.csv">模型逐项依据</a>
+</aside>
+<section><footer><button id="prev">上一项</button><span id="tag"></span><button id="next">下一项</button></footer><article id="stage"></article></section></main>
+<script>
+const films=/*__INVENTORY__*/
+const captions=/*__VTT__*/
+const $=id=>document.getElementById(id)
+const escape=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const status=r=>r.engine==='model'?r.mockStatus:r.receipt?'本地回执已核对':r.film?'未获回执':'未编码'
+const total=fn=>films.filter(fn).length
+$('numbers').innerHTML=films.length+' 项工程 · <b>'+total(r=>r.film)+' 部本地样片</b> · '+total(r=>r.receipt)+' 份本地回执 · '+total(r=>r.engine==='model')+' 项模型未真实派单，其中 '+total(r=>r.mockFilmSHA256)+' 项有隔离测试片'
+for(let f of new Set(films.map(r=>r.family)))$('family').add(new Option(f+' · '+total(r=>r.family===f),f))
+let items=[],selected=location.hash.slice(1)
+function list(){
+  const f=$('family').value,q=$('search').value.trim().toLowerCase(),state=$('filter').value
+  items=films.filter(r=>(!f||f===r.family)&&[r.name,r.title,r.id,r.code].join(' ').toLowerCase().includes(q)&&
+    (!state||({model:r.engine==='model',mock:!!r.mockFilmSHA256,blocked:r.mockStatus==='前置条件未满足',reference:r.referenceOnly,video:r.film,pending:!r.receipt})[state]))
+  $('count').textContent=items.length+' 项符合条件'
+  $('list').innerHTML=items.map(r=>'<button data-code="'+r.code+'">'+r.code+'　'+escape(r.name)+'<small>'+r.family+' · '+status(r)+'</small></button>').join('')
+  show(items.find(r=>r.code===selected)||items[0])
+}
+
+// Keep all controls and the live cue in document flow below the full, uncropped image.
+// Retain native controls if enhancement is unavailable. WebVTT bytes are unchanged.
+function mountPlayer(video,row){
+  const track=video.querySelector('track')?.track
+  const player=document.createElement('div')
+  player.className='player'
+  player.setAttribute('role','group')
+  player.setAttribute('aria-label',row.code+' · '+(row.title||row.name)+' 视频播放器')
+  const button=(key,label)=>'<button type="button" class="'+key+'">'+label+'</button>'
+  const captions=track?'<div class="subtitles"><span aria-hidden="true" class="spacer">'+escape(row.voice)+'</span>'+
+    '<span class="cue" aria-live="polite" aria-atomic="true"></span></div>':''
+  player.innerHTML=captions+'<div class="actions"><div>'+button('play','播放')+
+    '<input type="range" class="seek" min="0" value="0" step="0.04" aria-label="播放进度">'+
+    '<span class="time" dir="ltr"></span></div><div class="right">'+button('mute','静音')+
+    '<input type="range" class="volume" min="0" max="1" value="1" step="0.05" aria-label="音量">'+
+    (track?button('cc','字幕'):'')+
+    '<select class="rate" aria-label="播放速度">'+[.5,.75,1,1.25,1.5,2].map(rate=>'<option '+(rate===1?'selected':'')+' value="'+rate+'">'+rate+'×</option>').join('')+'</select>'+
+    button('full','全屏')+'</div></div><div role="status" class="msg"></div>'
+  const get=name=>player.querySelector('.'+name)
+  const seek=get('seek'),volume=get('volume'),cc=get('cc')
+  const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
+  const updateTime=()=>{
+    const d=Number.isFinite(video.duration)?video.duration:row.duration||0
+    seek.max=d
+    seek.disabled=!d
+    seek.value=video.currentTime
+    get('time').textContent=clock(video.currentTime)+' / '+clock(d)
+    seek.setAttribute('aria-valuetext',clock(video.currentTime)+'，共 '+clock(d))
+  }
+  function updateVolume(){
+    volume.value=video.muted?0:video.volume
+    const silent=video.muted||video.volume===0
+    get('mute').setAttribute('aria-pressed',String(silent))
+    get('mute').textContent=silent?'有声':'静音'
+    get('mute').setAttribute('aria-label',silent?'取消静音':'静音')
+  }
+  const on=(events,fn)=>events.split(' ').forEach(event=>video.addEventListener(event,fn))
+  const toggle=()=>video.paused?video.play().catch(e=>{
+    if(e.name!=='AbortError')get('msg').textContent='暂时无法播放，请使用下方下载链接。'
+  }):video.pause()
+  const toggleMute=()=>{
+    if(!video.volume){video.volume=.5;video.muted=false}
+    else video.muted=!video.muted
+  }
+  if(track){
+    const syncCue=()=>{
+      const enabled=cc.getAttribute('aria-pressed')==='true'
+      get('cue').textContent=enabled?Array.from(track.activeCues||[],cue=>cue.text).join(' '):''
+    }
+    cc.setAttribute('aria-pressed','true')
+    cc.onclick=()=>{
+      cc.setAttribute('aria-pressed',String(cc.getAttribute('aria-pressed')!=='true'))
+      syncCue()
+    }
+    track.mode='hidden'
+    track.addEventListener('cuechange',syncCue)
+    on('seeked loadeddata',syncCue)
+    syncCue()
+  }
+  get('play').onclick=toggle
+  video.onclick=toggle
+  seek.oninput=()=>{video.currentTime=Number(seek.value)}
+  get('mute').onclick=toggleMute
+  volume.oninput=()=>{video.volume=Number(volume.value);video.muted=video.volume===0}
+  get('rate').onchange=e=>{video.playbackRate=Number(e.target.value)}
+  // Some file:// and embedded viewers deny native fullscreen. Maximize within
+  // the tab instead, keeping the caption and the keyboard controls together.
+  const full=get('full')
+  let blocked=[]
+  function maximize(active){
+    if(active){
+      blocked=Array.from(document.querySelectorAll('header,aside,footer,#stage > *'))
+        .filter(element=>element!==player&&!element.inert)
+      blocked.forEach(element=>{element.inert=true})
+    }else{
+      blocked.forEach(element=>{element.inert=false})
+      blocked=[]
+    }
+    player.classList.toggle('fill-window',active)
+    full.textContent=active?'退出':'全屏'
+    full.setAttribute('aria-label',active?'退出窗口最大化':'全屏')
+    full.focus({preventScroll:true})
+  }
+  full.onclick=async()=>{
+    if(player.classList.contains('fill-window'))return maximize(false)
+    if(document.fullscreenElement===player)return document.exitFullscreen()
+    if(document.fullscreenEnabled){
+      try{await player.requestFullscreen();return}catch{}
+    }
+    if(player.isConnected)maximize(true)
+  }
+  player.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&player.classList.contains('fill-window')){
+      event.preventDefault()
+      maximize(false)
+    }
+  })
+  player.onfullscreenchange=()=>{
+    const active=document.fullscreenElement===player
+    full.textContent=active?'退出':'全屏'
+    full.setAttribute('aria-label',active?'退出全屏':'全屏')
+  }
+  on('timeupdate durationchange loadedmetadata seeked ended',updateTime)
+  on('volumechange',updateVolume)
+  on('pause play ended',()=>{get('play').textContent=video.ended?'重播':video.paused?'播放':'暂停'})
+  on('error',()=>{get('msg').textContent='视频无法加载，请检查本地文件。'})
+  video.setAttribute('aria-label',row.title||row.name)
+  updateTime()
+  updateVolume()
+  video.before(player)
+  player.prepend(video)
+  video.controls=false
+}
+function show(r){
+  $('stage').querySelector('.fill-window .full')?.click()
+  $('stage').querySelectorAll('video').forEach(video=>video.pause())
+  $('prev').disabled=$('next').disabled=!r
+  if(!r){$('stage').innerHTML='<p>没有符合当前条件的模板。</p>';$('tag').textContent='';return}
+  selected=r.code
+  if(location.hash!=='#'+selected)history.replaceState(null,'','#'+selected)
+  const btn=$('list').querySelector('[data-code="'+selected+'"]')
+  $('list').querySelector('[aria-current]')?.removeAttribute('aria-current')
+  btn.setAttribute('aria-current','true')
+  const host=$('list'),delta=btn.getBoundingClientRect().top-host.getBoundingClientRect().top
+  if(delta<0||delta+btn.offsetHeight>host.clientHeight)host.scrollTop+=delta
+  $('tag').textContent=selected+' · '+r.family
+  const link=(file,t,dl=false)=>'<a href="'+selected+'/'+file+'" '+(dl?'download':'')+'>'+t+'</a>'
+  let content='<h2>'+escape(r.name)+'</h2><small>'+escape(r.id)+' · '+status(r)+' · 工程文档 '+r.documents+' 份</small>'
+  if(r.film){
+    content+='<video src="'+selected+'/film.mp4" controls playsinline preload="metadata" poster="'+selected+'/0.jpg"><track kind="subtitles" label="中文" srclang="zh" src="data:text/vtt;base64,'+captions[selected]+'"></video>'
+    content+='<b>'+escape(r.title)+'</b> · '+r.duration+' 秒 · '+r.width+' × '+r.height+' · '+r.frames+' 帧 · 24 fps'
+    content+='<details><summary>旁白全文</summary><p>'+escape(r.voice)+'</p></details><small>旁白 '+r.localVoiceSeconds.toFixed(2)+' 秒 · H.264 / AAC / 可切换字幕 · '+r.distinct+' 帧编码前画面有别</small>'
+    content+='<figure>'+Array.from({length:r.family==='science3d'?2:3},(_,i)=>link(i+'.jpg','<img alt="抽帧 '+(i+1)+'" src="'+selected+'/'+i+'.jpg">')).join('')+'</figure>'
+    content+='<div class="links">'+link('film.mp4','下载视频',true)+link('captions.vtt','字幕',true)+link('index.html','镜头源码',true)+link('TIMELINE.md','镜头表')+link('film.json','编码记录')+(r.receipt?link('receipt.json','交付回执'):'')+'</div>'
+    content+='<small>'+escape(r.note)+'</small>'
+  }else content+='<div class="stop">'+escape(r.note)+'</div>'
+  if(r.mockAsset){
+    const folder='mock/'+selected+'/'
+    content+='<h3>'+escape(r.mockStatus)+' · '+escape(r.mockModel)+'</h3><small>隔离环境使用本机绘制的上游替身检验报价、批准、账号隔离、下载和结算。未调用真实模型。视频另加本机解说与字幕，不能用于判断真实模型生成效果。</small>'
+    if(r.mockFilmSHA256)content+='<video src="'+folder+r.mockAsset+'" controls playsinline poster="'+folder+'0.jpg" preload="metadata"></video>'
+    content+='<div class="links"><a href="'+folder+r.mockAsset+'" download>下载隔离测试'+(r.mockFilmSHA256?'片段':'图')+'</a><a href="'+folder+'result.json">模型与审批</a><a href="'+folder+'ledger.json">模拟账本</a></div>'
+  }
+  if(r.routeGuide)content+='<small>来源 '+escape(r.guide)+' · '+escape(r.routeGuide)+' · <a href="mock/blocked.json">拒绝测试 '+r.blockedQuotes+' 项</a></small>'
+  content+='<details><summary>目录说明与验收条件</summary><p>'+escape(r.description)+'</p><small>素材与授权以原模板要求为准。源码需搭配工程对应的运行时，移交时请保留原许可声明。</small></details>'
+  content+='<details open><summary>中英文模板选择对照</summary><table>'
+  for(const lang of ['zh','en'])for(const w of [1366,390]){
+    const path='../picker/'+selected+'-'+lang+'-'+w+'-'
+    content+='<tr><th>'+(lang==='zh'?'中文':'英文')+' '+w+'</th>'+[['fari','原版'],['cheapbuddy','目标'],['diff','差异']].map(([key,t])=>'<td><a href="'+path+key+'.jpg">'+t+'</a></td>').join('')+'</tr>'
+  }
+  $('stage').innerHTML=content+'</table></details>'
+  $('stage').querySelectorAll('video').forEach(video=>mountPlayer(video,r))
+}
+$('list').onclick=e=>{let btn=e.target.closest('button');if(btn)show(items.find(r=>r.code===btn.dataset.code))}
+for(let key of ['filter','family','search'])$(key).oninput=list
+for(let key of ['prev','next'])$(key).onclick=()=>show(items[(items.findIndex(r=>r.code===selected)+items.length+(key==='next'?1:-1))%items.length])
+list()
+</script>
+</html>

@@ -80,7 +80,7 @@ function AnnouncementsPanel({ announcements, loading, error, language, onClose, 
 // Only an explicit click in this tab should open the generator on arrival.
 // A normal link to #generator just scrolls to the section.
 const generatorIntent = 'cheapbuddy_open_generator';
-function visitGenerator() {
+export function visitGenerator() {
   try { sessionStorage.setItem(generatorIntent, '1'); }
   catch { /* With storage disabled, the section link still works. */ }
   location.assign('/#generator');
@@ -159,6 +159,7 @@ export function SiteHeader({ language, onLanguageChange, home = false, pricing =
       <div className="nav-wrap">
         <Logo t={t} homeHref={home ? '#top' : '/'} />
         <nav className={mobileOpen ? 'nav-links is-open' : 'nav-links'}>
+          <a href={'/chat/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Chat' : 'AI 对话'}</a>
           <a href={prefix + '#models'} onClick={closeNav}>{t('navModels')}</a>
           {showCreation && <a href={'/create/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Studio' : 'AI 创作'}</a>}
           <a href={prefix + '#how'} onClick={closeNav}>{t('navHow')}</a>
