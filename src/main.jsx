@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { creationLogin } from './creation-entry';
 import { subscriptionLogin } from './subscription-entry';
 import { chatLogin } from './chat-entry';
-import { CAMPAIGN_PATH, newYearLogin } from '../new-year/config.mjs';
+import { ATTEMPT_LIMIT, CAMPAIGN_END, CAMPAIGN_PATH, newYearLogin, PRIZE_TOTAL } from '../new-year/config.mjs';
 import { mainCustomer, topupEnabled } from './main-customer';
 import { baseUrl, imageLaunchModel, updateSeoMetadata, writeClipboard } from './public-page.js';
 import { Icon, ModelMark, pricingLanguageFromPath, pricingPath, SiteFooter, SiteHeader } from './SiteLayout.jsx';
@@ -566,6 +566,24 @@ curl ${baseUrl}/videos/{video_id}/content \\
   </section>;
 }
 
+function paintCampaignBadge(canvas) {
+  if (!canvas) return;
+  import('../new-year/art.js')
+    .then(art => art.paintCampaignBadge(canvas))
+    .catch(() => { canvas.hidden = true; });
+}
+
+function NewYearOffer({ t, now }) {
+  if (now >= CAMPAIGN_END) return null;
+  return <a className="new-year-offer" href={CAMPAIGN_PATH}>
+    <canvas aria-hidden="true" ref={paintCampaignBadge} />
+    <strong>{t('newYearTitle')}</strong>
+    <span>{t('newYearPool', { total: PRIZE_TOTAL.toLocaleString('en-US') })}</span>
+    <span className="new-year-chances">{t('newYearChances', { count: ATTEMPT_LIMIT })}</span>
+    <span className="new-year-action">{t('newYearAction')} <Icon name="arrow" size={16} /></span>
+  </a>;
+}
+
 function HeroCopy({ t, count, openGenerator }) {
   return <div className="hero-copy reveal">
     <div className="status-line"><span className="status-dot" />{t('heroStatus')}</div>
@@ -753,12 +771,17 @@ export function HomePage({ pricingLanguage }) {
       if (boundaryTimer !== undefined) window.clearTimeout(boundaryTimer);
       const now = new Date();
       setCampaignNow(now);
-      const nextDelay = getNextModelCampaignBoundaryDelay(now);
-      if (nextDelay !== null) boundaryTimer = window.setTimeout(syncAndScheduleCampaign, nextDelay);
+      const nextDelay = Math.min(
+        getNextModelCampaignBoundaryDelay(now) ?? Infinity,
+        now < CAMPAIGN_END ? CAMPAIGN_END - now : Infinity,
+      );
+      if (nextDelay < 60_000) boundaryTimer = window.setTimeout(syncAndScheduleCampaign, nextDelay);
     };
     syncAndScheduleCampaign();
     const heartbeatTimer = window.setInterval(syncAndScheduleCampaign, 60_000);
+    window.addEventListener('pageshow', syncAndScheduleCampaign);
     return () => {
+      window.removeEventListener('pageshow', syncAndScheduleCampaign);
       if (boundaryTimer !== undefined) window.clearTimeout(boundaryTimer);
       window.clearInterval(heartbeatTimer);
     };
@@ -1665,6 +1688,7 @@ export function HomePage({ pricingLanguage }) {
       openAccount={openAccount} openGenerator={openGenerator} />
 
     <main>{pricing ? <PricingPage models={homepageModels} t={t}>{rechargePlans}</PricingPage> : <>
+      {!import.meta.env.SSR && !isAdminPortalHost && <NewYearOffer t={t} now={campaignNow} />}
       {imageLaunchActive && <aside className="model-launch-banner" aria-labelledby="image-launch-title">
         <div className="model-launch-inner section-wrap">
           <div className="model-launch-copy"><span className="model-new-badge">NEW</span><div><strong id="image-launch-title">{t('imageLaunchTitle')}</strong><p>{t('imageLaunchDescription')}</p></div></div>

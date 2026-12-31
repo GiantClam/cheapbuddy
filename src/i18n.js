@@ -718,6 +718,15 @@ Object.assign(messages.en, {
 
 Object.assign(messages.zh, {
   navMediaDocs: '图片 / 视频接入',
+  navAi: 'AI 对话与创作',
+  navChat: 'AI 对话',
+  navChatHint: '问答、写作与编程',
+  navStudio: 'AI 创作',
+  navStudioHint: '生成图片与视频',
+  newYearTitle: '新年利是',
+  newYearPool: '${total} 红包池',
+  newYearChances: '每人 {count} 次机会',
+  newYearAction: '去抢红包',
   footerStart: '快速入门',
   footerDevelopers: '开发者资源',
   footerMediaDocs: 'API 文档',
@@ -774,6 +783,15 @@ Object.assign(messages.zh, {
 
 Object.assign(messages.en, {
   navMediaDocs: 'API docs',
+  navAi: 'AI Chat & Studio',
+  navChat: 'AI Chat',
+  navChatHint: 'Ask, write, and code',
+  navStudio: 'AI Studio',
+  navStudioHint: 'Generate images and videos',
+  newYearTitle: 'New Year Gifts',
+  newYearPool: '${total} pool',
+  newYearChances: '{count} draws per person',
+  newYearAction: 'Draw now',
   footerStart: 'Get started',
   footerDevelopers: 'Developers',
   footerMediaDocs: 'API docs',

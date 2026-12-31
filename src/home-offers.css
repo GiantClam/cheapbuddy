@@ -1,3 +1,44 @@
+.new-year-offer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 2px 12px;
+  background: #ad201b;
+  color: #fff3dc;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  transition: background-color .18s ease;
+}
+.new-year-offer:is(:hover, :focus-visible) { background: #bf291f; }
+.new-year-offer canvas { width: 84px; height: 48px; margin-right: -8px; }
+.new-year-offer strong { font-size: 19px; color: #ffdf97; }
+.new-year-chances { padding-left: 16px; border-left: 1px solid #ffd78b66; }
+.new-year-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: 20px;
+  background: #ffdf97;
+  color: #861b12;
+  font-weight: 700;
+}
+@media (max-width: 650px) {
+  .new-year-offer { min-height: 48px; gap: 8px; padding: 4px 8px; font-size: 12px; }
+  .new-year-offer canvas { width: 56px; height: 32px; margin-right: -4px; }
+  .new-year-offer strong { font-size: 15px; }
+  .new-year-chances { display: none; }
+  .new-year-action { padding: 5px 8px; }
+}
+@media (max-width: 359px) {
+  .new-year-offer canvas { display: none; }
+}
+
 .hero {
   position: relative;
   isolation: isolate;

@@ -481,6 +481,14 @@ function lettering() {
   }
 }
 
+export function paintCampaignBadge(canvas) {
+  surface(canvas, 84, 48);
+  place(36, 28, 0.145, -8, face);
+  smallPacket(64, 30, 0.29, 15);
+  star(74, 9, 5);
+  star(6, 14, 3);
+}
+
 export function paintCampaign() {
   for (const el of document.querySelectorAll('.flower')) {
     surface(el, 64, 64);

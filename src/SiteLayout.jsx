@@ -159,12 +159,29 @@ export function SiteHeader({ language, onLanguageChange, home = false, pricing =
       <div className="nav-wrap">
         <Logo t={t} homeHref={home ? '#top' : '/'} />
         <nav className={mobileOpen ? 'nav-links is-open' : 'nav-links'}>
-          <a href={'/chat/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Chat' : 'AI 对话'}</a>
+          {showCreation ? <details className="nav-menu ai-menu"
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary').focus();
+            }}>
+            <summary className="nav-menu-trigger">{t('navAi')} <Icon name="chevron" size={14} /></summary>
+            <div className="nav-menu-panel">
+              <a href={'/chat/?lang=' + language} onClick={closeNav}>
+                <span>{t('navChat')}</span><small>{t('navChatHint')}</small>
+              </a>
+              <a href={'/create/?lang=' + language} onClick={closeNav}>
+                <span>{t('navStudio')}</span><small>{t('navStudioHint')}</small>
+              </a>
+            </div>
+          </details> : <a href={'/chat/?lang=' + language} onClick={closeNav}>{t('navChat')}</a>}
           <a href={prefix + '#models'} onClick={closeNav}>{t('navModels')}</a>
-          {showCreation && <a href={'/create/?lang=' + language} onClick={closeNav}>{language === 'en' ? 'AI Studio' : 'AI 创作'}</a>}
           <a href={prefix + '#how'} onClick={closeNav}>{t('navHow')}</a>
           <a href={pricingHref} aria-current={pricing ? 'page' : undefined} onClick={closeNav}>{t('navPricing')}</a>
-          <a href={'/topup/?lang=' + language} aria-current={home || pricing ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>
+          {!home && <a href={'/topup/?lang=' + language} aria-current={pricing ? undefined : 'page'} onClick={closeNav}>{language === 'en' ? 'Subscriptions' : '订阅代充'}</a>}
           <a href={prefix + '#guide'} onClick={closeNav}>{t('navGuide')}</a>
           <a href="/blog" onClick={closeNav}>Blog</a>
           <div className="nav-menu">

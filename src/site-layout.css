@@ -65,7 +65,6 @@
 .nav-links a { transition: color .2s; }
 .nav-links a:hover { color: var(--ink); }
 .nav-links > a[href^="/topup/"] { color: var(--green); white-space: nowrap; }
-.nav-links > a[href^="/create/"] { color: #bddaf6; white-space: nowrap; }
 @media (min-width: 1121px) {
   .nav-wrap { white-space: nowrap; }
 }
@@ -86,8 +85,8 @@
 @media (width > 1120px) {
   /* Only the floating desktop panel needs a hover bridge and horizontal centering. */
   .nav-menu::after { position: absolute; top: 100%; right: -100px; left: -100px; height: 15px; content: ''; }
-  .nav-menu:hover .nav-menu-trigger .icon, .nav-menu:focus-within .nav-menu-trigger .icon { transform: rotate(180deg); }
-  .nav-menu:hover .nav-menu-panel, .nav-menu:focus-within .nav-menu-panel { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .nav-menu:not(details):is(:hover, :focus-within) .nav-menu-trigger .icon { transform: rotate(180deg); }
+  .nav-menu:is(:hover, :focus-within, [open]) .nav-menu-panel { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
 }
 .nav-menu-trigger { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; color: inherit; background: transparent; font-size: inherit; }
 .nav-menu-trigger:hover, .nav-menu:focus-within .nav-menu-trigger { color: var(--ink); }
@@ -98,6 +97,11 @@
 .nav-menu-panel a:hover { background: rgba(80, 227, 164, .08); }
 .nav-menu-panel a span { color: #c6d7da; font: 11px 'DM Mono'; }
 .nav-menu-panel a small { color: #6e8994; font: 9px/1.45 'DM Mono'; }
+.ai-menu summary { color: var(--blue); font-weight: 700; cursor: pointer; list-style: none; }
+.ai-menu summary::-webkit-details-marker { display: none; }
+.ai-menu[open] summary .icon { transform: rotate(180deg); }
+.ai-menu .nav-menu-panel a span { font: inherit; font-size: 14px; font-weight: 700; color: var(--ink); }
+.ai-menu .nav-menu-panel a small { font: inherit; font-size: 12px; color: #aabacc; }
 .mobile-account-link { display: none; border: 0; padding: 0; color: #91a2aa; background: transparent; font: inherit; text-align: left; }
 .mobile-announcement-link { position: relative; display: none; align-items: center; gap: 8px; border: 0; padding: 0; color: #91a2aa; background: transparent; font: inherit; text-align: left; }
 .nav-actions { display: flex; align-items: center; gap: 14px; }
@@ -284,6 +288,8 @@
   .nav-links.is-open { display: flex; }
   .nav-links a, .mobile-account-link, .mobile-announcement-link { width: 100%; padding: 14px 0; }
   .nav-links > .nav-menu { width: 100%; padding: 14px 0; }
+  .nav-links > .ai-menu { padding: 0; }
+  .ai-menu summary { padding: 14px 0; }
   .nav-menu-trigger { justify-content: space-between; width: 100%; }
   .nav-menu-panel { position: static; display: grid; min-width: 0; margin-top: 6px; padding: 0 0 0 12px; border: 0; border-left: 1px solid rgba(80, 227, 164, .25); border-radius: 0; background: transparent; box-shadow: none; opacity: 1; pointer-events: auto; transform: none; }
   .nav-menu-panel::before { display: none; }

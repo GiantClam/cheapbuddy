@@ -8,6 +8,7 @@ import { transformWithOxc } from 'vite';
 import * as registration from './auth-registration.js';
 import { languages, translate } from './i18n.js';
 import { getHomepageModels, localizeModels, modelCatalog } from './models.js';
+import { ATTEMPT_LIMIT, CAMPAIGN_END, CAMPAIGN_PATH, PRIZE_TOTAL } from '../new-year/config.mjs';
 
 const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
@@ -49,11 +50,27 @@ test('home and subscriptions share navigation and footer with working home secti
         for (const path of ['/blog', '/api-docs', '/comfyui', '/hypit']) assert.ok(html.includes(`href="${path}"`));
         assert.doesNotMatch(html, /topup\/demo|模拟体验/);
       }
-      assert.ok(header.includes(`href="/topup/?lang=${language}"`));
+      assert.equal(header.includes(`href="/topup/?lang=${language}"`), !home);
       assert.ok(header.includes(`href="/chat/?lang=${language}"`));
+      assert.doesNotMatch(header, /href="\/create\//);
       assert.ok(header.includes(language === 'en' ? 'AI Chat' : 'AI 对话'));
       for (const key of ['authAction', 'generateConfig', 'announcements']) assert.ok(header.includes(t(key)));
       for (const key of ['footerNote', 'serviceStatus', 'joinWechatGroup']) assert.ok(footer.includes(t(key)));
+    }
+  }
+});
+
+test('the bilingual home navigation groups chat and creation without a subscription shortcut', async () => {
+  const { SiteHeader } = await loadLayout();
+  for (const language of ['zh', 'en']) {
+    const header = renderToStaticMarkup(React.createElement(SiteHeader, { language, home: true, showCreation: true }));
+    assert.doesNotMatch(header, /订阅代充|Subscriptions|\/topup\//);
+    const group = header.match(/<details\b.*?<\/details>/)?.[0];
+    assert.ok(group?.includes(language === 'zh' ? 'AI 对话与创作' : 'AI Chat &amp; Studio'));
+    for (const path of ['chat', 'create']) {
+      const link = `href="/${path}/?lang=${language}"`;
+      assert.ok(group.includes(link));
+      assert.equal(header.split(link).length, 2);
     }
   }
 });
@@ -110,6 +127,22 @@ test('registration highlights spam and links to the matching inbox only after a 
   for (const props of [{ verificationEmail: '' }, { verificationEmail: 'old@126.com' },
     { authMode: 'login' }, { emailVerificationEnabled: false }]) {
     assert.doesNotMatch(render('reader@163.com', props), /垃圾邮件|href=/);
+  }
+});
+
+test('the homepage links to New Year gifts only before Beijing midnight', async () => {
+  const NewYearOffer = await loadSection('NewYearOffer', {
+    ATTEMPT_LIMIT, CAMPAIGN_END, CAMPAIGN_PATH, PRIZE_TOTAL, paintCampaignBadge: () => {},
+  });
+  for (const language of ['zh', 'en']) {
+    const t = (key, values) => translate(language, key, values);
+    const render = offset => renderToStaticMarkup(React.createElement(NewYearOffer, { t, now: new Date(CAMPAIGN_END + offset) }));
+    const html = render(-1);
+    assert.ok(html.includes('href="/new-year/"'));
+    assert.ok(html.includes(language === 'zh' ? '新年利是' : 'New Year Gifts'));
+    assert.ok(html.includes('$1,000'));
+    assert.equal(render(0), '');
+    assert.equal(render(1), '');
   }
 });
 
