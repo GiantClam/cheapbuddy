@@ -84,7 +84,7 @@ async function redeem(db, env, upstream, auth, claim, userId) {
   return { error: 'PENDING' };
 }
 
-async function configuredStore(env) {
+async function configuredStore(env, now) {
   if (!env.NEW_YEAR_DATABASE) return null;
   if ((env.NEW_YEAR_FINGERPRINT_SECRET || '').length < 32) throw new Error('Set a stable campaign fingerprint secret');
   const path = resolve(env.NEW_YEAR_DATABASE);
@@ -101,6 +101,10 @@ async function configuredStore(env) {
           ? JSON.parse(await readFile(env.NEW_YEAR_PRIZE_FILE, 'utf8'))
           : null;
       if (inventory) db.seed(inventory);
+    }
+    if (now() < CAMPAIGN_END) {
+      const issued = db.backfillGuarantees();
+      if (issued) console.info(`[new-year] Guaranteed prizes backfilled: ${issued}`);
     }
     return db;
   } catch (error) {
@@ -165,7 +169,7 @@ export function newYearCampaign({ env = process.env, store, upstream = fetch, ra
     }
 
     try {
-      const db = store ?? await (opening ??= configuredStore(env).catch(error => { opening = undefined; throw error; }));
+      const db = store ?? await (opening ??= configuredStore(env, now).catch(error => { opening = undefined; throw error; }));
       const token = req.headers.authorization;
       if (!db && claim) {
         json(res, 503, { error: 'UNAVAILABLE' });

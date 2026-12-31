@@ -132,6 +132,8 @@ function Result({ data, campaign }) {
           <p>打开链接后，红包将存入当前登录账号。</p>
           <PrizeLink prize={data} />
         </>
+      ) : campaign.guaranteed ? (
+        <p>下一次必得红包，派完即止。</p>
       ) : (
         <p>
           {campaign.attemptsLeft && campaign.state === 'active'
@@ -378,6 +380,9 @@ function Campaign({ auth, reload, refresh }) {
   const guest = !auth || problem === 'LOGIN';
   const active = campaign.state === 'active';
   const left = campaign.attemptsLeft;
+  const showPrizes = () => setResult({ outcome: 'list' });
+  const unclaimed = campaign.prizes.filter(prize => !prize.redeemed).length;
+  const canCollect = !guest && unclaimed > 0 && (!left || !active);
   function action() {
     if (problem && !device && problem !== 'LOGIN')
       return (
@@ -385,6 +390,9 @@ function Campaign({ auth, reload, refresh }) {
           重新验证
         </button>
       );
+    if (canCollect) {
+      return <button className="cta" onClick={showPrizes}>查看我的红包</button>;
+    }
     if (!active) {
       const labels = { 'sold-out': '红包已派完', upcoming: '活动待开启', loading: '正在加载…' };
       return (
@@ -418,7 +426,7 @@ function Campaign({ auth, reload, refresh }) {
             </a>
             <nav aria-label="活动导航">
               <a href="#rules">活动规则</a>
-              <button className="mine" onClick={() => (guest ? location.assign('/' + CAMPAIGN_LOGIN) : setResult({ outcome: 'list' }))}>
+              <button className="mine" onClick={() => (guest ? location.assign('/' + CAMPAIGN_LOGIN) : showPrizes())}>
                 <canvas id="purse" aria-hidden="true" />
                 我的红包
               </button>
@@ -448,7 +456,8 @@ function Campaign({ auth, reload, refresh }) {
             <Artwork />
             <div className="action">
               {action()}
-              {active && (
+              {canCollect && <div className="draw-note"><span>待兑换 <b>{unclaimed}</b> 封</span></div>}
+              {active && left !== 0 && (
                 <div className="draw-note">
                   <span className="chance" aria-hidden="true">
                     {Array.from({ length: ATTEMPT_LIMIT }, (_, i) => (
@@ -456,7 +465,9 @@ function Campaign({ auth, reload, refresh }) {
                     ))}
                   </span>
                   <span>
-                    {guest ? '每人可抽' : '还可抽'} <b>{left ?? ATTEMPT_LIMIT}</b> 次
+                    {campaign.guaranteed ? <b>本次必中</b> : (
+                      <>{guest ? '每人可抽' : '还可抽'} <b>{left ?? ATTEMPT_LIMIT}</b> 次</>
+                    )}
                   </span>
                 </div>
               )}
@@ -505,8 +516,8 @@ function Campaign({ auth, reload, refresh }) {
               <dd>北京时间 2027 年 1 月 3 日 00:00 截止。登录后可抽取，系统核验账号、浏览器和设备指纹，共用设备可能共用次数。</dd>
             </div>
             <div>
-              <dt>每次中奖概率 {WIN_PERCENT}%</dt>
-              <dd>抽中后随机获得一封红包，面额为 $1、$5、$20 或 $50。全部红包派完后活动结束。</dd>
+              <dt>前两次没中，第三次必中</dt>
+              <dd>同一账号前两次都没中，第三次必得一封。其余每次中奖概率为 {WIN_PERCENT}%。面额随机，红包派完即止。</dd>
             </div>
             <div>
               <dt>一键兑换到钱包</dt>

@@ -66,10 +66,10 @@ export async function openPrizeStore(path) {
   const redeemedCount = db.prepare('SELECT count(*) AS count FROM prize_links WHERE account = ?');
   const reserve = db.prepare("UPDATE prize_links SET account = ?, state = 'pending', started = ? WHERE token = ?");
   const settle = db.prepare("UPDATE prize_links SET state = ?, account = ?, started = NULL WHERE token = ? AND state = 'pending' AND started = ?");
-  const used = db.prepare(`SELECT max(
-    (SELECT count(*) FROM draws WHERE account = ?), (SELECT count(*) FROM draws WHERE cookie = ?),
-    (SELECT count(*) FROM draws WHERE browser = ?), (SELECT count(*) FROM draws WHERE device = ?)
-  ) AS count`);
+  const used = db.prepare(`SELECT
+    (SELECT count(*) FROM draws WHERE account = ?) AS accountDraws,
+    max((SELECT count(*) FROM draws WHERE cookie = ?), (SELECT count(*) FROM draws WHERE browser = ?),
+        (SELECT count(*) FROM draws WHERE device = ?)) AS sharedDraws`);
 
   function transaction(operation) {
     db.exec('BEGIN IMMEDIATE');
@@ -86,11 +86,21 @@ export async function openPrizeStore(path) {
   function status(identities) {
     const remaining = prizeCount.get().count;
     const state = !getSetting.get('seeded') ? 'upcoming' : remaining ? 'active' : 'sold-out';
+    const pool = { state, remaining, total: total.get().count };
+    if (!identities) return { ...pool, attemptsLeft: null, prizes: [] };
+    const { accountDraws, sharedDraws } = used.get(...identities);
+    const attemptsLeft = Math.max(0, ATTEMPT_LIMIT - Math.max(accountDraws, sharedDraws));
+    const prizes = wins.all(identities[0]).map(row => ({ drawId: row.drawId, ...publicPrize(row) }));
     return {
-      state, remaining, total: total.get().count,
-      attemptsLeft: identities ? Math.max(0, ATTEMPT_LIMIT - used.get(...identities).count) : null,
-      prizes: identities ? wins.all(identities[0]).map(row => ({ drawId: row.drawId, ...publicPrize(row) })) : [],
+      ...pool, attemptsLeft, prizes,
+      guaranteed: state === 'active' && attemptsLeft === 1 && accountDraws === ATTEMPT_LIMIT - 1 && prizes.length === 0,
     };
+  }
+
+  function issuePrize(remaining, random) {
+    const { id } = nextPrize.get(random(remaining));
+    issueLink(id);
+    return id;
   }
 
   return {
@@ -117,6 +127,20 @@ export async function openPrizeStore(path) {
         if (!getSetting.get('seeded')) saveSetting.run('seeded', CAMPAIGN_ID);
       });
     },
+    backfillGuarantees() {
+      return transaction(() => {
+        const remaining = prizeCount.get().count;
+        // Upgrade the original last miss so retries and restarts reuse the same link.
+        const missed = db.prepare(`SELECT max(id) AS lastDraw FROM draws
+          GROUP BY account HAVING count(*) = ? AND count(prize) = 0
+          ORDER BY lastDraw LIMIT ?`).all(ATTEMPT_LIMIT, remaining);
+        const award = db.prepare('UPDATE draws SET prize = ? WHERE id = ?');
+        for (const [index, row] of missed.entries()) {
+          award.run(issuePrize(remaining - index, randomInt), row.lastDraw);
+        }
+        return missed.length;
+      });
+    },
     draw(identities, request, random = randomInt) {
       return transaction(() => {
         const previous = oldDraw.get(identities[0], request);
@@ -124,9 +148,9 @@ export async function openPrizeStore(path) {
         if (previous) return { ...before, result: drawResult(previous) };
         if (before.state !== 'active') return { ...before, result: { outcome: 'closed' } };
         if (!before.attemptsLeft) return { ...before, result: { outcome: 'limited' } };
-        const prize = random(100) < WIN_PERCENT ? nextPrize.get(random(before.remaining)) : null;
-        saveDraw.run(request, ...identities, prize?.id ?? null);
-        if (prize) issueLink(prize.id);
+        const won = before.guaranteed || random(100) < WIN_PERCENT;
+        const prize = won ? issuePrize(before.remaining, random) : null;
+        saveDraw.run(request, ...identities, prize);
         return { ...status(identities), result: drawResult(oldDraw.get(identities[0], request)) };
       });
     },
