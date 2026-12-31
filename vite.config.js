@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { studioRoute } from './create/server/route.mjs';
 import { blogSummaries, publicPages } from './scripts/public-pages.mjs';
 import { handleChat } from './chat/middleware.mjs';
+import { newYearCampaign } from './new-year/server.mjs';
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
@@ -31,11 +32,26 @@ function serveChat(server) {
   });
 }
 
+function serveNewYear(server) {
+  const campaign = newYearCampaign();
+  server.httpServer?.once('close', campaign.close);
+  server.middlewares.use(async (req, res, next) => {
+    if (await campaign(req, res)) return;
+    req.url = req.url.replace(/^\/new-year(?=\?|$)/, '/new-year/');
+    next();
+  });
+}
+
 export default defineConfig({
   plugins: [
     react(),
     blogSummaries(),
     publicPages(),
+    {
+      name: 'new-year-campaign',
+      configureServer: serveNewYear,
+      configurePreviewServer: serveNewYear,
+    },
     {
       name: 'chat-workspace',
       configureServer: serveChat,
@@ -53,6 +69,7 @@ export default defineConfig({
         home: resolve(projectRoot, 'index.html'),
         create: resolve(projectRoot, 'create/index.html'),
         chat: resolve(projectRoot, 'chat/index.html'),
+        newYear: resolve(projectRoot, 'new-year/index.html'),
         apiDocs: resolve(projectRoot, 'api-docs/index.html'),
         comfyUI: resolve(projectRoot, 'comfyui/index.html'),
         hypit: resolve(projectRoot, 'hypit/index.html'),

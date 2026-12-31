@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { studioRoute } from '../create/server/route.mjs';
 import { handleChat } from '../chat/middleware.mjs';
+import { newYearCampaign } from '../new-year/server.mjs';
 import { handleDirectApi } from '../chat/direct.mjs';
 
 const root = resolve('dist');
@@ -76,7 +77,9 @@ function isSpaDocumentRoute(pathname) {
 }
 
 const studio = studioRoute();
+const campaign = newYearCampaign();
 const server = createServer(async (request, response) => {
+  if (await campaign(request, response)) return;
   if (await handleChat(request, response)) return;
   if (await handleDirectApi(request, response)) return;
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
@@ -157,7 +160,7 @@ const server = createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*');
   }
   response.writeHead(200, {
-    'Cache-Control': cacheControlFor(servedPath),
+    'Cache-Control': response.getHeader('Cache-Control') ?? cacheControlFor(servedPath),
     'Content-Type': mimeTypes[extname(servedPath)] || 'application/octet-stream',
   });
   createReadStream(servedPath).on('error', () => response.destroy()).pipe(response);
@@ -168,5 +171,8 @@ server.listen(port, process.env.HOST || '0.0.0.0', () => {
 });
 
 process.once('SIGTERM', () => {
-  server.close(async () => { await studio.close(); process.exit(0); });
+  server.close(async () => {
+    await Promise.all([studio.close(), campaign.close()]);
+    process.exit(0);
+  });
 });

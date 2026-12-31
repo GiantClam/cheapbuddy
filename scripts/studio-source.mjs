@@ -15,6 +15,7 @@ const sources = [
   'api-docs/index.html', 'comfyui/index.html', 'hypit/index.html',
   ...files('scripts', 'generate-llms-txt.mjs public-pages.mjs start.mjs studio-source.mjs'),
   ...files('chat', 'index.html entry.css entry.jsx middleware.mjs direct.mjs'),
+  ...files('new-year', 'index.html entry.jsx style.css art.js config.mjs client.js server.mjs store.mjs'),
   ...files('create', `
     LICENSE NOTICE README.md index.html main.jsx editor.jsx gallery.jsx
     studio.css studio.js templates.js templates.jsx ui.jsx workspace.jsx

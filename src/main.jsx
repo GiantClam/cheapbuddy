@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { creationLogin } from './creation-entry';
 import { subscriptionLogin } from './subscription-entry';
 import { chatLogin } from './chat-entry';
+import { CAMPAIGN_PATH, newYearLogin } from '../new-year/config.mjs';
 import { mainCustomer, topupEnabled } from './main-customer';
 import { baseUrl, imageLaunchModel, updateSeoMetadata, writeClipboard } from './public-page.js';
 import { Icon, ModelMark, pricingLanguageFromPath, pricingPath, SiteFooter, SiteHeader } from './SiteLayout.jsx';
@@ -128,7 +129,7 @@ function TurnstileWidget({ siteKey, action, resetKey, onToken, onError, t = (key
 }
 
 function AuthModal({
-  creationIntro,
+  creationIntro, redeemIntro,
   authMode, authForm, authLoading, authError, turnstileRequired, turnstileSiteKey, turnstileToken,
   turnstileError, turnstileResetKey, verificationCode, verificationEmail, verificationSending, emailVerificationEnabled,
   isAdminPortalHost, referralCode, chatLanguage, onClose, onSwitchMode, onEmailChange, onPasswordChange,
@@ -148,9 +149,9 @@ function AuthModal({
         <button className={authMode === 'login' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('login')} role="tab" aria-selected={authMode === 'login'}>{t('loginTab')}</button>
         {!isAdminPortalHost && <button className={authMode === 'register' ? 'auth-tab active' : 'auth-tab'} type="button" onClick={() => onSwitchMode('register')} role="tab" aria-selected={authMode === 'register'}>{t('registerTab')}</button>}
       </div>
-      <p className="auth-intro">{chatLanguage
+      <p className="auth-intro">{redeemIntro || (chatLanguage
         ? chatLanguage === 'en' ? 'Continue to AI Chat with your CheapBuddy account. Choose a billing group before your first message.' : '使用 CheapBuddy 账号进入 AI 对话。首次发送前，请先选择计费分组。'
-        : (authMode === 'login' && creationIntro) || t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification')}</p>
+        : (authMode === 'login' && creationIntro) || t(authMode === 'login' ? 'loginIntro' : emailVerificationEnabled ? 'registerIntro' : 'registerIntroWithoutEmailVerification'))}</p>
       {authMode === 'register' && referralCode && <p className="affiliate-registration-notice">{t('affiliateRegistrationNotice', { code: referralCode })}</p>}
       <form className="auth-form" onSubmit={onSubmit}>
         <label>{t('email')}
@@ -650,7 +651,7 @@ export function HomePage({ pricingLanguage }) {
   const [entry, setEntry] = useState(() => {
     if (import.meta.env.SSR || isAdminPortalHost || pricing) return null;
     const hash = window.location.hash;
-    return chatLogin(hash) || creationLogin(hash) || (topupEnabled ? subscriptionLogin(hash) : null);
+    return newYearLogin(hash) || chatLogin(hash) || creationLogin(hash) || (topupEnabled ? subscriptionLogin(hash) : null);
   });
   const [language, setLanguage] = useState(() => pricingLanguage || entry?.lang || getInitialLanguage());
   const changeLanguage = (next) => {
@@ -1736,6 +1737,7 @@ export function HomePage({ pricingLanguage }) {
 
     {showGenerator && <ConfigGeneratorModal key={accessMode} platformId={platformId} onPlatformChange={changePlatform} protocol={accessProtocol} onProtocolChange={changeAccessProtocol} accessMode={accessMode} membershipModes={membershipOptions?.token === session.token ? membershipOptions.modes : []} onAccessModeChange={changeAccessMode} rotating={Boolean(session.token && keyRotation.current === session.token)} selectedModels={selectedModels} displayModels={configDisplayModels} selected={chosenModelIds} onToggleModel={toggleModel} onToggleAllModels={toggleAllModels} apiKey={activeApiKey} apiKeyLoading={apiKeyLoading} apiKeyError={apiKeyError} onCopyApiKey={copyUserApiKey} onRefreshApiKey={refreshUserApiKey} onRetryApiKey={() => openGenerator({ reload: true })} balance={balance} onRecharge={openPaywall} paymentLoading={paymentLoading} endpoint={baseUrl} testing={testing} testState={testState} testLatency={testLatency} testTimings={testTimings} grokLow={grokLow} onGrokLow={setGrokLow} onTest={testConnection} onCopyPrompt={copyInstallPrompt} onCopyMcpPrompt={copyMediaMcpPrompt} onCopyConfig={copyConfig} onDownload={downloadConfig} onCopyEndpoint={() => writeClipboard(baseUrl).then(() => notify(t('endpointCopied'))).catch(() => notify(t('copyFailed')))} onClose={closeGenerator} t={t} />}
     {showAuth && <AuthModal
+      redeemIntro={entry?.redeem && '登录或注册 CheapBuddy 后，新年利是将自动存入当前账号的钱包。'}
       creationIntro={entry?.href.startsWith('/create/') && (import.meta.env.VITE_STUDIO_MOCK === 'true'
         ? (language === 'en' ? 'Demo only. Use a test account and a made-up password. No charges.' : '模拟创作不扣款。请使用测试账号和虚构密码。')
         : (language === 'en' ? 'Image and video generation uses your CheapBuddy wallet. Check the estimate before generating.' : '生成图片和视频会从当前账户的钱包扣费。请在生成前核对预估费用。'))}
@@ -1757,7 +1759,7 @@ export function HomePage({ pricingLanguage }) {
       referralCode={referralCode}
       onClose={() => {
         setShowAuth(false);
-        if (entry?.chat) {
+        if (entry?.chat || entry?.href === CAMPAIGN_PATH) {
           window.location.replace(entry.href);
           return;
         }
