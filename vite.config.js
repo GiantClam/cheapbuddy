@@ -76,6 +76,10 @@ export default defineConfig({
         target: process.env.SUB2API_URL || 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
+      '/v1/': {
+        target: process.env.CHEAPBUDDY_RELAY_URL || 'https://api.cheapbuddy.cc',
+        changeOrigin: true,
+      },
     },
   },
 });

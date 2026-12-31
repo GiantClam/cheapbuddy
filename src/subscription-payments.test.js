@@ -53,7 +53,7 @@ test('only the owner of a paid, completed and delivered code order can reveal', 
   }
 });
 
-test('same-tab logout and session replacement notify the code viewer immediately', t => {
+test('same-tab logout and session replacement notify the account UI immediately', t => {
   const original = globalThis.window;
   const storage = new Map();
   globalThis.window = new EventTarget();
@@ -63,15 +63,11 @@ test('same-tab logout and session replacement notify the code viewer immediately
     removeItem: key => storage.delete(key),
   };
   t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
-  const revoke = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
   const reset = t.mock.fn();
   window.addEventListener('cheapbuddy:session-change', reset);
   saveSession({ access_token: 'replacement' });
   clearSession();
   assert.equal(reset.mock.callCount(), 2);
-  assert.deepEqual(revoke.mock.calls.map(call => call.arguments), [
-    ['/chat/api/session', { method: 'DELETE', credentials: 'same-origin', keepalive: true }],
-  ]);
 });
 
 test('code purchase and reveal whitelist fields and discard mismatched or stale responses', async t => {

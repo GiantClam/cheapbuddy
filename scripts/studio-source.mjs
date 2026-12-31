@@ -14,7 +14,7 @@ const sources = [
   'package.json', 'package-lock.json', 'vite.config.js', 'index.html',
   'api-docs/index.html', 'comfyui/index.html', 'hypit/index.html',
   ...files('scripts', 'generate-llms-txt.mjs public-pages.mjs start.mjs studio-source.mjs'),
-  ...files('chat', 'index.html entry.css entry.jsx middleware.mjs'),
+  ...files('chat', 'index.html entry.css entry.jsx middleware.mjs direct.mjs'),
   ...files('create', `
     LICENSE NOTICE README.md index.html main.jsx editor.jsx gallery.jsx
     studio.css studio.js templates.js templates.jsx ui.jsx workspace.jsx
@@ -26,7 +26,7 @@ const sources = [
   `),
   ...files('src', `
     BlogPage.jsx DocsPages.jsx LaunchNotice.jsx SiteLayout.jsx affiliate.js announcements.js
-    api.js auth-registration.js chat-entry.js creation-entry.js customer-session.js home-offers.css i18n.js
+    api.js auth-registration.js chat-api.js chat-entry.js creation-entry.js customer-session.js home-offers.css i18n.js
     key-groups.js launch-notice.css main-customer.js main.jsx models.js payment.js paywall.css
     platform-config.js pricing.js PricingPage.jsx pricing-page.css public-copy.js public-page.js site-layout.css styles.css
     subscription-entry.js usage.js

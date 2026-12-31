@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { studioRoute } from '../create/server/route.mjs';
 import { handleChat } from '../chat/middleware.mjs';
+import { handleDirectApi } from '../chat/direct.mjs';
 
 const root = resolve('dist');
 // Fail before traffic switches if upstreams or media tooling are missing.
@@ -77,6 +78,7 @@ function isSpaDocumentRoute(pathname) {
 const studio = studioRoute();
 const server = createServer(async (request, response) => {
   if (await handleChat(request, response)) return;
+  if (await handleDirectApi(request, response)) return;
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
   if (requestUrl.pathname.startsWith('/create/api/')) return studio(request, response);
 

@@ -69,10 +69,6 @@ export function saveSession(data) {
 }
 
 export function clearSession() {
-  // Revoke the HttpOnly workspace grant too, even when the chat tab is closed.
-  if (getAuthToken()) {
-    void fetch('/chat/api/session', { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {});
-  }
   window.localStorage.removeItem('cheapbuddy_auth_token');
   window.dispatchEvent?.(new Event('cheapbuddy:session-change'));
   window.localStorage.removeItem('cheapbuddy_refresh_token');
@@ -230,9 +226,8 @@ export async function listAnnouncements() {
   return candidates.find(Array.isArray) || [];
 }
 
-export async function listApiKeys() {
-  const result = await request('/keys?page=1&page_size=20');
-  return result?.items || result?.data || [];
+export async function listApiKeys(authToken = getAuthToken()) {
+  return listAllApiKeys(authToken);
 }
 
 export function createApiKey(name, groupId, authToken = getAuthToken()) {
@@ -336,7 +331,7 @@ function hasGroupPricingMetadata(group) {
     && (Number(multiplier) !== 0.1 || String(group?.name || '').trim() !== '');
 }
 
-async function listAvailableGroups(authToken) {
+export async function listAvailableGroups(authToken = getAuthToken()) {
   // Sub2API includes subscription groups here only for the user's active cards.
   const groups = await request('/groups/available', { authToken, cache: 'no-store' });
   return Array.isArray(groups) ? groups : Array.isArray(groups?.items) ? groups.items : [];

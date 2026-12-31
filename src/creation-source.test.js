@@ -47,7 +47,7 @@ test('archive covers Vite entries, local imports, assets, blog glob and Studio r
     'create/templates.js', 'create/templates.jsx', 'create/assets/README.md',
     'create/assets/landscape.webp', 'create/assets/product.webp', 'create/assets/portrait.webp', 'create/assets/city.webp',
     'src/main.jsx', 'src/BlogPage.jsx', 'src/DocsPages.jsx', 'public/cheapbuddy-mark.svg',
-    'chat/index.html', 'chat/entry.jsx', 'chat/entry.css', 'chat/middleware.mjs', 'src/chat-entry.js',
+    'chat/index.html', 'chat/entry.jsx', 'chat/entry.css', 'chat/middleware.mjs', 'chat/direct.mjs', 'src/chat-api.js', 'src/chat-entry.js',
     ...Array.from(inputs, match => match[1]),
     ...fs.readdirSync(resolve(root, 'content/blog')).filter(n => /^[a-z0-9-]+\.md$/.test(n)).map(n => 'content/blog/' + n),
   ]) assert.ok(files.has(name), name);
