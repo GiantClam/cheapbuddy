@@ -13,7 +13,7 @@ import './styles.css';
 import './home-offers.css';
 import './paywall.css';
 import {
-  buildStripePaymentUrl, cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup,
+  cancelPaymentOrder, clearSession, createPaymentOrder, findApiKeyForGroup,
   getAffiliateDetail, getAuthToken, getCheckoutInfo, getMediaUsageDashboardModels, getMembershipTextAccess,
   getOrCreateGptPromoApiKey, getOrCreateSharedApiKey, getProfile, getPublicSettings, getSavedUser,
   getUsageDashboardModels, getUsageDashboardStats, getUsageRecords, isMembershipAccessMode, listApiKeys,
@@ -21,8 +21,8 @@ import {
   sendVerificationCode, transferAffiliateQuota, verifyAdminAccess,
 } from './api';
 import { buildAffiliateInviteLink, getAffiliateCodeFromSearch, normalizeAffiliateDetail } from './affiliate';
-import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGptPromotionState, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, MODEL_CAMPAIGN, pricingPlans } from './pricing';
-import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, USD_TO_CNY_RATE } from './payment';
+import { applyModelCampaign, defaultPricingPlan, getCheckoutRechargePlans, getGptPromotionState, getHomepagePromotionState, getModelCampaignState, getNextModelCampaignBoundaryDelay, getPublicRechargeBonusPercent, getRechargeBonusEndsAt, MODEL_CAMPAIGN, pricingPlans } from './pricing';
+import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPlanPaymentAmount, getRechargeLedgerAmount, isStripePaymentType, matchesRechargeOrderQuote, stripStripeReturnParameters, USD_TO_CNY_RATE } from './payment';
 import { getInitialLanguage, setStoredLanguage, translate } from './i18n';
 import {
   buildConnectionTestRequest, buildInstallPrompt, buildMediaMcpInstallPrompt, configureGrokEffort,
@@ -234,32 +234,50 @@ function downloadTextFile(filename, content, type = 'text/plain;charset=utf-8') 
   URL.revokeObjectURL(url);
 }
 
-function RechargePlanCards({ plans, selectedPlanId, paymentLoading, onRecharge, language, t, checkoutLoading, checkoutError }) {
+function RechargePlanCards({ plans, selectedPlanId, paymentLoading, onRecharge, language, t, checkoutLoading, checkoutError, bonusEndsAt = null }) {
   if (checkoutLoading) return <p className="pricing-plan-note" role="status">{language === 'en' ? 'Loading recharge offers…' : '正在加载充值商品…'}</p>;
   if (checkoutError) return <p className="pricing-plan-note" role="status">{language === 'en' ? 'Unable to load recharge offers. Please refresh and try again.' : '充值商品读取失败，请刷新后重试。'}</p>;
   if (!plans.length) return <p className="pricing-plan-note">{language === 'en' ? 'No recharge offers are currently available.' : '当前暂无可用的充值商品。'}</p>;
-  return <div className="pricing-plan-grid">{plans.map((plan) => {
-    const currency = plan.paymentCurrency || (language === 'en' ? 'USD' : 'CNY');
-    const paymentAmount = plan.payAmount ?? getPlanPaymentAmount(plan.amount, language);
-    const creditedBalance = formatLedgerAmount(getRechargeLedgerAmount(plan), 8);
-    return <article className={plan.featured ? 'pricing-plan-card featured' : 'pricing-plan-card'} key={plan.id}>
-      <div className="pricing-plan-top"><span>{plan.name}</span><small>{plan.tag}</small></div>
-      <div className="pricing-plan-price"><strong>{formatPaymentAmount(paymentAmount, currency)}</strong></div>
-      <div className="pricing-plan-balance"><b>{creditedBalance}</b><span>{t(plan.creditedBalance === undefined ? 'referenceBalance' : 'sharedBalance')}</span></div>
-      <p className="pricing-plan-note">{t('pricingPlanNote')}</p><p>{plan.description}</p>
-      <button className={plan.featured ? 'button button-primary full-width' : 'button button-ghost full-width'} onClick={() => onRecharge(plan)} disabled={paymentLoading}>
-        {paymentLoading && selectedPlanId === plan.id ? t('creatingOrder') : t(currency === 'USD' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(paymentAmount) })} <Icon name="arrow" size={15} />
-      </button>
-    </article>;
-  })}</div>;
+  const hasBonus = plans.some((plan) => plan.bonusPercent > 0);
+  return <>
+    {hasBonus && <p className="pricing-promotion-note">
+      {t('rechargeBonusLead')}
+      {bonusEndsAt !== null && <> <time dateTime={new Date(bonusEndsAt).toISOString()}>{t('rechargeBonusEnd', { time: formatCampaignEnd(bonusEndsAt, language) })}</time></>}
+    </p>}
+    <div className="pricing-plan-grid">{plans.map((plan) => {
+      const currency = plan.paymentCurrency || (language === 'en' ? 'USD' : 'CNY');
+      const paymentAmount = plan.payAmount ?? getPlanPaymentAmount(plan.amount, language);
+      const quoted = plan.creditedBalance !== undefined;
+      const estimatedBonus = quoted ? 0 : (plan.bonusPercent || 0);
+      const creditedBalance = formatLedgerAmount(getRechargeLedgerAmount(plan) * (1 + estimatedBonus / 100), quoted ? 8 : 2);
+      const bonusActive = plan.bonusPercent > 0;
+      const creatingOrder = paymentLoading && selectedPlanId === plan.id;
+      const cardClass = `pricing-plan-card${plan.featured ? ' featured' : ''}${bonusActive ? ' has-recharge-bonus' : ''}`;
+      return <article className={cardClass} key={plan.id}>
+        <div className="pricing-plan-top">
+          <h3>{plan.name}</h3>
+          {bonusActive
+            ? <span className="pricing-plan-bonus"><span>{t('rechargeBonusLabel')}</span><strong>{plan.bonusPercent}%</strong></span>
+            : plan.tag && <small>{plan.tag}</small>}
+        </div>
+        <div className="pricing-plan-price"><span>{t('rechargePaymentLabel')}</span><strong>{formatPaymentAmount(paymentAmount, currency)}</strong></div>
+        <div className="pricing-plan-balance"><span>{t(quoted ? 'rechargeWalletCredit' : 'rechargeReferenceCredit')}</span><b>{creditedBalance}</b></div>
+        {plan.description && <p>{plan.description}</p>}
+        <button className={plan.featured ? 'button button-primary full-width' : 'button button-ghost full-width'} onClick={() => onRecharge(plan)} disabled={paymentLoading}
+          aria-label={creatingOrder ? t('creatingOrder') : t(currency === 'USD' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(paymentAmount) })}>
+          {creatingOrder ? t('creatingOrder') : t('recharge')} <Icon name="arrow" size={15} />
+        </button>
+      </article>;
+    })}</div>
+  </>;
 }
 
-function PaywallPanel({ plans, selectedPlanId, paymentLoading, onRecharge, onClose, language, t, checkoutLoading, checkoutError }) {
+function PaywallPanel({ plans, selectedPlanId, paymentLoading, onRecharge, onClose, language, t, checkoutLoading, checkoutError, bonusEndsAt }) {
   return <div className="modal-backdrop" role="presentation" onClick={onClose}>
     <div className="account-modal paywall-modal" role="dialog" aria-modal="true" aria-labelledby="paywall-title" onClick={(event) => event.stopPropagation()}>
       <div className="modal-header"><div><span className="modal-kicker">CHEAPBUDDY PAYWALL</span><h2 id="paywall-title">{t('paywallTitle')}</h2></div><button className="modal-close" onClick={onClose} aria-label={t('close')}>×</button></div>
       <p className="paywall-intro">{paymentLoading ? t('creatingOrder') : t('paywallLead')}</p>
-      <RechargePlanCards {...{ plans, selectedPlanId, paymentLoading, onRecharge, language, t, checkoutLoading, checkoutError }} />
+      <RechargePlanCards {...{ plans, selectedPlanId, paymentLoading, onRecharge, language, t, checkoutLoading, checkoutError, bonusEndsAt }} />
       <p className="pricing-footnote"><span className="pricing-footnote-dot" />{t('paywallFootnote')}</p>
     </div>
   </div>;
@@ -710,6 +728,7 @@ export function HomePage({ pricingLanguage }) {
   const [verificationSending, setVerificationSending] = useState(false);
   const [emailVerificationEnabled, setEmailVerificationEnabled] = useState(true);
   const [publicTurnstile, setPublicTurnstile] = useState({ enabled: false, siteKey: '' });
+  const [publicRechargeSettings, setPublicRechargeSettings] = useState(null);
   const [session, setSession] = useState(() => ({ token: import.meta.env.SSR ? null : getAuthToken(), user: import.meta.env.SSR ? null : getSavedUser(), apiKey: '' }));
   const [balance, setBalance] = useState(null);
   const [apiKeyLoading, setApiKeyLoading] = useState(false);
@@ -718,9 +737,13 @@ export function HomePage({ pricingLanguage }) {
   const keyRotation = useRef(null);
   const rotationChannel = useRef(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
+  const [stripeCheckout, setStripeCheckout] = useState(null);
+  const WalletStripeCheckout = stripeCheckout?.component;
   const [checkoutInfo, setCheckoutInfo] = useState(null);
+  const [checkoutRevision, setCheckoutRevision] = useState(0);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState(false);
+  const lastExpiredQuoteRefresh = useRef(0);
   const paymentRequestRef = useRef(false);
   const [selectedPlanId, setSelectedPlanId] = useState(defaultPricingPlan.id);
   const [testing, setTesting] = useState(false);
@@ -752,6 +775,11 @@ export function HomePage({ pricingLanguage }) {
   const turnstileSiteKey = publicTurnstile.siteKey || configuredTurnstileSiteKey;
   const turnstileEnabled = publicTurnstile.enabled || Boolean(configuredTurnstileSiteKey);
   const turnstileRequired = turnstileRequiredByEnv || turnstileEnabled;
+  const checkoutBonusEndsAt = checkoutInfo?.recharge_bonus_tiers?.length ? getRechargeBonusEndsAt(checkoutInfo) : null;
+  const rechargeBonusEndsAt = session.token ? checkoutBonusEndsAt : getRechargeBonusEndsAt(publicRechargeSettings);
+  const checkoutBonusExpired = checkoutBonusEndsAt !== null && campaignNow >= checkoutBonusEndsAt;
+  const rechargeLoading = checkoutLoading || checkoutBonusExpired;
+  const publicRechargeBonusPercent = getPublicRechargeBonusPercent(publicRechargeSettings, campaignNow);
   const referralCode = useMemo(() => getAffiliateCodeFromSearch(import.meta.env.SSR ? '' : window.location.search), []);
 
   useEffect(() => {
@@ -774,18 +802,21 @@ export function HomePage({ pricingLanguage }) {
       const nextDelay = Math.min(
         getNextModelCampaignBoundaryDelay(now) ?? Infinity,
         now < CAMPAIGN_END ? CAMPAIGN_END - now : Infinity,
+        rechargeBonusEndsAt !== null && now < rechargeBonusEndsAt ? rechargeBonusEndsAt - now : Infinity,
       );
       if (nextDelay < 60_000) boundaryTimer = window.setTimeout(syncAndScheduleCampaign, nextDelay);
     };
     syncAndScheduleCampaign();
     const heartbeatTimer = window.setInterval(syncAndScheduleCampaign, 60_000);
     window.addEventListener('pageshow', syncAndScheduleCampaign);
+    document.addEventListener('visibilitychange', syncAndScheduleCampaign);
     return () => {
       window.removeEventListener('pageshow', syncAndScheduleCampaign);
+      document.removeEventListener('visibilitychange', syncAndScheduleCampaign);
       if (boundaryTimer !== undefined) window.clearTimeout(boundaryTimer);
       window.clearInterval(heartbeatTimer);
     };
-  }, []);
+  }, [rechargeBonusEndsAt]);
 
   const activePlatform = platformOptions.find(({ id }) => id === platformId) || platformOptions[0];
   const displayModels = useMemo(
@@ -831,8 +862,11 @@ export function HomePage({ pricingLanguage }) {
   }, [showGenerator, platformId, chosenModelIds, session.token]);
   const consoleModels = displayModels.slice(0, 2);
   const displayPricingPlans = useMemo(() => session.token
-    ? getCheckoutRechargePlans(checkoutInfo, language)
-    : pricingPlans.map((plan) => ({ ...plan, name: t(plan.nameKey), description: t(plan.descriptionKey), tag: t(plan.tagKey) })), [language, session.token, checkoutInfo]);
+    ? getCheckoutRechargePlans(checkoutBonusExpired ? null : checkoutInfo, language)
+    : pricingPlans.map((plan) => ({
+      ...plan, name: t(plan.nameKey), description: t(plan.descriptionKey), tag: plan.tagKey && t(plan.tagKey),
+      bonusPercent: publicRechargeBonusPercent,
+    })), [language, session.token, checkoutInfo, checkoutBonusExpired, publicRechargeBonusPercent]);
   const selectedPricingPlan = displayPricingPlans.find((plan) => plan.id === selectedPlanId) || displayPricingPlans[0];
 
   useEffect(() => {
@@ -848,11 +882,22 @@ export function HomePage({ pricingLanguage }) {
       if (active) setCheckoutLoading(false);
     });
     return () => { active = false; };
-  }, [session.token]);
+  }, [session.token, checkoutRevision]);
+
+  useEffect(() => {
+    if (!session.token || !checkoutBonusExpired) return;
+    const delay = Math.max(0, lastExpiredQuoteRefresh.current + 15_000 - Date.now());
+    const timer = window.setTimeout(() => {
+      lastExpiredQuoteRefresh.current = Date.now();
+      setCheckoutRevision((revision) => revision + 1);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [session.token, checkoutBonusExpired]);
 
   useEffect(() => {
     getPublicSettings().then((settings) => {
       setEmailVerificationEnabled(isEmailVerificationEnabled(settings));
+      setPublicRechargeSettings(settings);
       setPublicTurnstile({
         enabled: Boolean(settings?.turnstile_enabled),
         siteKey: settings?.turnstile_enabled ? String(settings.turnstile_site_key || '').trim() : '',
@@ -1241,6 +1286,11 @@ export function HomePage({ pricingLanguage }) {
     await loadPaymentOrders();
   };
 
+  useEffect(() => {
+    setStripeCheckout(null);
+    if (window.location.pathname === '/payment/result') void openPaymentOrders();
+  }, [session.token]);
+
   const cancelUserPaymentOrder = async (orderId) => {
     if (!orderId || paymentOrderCancellingId) return;
     setPaymentOrderCancellingId(orderId);
@@ -1474,7 +1524,7 @@ export function HomePage({ pricingLanguage }) {
   };
 
   const startRecharge = async (plan = defaultPricingPlan) => {
-    if (paymentRequestRef.current) return;
+    if (paymentRequestRef.current || stripeCheckout) return;
     if (!plan) return notify(language === 'en' ? 'No recharge offer is available.' : '当前暂无可用的充值商品。');
     if (!session.token) {
       setSelectedPlanId(plan.id);
@@ -1486,21 +1536,59 @@ export function HomePage({ pricingLanguage }) {
     setPaymentLoading(true);
     try {
       const checkout = await getCheckoutInfo();
+      if (getAuthToken() !== session.token) return;
       setCheckoutInfo(checkout);
       const currentOffer = getCheckoutRechargePlans(checkout, language).find((offer) => offer.id === plan.id);
       if (!currentOffer) throw new Error(language === 'en' ? 'This recharge offer is unavailable. Please refresh.' : '该充值商品暂不可用，请刷新后重试。');
+      const bonusEndsAt = getRechargeBonusEndsAt(checkout);
+      if (currentOffer.bonusPercent > 0 && bonusEndsAt !== null && Date.now() >= bonusEndsAt) {
+        setCheckoutRevision((revision) => revision + 1);
+        notify(t('rechargeQuoteChanged'));
+        return;
+      }
+      if (plan.creditedBalance !== undefined && (currentOffer.payAmount !== plan.payAmount || currentOffer.creditedBalance !== plan.creditedBalance)) {
+        notify(t('rechargeQuoteChanged'));
+        return;
+      }
       const paymentType = currentOffer.paymentType;
+      const stripe = isStripePaymentType(paymentType);
+      const stripeModule = stripe ? await import('./WalletStripeCheckout.jsx') : null;
+      if (getAuthToken() !== session.token) return;
       const paymentResultUrl = `${window.location.origin}/payment/result`;
-      const order = await createPaymentOrder({ amount: currentOffer.amount, payment_type: currentOffer.paymentType, order_type: 'balance', payment_source: 'cheapbuddy', return_url: paymentResultUrl, is_mobile: window.innerWidth < 700 });
-      if (isStripePaymentType(paymentType) && order.client_secret) {
-        const stripeUrl = buildStripePaymentUrl({ orderId: order.order_id || order.id, clientSecret: order.client_secret, resumeToken: order.resume_token });
-        if (!stripeUrl) throw new Error(t('stripePaymentFailed'));
-        window.location.assign(stripeUrl);
+      const order = await createPaymentOrder({
+        amount: currentOffer.amount, payment_type: paymentType, order_type: 'balance', payment_source: 'cheapbuddy',
+        expected_pay_amount: currentOffer.payAmount, expected_credited_amount: currentOffer.creditedBalance,
+        return_url: paymentResultUrl, is_mobile: window.innerWidth < 700,
+      });
+      if (getAuthToken() !== session.token) return;
+      const orderId = order?.order_id;
+      const hasOrderId = Number.isSafeInteger(orderId) && orderId > 0;
+      const quoteMatches = matchesRechargeOrderQuote(order, currentOffer);
+      const hasStripeCredentials = Boolean(order?.client_secret && order?.stripe_publishable_key);
+      if (!hasOrderId || !quoteMatches || (stripe && !hasStripeCredentials)) {
+        if (hasOrderId && order.status === 'PENDING') await cancelPaymentOrder(orderId).catch(() => {});
+        if (!quoteMatches) setCheckoutRevision((revision) => revision + 1);
+        return notify(t(!quoteMatches ? 'rechargeQuoteChanged' : 'paymentFailed'));
+      }
+      if (stripeModule) {
+        const returnUrl = new URL(paymentResultUrl);
+        returnUrl.searchParams.set('order_id', String(orderId));
+        setShowPaywall(false);
+        setStripeCheckout({ token: session.token, component: stripeModule.WalletStripeCheckout, details: {
+          orderId, publishableKey: order.stripe_publishable_key, clientSecret: order.client_secret,
+          paymentLabel: formatPaymentOrderAmount(order), expiresAt: order.expires_at, returnUrl: returnUrl.toString(),
+        } });
       } else if (order.pay_url) window.location.assign(order.pay_url);
       else if (order.qr_code) notify(t('orderCreatedQr'));
-      else notify(isStripePaymentType(paymentType) ? t('stripePaymentFailed') : t('orderCreated'));
+      else notify(t('orderCreated'));
     } catch (error) {
-      if (error?.reason === 'TOO_MANY_PENDING') {
+      if (error?.reason === 'RECHARGE_QUOTE_CHANGED') {
+        setCheckoutRevision((revision) => revision + 1);
+        notify(t('rechargeQuoteChanged'));
+      } else if (error?.reason === 'REQUEST_TIMEOUT') {
+        notify(t('rechargeRequestTimeout'));
+        void openPaymentOrders();
+      } else if (error?.reason === 'TOO_MANY_PENDING') {
         const maxPending = error.metadata?.max || '';
         notify(t('paymentTooManyPending', { max: maxPending }));
         setShowAccount(false);
@@ -1677,8 +1765,8 @@ export function HomePage({ pricingLanguage }) {
     notify(t('loggedOut'));
   };
 
-  const rechargePlans = <RechargePlanCards checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans}
-    selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} />;
+  const rechargePlans = <RechargePlanCards checkoutLoading={rechargeLoading} checkoutError={checkoutError} plans={displayPricingPlans}
+    selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} language={language} t={t} bonusEndsAt={rechargeBonusEndsAt} />;
 
   return <div id="top" className="app-shell">
     <div className="noise" />
@@ -1742,7 +1830,7 @@ export function HomePage({ pricingLanguage }) {
             <div className="balance-label">{t('currentBalance')} <span>{t('allModelsShared')}</span></div>
             <div className="balance-amount">{balance === null ? <strong className="balance-login">{t('loginToSync')}</strong> : <><strong>{formatLedgerAmount(balance)}</strong><span>{t('availableBalance')}</span></>}</div>
             <div className="rate-highlight"><span>{t('actualBilling')}</span><strong>{t('perModelRates')}</strong><small>{t('officialPriceBilling')}</small></div>
-            <button className="button button-blue full-width" onClick={() => startRecharge(selectedPricingPlan)} disabled={paymentLoading || checkoutLoading || checkoutError || !selectedPricingPlan}>{paymentLoading ? t('creatingOrder') : selectedPricingPlan ? t(language === 'en' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(selectedPricingPlan.payAmount ?? getPlanPaymentAmount(selectedPricingPlan.amount, language)) }) : language === 'en' ? 'Recharge unavailable' : '暂不可充值'} <Icon name="arrow" size={16} /></button>
+            <button className="button button-blue full-width" onClick={() => startRecharge(selectedPricingPlan)} disabled={paymentLoading || rechargeLoading || checkoutError || !selectedPricingPlan}>{paymentLoading ? t('creatingOrder') : selectedPricingPlan ? t(language === 'en' ? 'rechargeUsdAmount' : 'rechargeAmount', { amount: formatAmount(selectedPricingPlan.payAmount ?? getPlanPaymentAmount(selectedPricingPlan.amount, language)) }) : language === 'en' ? 'Recharge unavailable' : '暂不可充值'} <Icon name="arrow" size={16} /></button>
           </div>
           <UsageExamples models={homepageModels} t={t} />
         </div>
@@ -1754,7 +1842,9 @@ export function HomePage({ pricingLanguage }) {
     <SiteFooter home={!pricing} language={language} />
 
     {showAccount && <AccountPanel user={session.user} balance={balance} usageSummary={usageSummary} usageModels={usageModels} usageRecords={usageRecords} usageLoading={usageLoading} usageError={usageError} language={language} onAffiliate={() => { setShowAccount(false); openAffiliate(); }} onOrders={openPaymentOrders} onClose={() => setShowAccount(false)} onRefresh={loadUsage} onRecharge={openPaywall} onConfig={() => { setShowAccount(false); openGenerator(); }} onLogout={logout} t={t} />}
-    {showPaywall && <PaywallPanel checkoutLoading={checkoutLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} onClose={() => setShowPaywall(false)} language={language} t={t} />}
+    {showPaywall && <PaywallPanel checkoutLoading={rechargeLoading} checkoutError={checkoutError} plans={displayPricingPlans} selectedPlanId={selectedPlanId} paymentLoading={paymentLoading} onRecharge={startRecharge} onClose={() => setShowPaywall(false)} language={language} t={t} bonusEndsAt={rechargeBonusEndsAt} />}
+    {stripeCheckout && stripeCheckout.token === session.token && <WalletStripeCheckout checkout={stripeCheckout.details} language={language} onClose={() => setStripeCheckout(null)}
+      onCheck={() => { setStripeCheckout(null); return openPaymentOrders(); }} />}
     {showPaymentOrders && <PaymentOrdersPanel orders={paymentOrders} error={paymentOrdersError} language={language} loading={paymentOrdersLoading} cancellingId={paymentOrderCancellingId} onClose={() => setShowPaymentOrders(false)} onRefresh={loadPaymentOrders} onCancel={cancelUserPaymentOrder} t={t} />}
 
     {showAffiliate && <AffiliatePanel detail={affiliateDetail} error={affiliateError} language={language} loading={affiliateLoading} transferring={affiliateTransferLoading} onClose={() => setShowAffiliate(false)} onCopyCode={(code) => copyAffiliateValue(code, 'affiliateCodeCopied')} onCopyLink={(link) => copyAffiliateValue(link, 'affiliateLinkCopied')} onRefresh={loadAffiliate} onTransfer={transferAffiliateBalance} t={t} />}
@@ -1809,6 +1899,8 @@ export function HomePage({ pricingLanguage }) {
 }
 
 async function mount() {
+  const cleanPath = stripStripeReturnParameters(new URL(window.location.href));
+  if (cleanPath) window.history.replaceState(null, '', cleanPath);
   const path = window.location.pathname;
   let page;
   if (path === '/blog' || path.startsWith('/blog/')) {

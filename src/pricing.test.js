@@ -8,6 +8,8 @@ import {
   getHomepagePromotionState,
   getModelCampaignState,
   getNextModelCampaignBoundaryDelay,
+  getPublicRechargeBonusPercent,
+  getRechargeBonusEndsAt,
   pricingPlans,
 } from './pricing.js';
 import * as pricingHelpers from './pricing.js';
@@ -145,7 +147,7 @@ test('campaign pricing preserves localized currency displays', () => {
 
 test('exposes public CNY payment examples without inventing an authenticated wallet quote', () => {
   assert.deepEqual(pricingPlans.map(({ id, amount }) => [id, amount]), [
-    ['trial', 3],
+    ['trial', 9.9],
     ['standard', 15],
     ['regular', 30],
     ['heavy', 90],
@@ -166,6 +168,40 @@ const checkout = {
     ],
   }],
 };
+
+test('public pricing badges require a valid server-advertised promotion', () => {
+  assert.equal(getPublicRechargeBonusPercent({ recharge_bonus_percent: 10 }), 10);
+  assert.equal(getPublicRechargeBonusPercent({ recharge_bonus_percent: 0 }), 0);
+  assert.equal(getPublicRechargeBonusPercent({ recharge_bonus_percent: '10' }), 0);
+  assert.equal(getPublicRechargeBonusPercent(), 0);
+});
+
+test('public recharge bonus expires at midnight Beijing time, including stale settings responses', () => {
+  const settings = { recharge_bonus_percent: 10, recharge_bonus_ends_at: '2027-01-04T00:00:00+08:00' };
+  const boundary = Date.parse('2027-01-03T16:00:00Z');
+  assert.equal(getRechargeBonusEndsAt(settings), boundary);
+  assert.equal(getRechargeBonusEndsAt({ recharge_bonus_ends_at: 'invalid' }), null);
+  assert.equal(getPublicRechargeBonusPercent(settings, boundary - 1), 10);
+  assert.equal(getPublicRechargeBonusPercent(settings, boundary), 0);
+  assert.equal(getPublicRechargeBonusPercent(settings, boundary + 1), 0);
+});
+
+test('recharge badges follow the applicable server bonus tier without recalculating wallet credit', () => {
+  const activeCheckout = {
+    ...checkout,
+    balance_usd_to_cny_rate: 6.5,
+    recharge_bonus_mode: 'bonus',
+    recharge_bonus_tiers: [{ min_amount: 0, bonus_percent: 10 }, { min_amount: 2.5, bonus_percent: 15 }],
+  };
+  const [cny] = getCheckoutRechargePlans(activeCheckout, 'zh');
+  const [usd] = getCheckoutRechargePlans(activeCheckout, 'en');
+  assert.equal(cny.bonusPercent, 10);
+  assert.equal(cny.creditedBalance, 32);
+  assert.equal(usd.bonusPercent, 15);
+  assert.equal(getCheckoutRechargePlans({ ...activeCheckout, recharge_bonus_mode: 'discount' }, 'zh')[0].bonusPercent, 0);
+  assert.equal(getCheckoutRechargePlans({ ...activeCheckout, recharge_bonus_tiers: [] }, 'zh')[0].bonusPercent, 0);
+  assert.equal(getCheckoutRechargePlans({ ...activeCheckout, recharge_bonus_tiers: [{ min_amount: 0, bonus_percent: 10 }, { min_amount: 2, bonus_percent: 0 }] }, 'zh')[0].bonusPercent, 0);
+});
 
 test('authenticated recharge uses exact server prices, fees, balance and descriptions', () => {
   const [usd] = getCheckoutRechargePlans(checkout, 'en');

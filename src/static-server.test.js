@@ -127,12 +127,21 @@ test('production static server serves model pages and preserves missing-resource
     assert.match(font.headers.get('cache-control'), /immutable/);
   });
 
+  await t.test('payment result strips provider query credentials before serving the order page', async () => {
+    const result = `http://127.0.0.1:${port}/payment/result`;
+    const callback = await fetch(`${result}?order_id=42&payment_intent_client_secret=placeholder&redirect_status=succeeded`, { redirect: 'manual' });
+    assert.equal(callback.status, 303);
+    assert.equal(callback.headers.get('location'), '/payment/result?order_id=42');
+    assert.equal(callback.headers.get('cache-control'), 'no-store');
+    assert.equal(callback.headers.get('referrer-policy'), 'no-referrer');
+  });
+
   for (const path of ['/', '/api-docs', '/comfyui', '/hypit', '/payment/result', '/blog', '/blog/', '/blog/one-balance-model-routing', '/blog/gpt-image-2-6-guide', '/model/deepseek-v4-1-flash-1017/', '/model/claude-opus-5-5/', '/model/gpt-image-2-6/', '/en/model/deepseek-v4-1-flash-1017/', '/en/model/claude-opus-5-5/', '/en/model/gpt-image-2-6/']) {
     await t.test(`${path} serves the React app shell`, async () => {
       const response = await fetch(`http://127.0.0.1:${port}${path}`);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
-      assert.equal(response.headers.get('cache-control'), 'no-cache');
+      assert.equal(response.headers.get('cache-control'), path === '/payment/result' ? 'no-store' : 'no-cache');
       if (path.startsWith('/model/') || path.startsWith('/en/model/')) {
         const html = await response.text();
         assert.match(html, /<meta name="robots" content="index,follow/);

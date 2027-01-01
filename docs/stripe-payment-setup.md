@@ -49,13 +49,9 @@ https://<公开 API 域名>/api/v1/payment/webhook/stripe
 
 英文结账逻辑现在只选择可用的 `stripe`；如果 Stripe 未启用，会明确提示配置缺失，不会回退到支付宝。中文逻辑保持 `easypay -> alipay -> alipay_direct` 的原有优先级。
 
-Stripe 创建订单后返回 `client_secret`，前端会打开 Sub2API 原生 `/payment/stripe` 页面。若原生支付页面不在 API 同域部署，请在构建官网时设置：
+发布官网前先升级 Sub2API。创建钱包充值订单时，Sub2API 会复核实付金额和钱包到账额，并返回本单 Stripe 实例的公开密钥。官网在当前页面加载 Stripe Payment Element，付款凭据只保留在该付款窗口的内存里。Stripe 完成认证跳转后，官网会清理返回链接中的付款参数，并打开登录用户的订单列表查账。
 
-```powershell
-$env:VITE_SUB2API_STRIPE_PAYMENT_URL = "https://<Sub2API-前台域名>"
-```
-
-该变量只需要填写站点根地址，前端会自动追加 `/payment/stripe?order_id=...&client_secret=...`。不要把 Stripe Secret Key 放在这里。
+启用限时充值赠金前，确认所有支付服务实例已升级为支持截止时间的版本。`node scripts/prepare-recharge-promotion.mjs --apply <管理员 HTTPS 域名> <备份文件.json>` 会先保存并回读截止时间，再启用赠金阶梯。管理员 API Key 通过 `SUB2API_ADMIN_API_KEY` 提供。
 
 ## 验证清单
 

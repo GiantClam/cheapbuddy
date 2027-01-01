@@ -30,7 +30,7 @@ const sources = [
     api.js auth-registration.js chat-api.js chat-entry.js creation-entry.js customer-session.js home-offers.css i18n.js
     key-groups.js launch-notice.css main-customer.js main.jsx models.js payment.js paywall.css
     platform-config.js pricing.js PricingPage.jsx pricing-page.css public-copy.js public-page.js site-layout.css styles.css
-    subscription-entry.js usage.js
+    stripe-payment.js subscription-entry.js usage.js WalletStripeCheckout.jsx wallet-stripe-checkout.css
     fonts/dm-mono-400.woff2 fonts/dm-mono-500.woff2 fonts/manrope-latin.woff2
     home/gemini-banner.webp home/network.webp home/sale-banner.webp
   `),

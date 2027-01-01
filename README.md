@@ -248,7 +248,6 @@ H3 支持三种生成方式：无素材时为 text-to-video；使用 `first_fram
 $env:VITE_API_BASE_URL = "https://console.cheapbuddy.cc/api/v1"
 $env:VITE_WORKBUDDY_BASE_URL = "https://api.cheapbuddy.cc/v1"
 $env:VITE_CHEAPBUDDY_SHARED_GROUP_ID = "99" # 示例 ID；替换为用户有权绑定的实际 composite 分组 ID
-$env:VITE_SUB2API_STRIPE_PAYMENT_URL = "https://console.cheapbuddy.cc"
 ```
 
 管理功能与用户接入分开授权；实际管理域名、内部地址及凭据不写入公开客户端配置。管理员文档中的 API 路径与示意 ID 不属于用户配置。`VITE_API_BASE_URL` 必须是浏览器可访问的 HTTPS 用户 API 地址，不能使用服务间私有地址。
@@ -264,7 +263,7 @@ $env:VITE_TURNSTILE_REQUIRED = "true"
 
 服务端校验由 Sub2API 执行，`turnstile.required: true` 已写入本地部署配置；请在 Sub2API 管理后台的 Turnstile 设置中填写 Site Key 和 Secret Key，并在 Cloudflare Turnstile 中把官网域名加入允许的 Hostname。Secret Key 只保存在后端，不能写入前端环境变量或代码。
 
-充值支持多通道：中文界面优先选择 `easypay`（用于 z-pay.cn 通道），再回退到 `alipay` / `alipay_direct`；英文界面只选择已启用的 `stripe`，并按 Stripe provider 的 `currency`（推荐 `USD`）创建订单。支付供应商必须先在 Sub2API 后台配置并启用；未配置时页面会明确提示，不会创建假订单。Stripe 创建订单后由前端打开 Sub2API 原生 `/payment/stripe` 页面，支付回调、验签和幂等入账全部由 Sub2API 负责。完整配置见 [`docs/stripe-payment-setup.md`](./docs/stripe-payment-setup.md)。
+充值支持多通道：中文界面优先选择 `easypay`（用于 z-pay.cn 通道），再回退到 `alipay` / `alipay_direct`；英文界面只选择已启用的 `stripe`，并按 Stripe provider 的 `currency`（推荐 `USD`）创建订单。支付供应商必须先在 Sub2API 后台配置并启用；未配置时页面会明确提示，不会创建假订单。Stripe 收银台嵌入 CheapBuddy 充值页，支付回调、验签和幂等入账由 Sub2API 负责。完整配置见 [`docs/stripe-payment-setup.md`](./docs/stripe-payment-setup.md)。
 
 前端不会保存上游模型密钥；下载配置时只使用当前 Sub2API 用户 API Key。
 

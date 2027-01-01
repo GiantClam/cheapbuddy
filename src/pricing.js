@@ -101,11 +101,9 @@ export const pricingPlans = [
     id: 'trial',
     name: '体验包',
     nameKey: 'planTrial',
-    amount: 3,
+    amount: 9.9,
     description: '先试一轮，再决定长期使用',
     descriptionKey: 'planTrialDescription',
-    tag: '¥3 起',
-    tagKey: 'planTrialTag',
   },
   {
     id: 'standard',
@@ -150,6 +148,18 @@ export const pricingPlans = [
   },
 ];
 
+export function getRechargeBonusEndsAt(settings) {
+  const endsAt = Date.parse(settings?.recharge_bonus_ends_at);
+  return Number.isFinite(endsAt) ? endsAt : null;
+}
+
+export function getPublicRechargeBonusPercent(settings, now = Date.now()) {
+  const percent = settings?.recharge_bonus_percent;
+  const endsAt = getRechargeBonusEndsAt(settings);
+  if (endsAt !== null && now >= endsAt) return 0;
+  return Number.isFinite(percent) && percent > 0 && percent <= 1000 ? percent : 0;
+}
+
 export const defaultPricingPlan = pricingPlans.find((plan) => plan.featured) || pricingPlans[0];
 
 export function getModelRetailPricing(model) {
@@ -160,6 +170,19 @@ export function getModelRetailPricing(model) {
     output: scaleMoneyText(model.output, model.priceMultiplier),
     priceUnit: scaleMoneyText(model.priceUnit, model.priceMultiplier),
   };
+}
+
+function getRechargeBonusPercent(checkout, option) {
+  if (checkout.recharge_bonus_mode !== 'bonus' || !Array.isArray(checkout.recharge_bonus_tiers)) return 0;
+  const rate = checkout.balance_usd_to_cny_rate;
+  const amount = option.currency === 'CNY' && Number.isFinite(rate) && rate > 0 ? option.amount / rate : option.amount;
+  let matched;
+  for (const tier of checkout.recharge_bonus_tiers) {
+    if (Number.isFinite(tier?.min_amount) && tier.min_amount >= 0 && tier.min_amount <= amount + 1e-9 &&
+      Number.isFinite(tier.bonus_percent) && tier.bonus_percent >= 0 && tier.bonus_percent <= 1000 &&
+      (!matched || tier.min_amount > matched.min_amount)) matched = tier;
+  }
+  return matched?.bonus_percent ?? 0;
 }
 
 export function getCheckoutRechargePlans(checkout, language) {
@@ -178,7 +201,7 @@ export function getCheckoutRechargePlans(checkout, language) {
     return [{
       id: tier.id, name: tier.name, description: tier.description, featured: Boolean(tier.featured),
       amount: option.amount, payAmount: option.pay_amount, creditedBalance: option.credited_balance,
-      paymentCurrency: currency, paymentType,
+      paymentCurrency: currency, paymentType, bonusPercent: getRechargeBonusPercent(checkout, option),
     }];
   });
 }

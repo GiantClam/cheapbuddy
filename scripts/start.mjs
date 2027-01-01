@@ -7,6 +7,7 @@ import { studioRoute } from '../create/server/route.mjs';
 import { handleChat } from '../chat/middleware.mjs';
 import { newYearCampaign } from '../new-year/server.mjs';
 import { handleDirectApi } from '../chat/direct.mjs';
+import { stripStripeReturnParameters } from '../src/payment.js';
 
 const root = resolve('dist');
 // Fail before traffic switches if upstreams or media tooling are missing.
@@ -83,6 +84,16 @@ const server = createServer(async (request, response) => {
   if (await handleChat(request, response)) return;
   if (await handleDirectApi(request, response)) return;
   const requestUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+  if (requestUrl.pathname === '/payment/result') {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    const cleanPath = stripStripeReturnParameters(requestUrl);
+    if (cleanPath) {
+      response.writeHead(303, { Location: cleanPath });
+      response.end();
+      return;
+    }
+  }
   if (requestUrl.pathname.startsWith('/create/api/')) return studio(request, response);
 
   if (requestUrl.pathname.startsWith('/api/')) {

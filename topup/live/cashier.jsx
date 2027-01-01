@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { subscriptionPayments as api } from '../../src/api.js';
+import { confirmStripePayment, mountStripePaymentElement } from '../../src/stripe-payment.js';
 import { Icon } from '../ui.jsx';
 import { alipayEntry, formatMoney, matchesCheckout } from './catalog.js';
 import { lang, t, url } from './ui.jsx';
@@ -14,49 +15,34 @@ function StripePayment({ data, order, onCheck, setSubmitting, busy }) {
   const started = step !== 'idle' && step !== 'unavailable';
   useEffect(() => {
     if (!started) return;
-    let mounted = true;
-    let element;
-    async function load() {
-      const { loadStripe } = await import('@stripe/stripe-js/pure');
-      if (!mounted) return;
-      const stripe = await loadStripe(data.stripe_publishable_key, { locale: lang === 'zh' ? 'zh' : 'en' });
-      if (!mounted) return;
-      if (!stripe) throw new Error('Stripe unavailable');
-      const elements = stripe.elements({
-        clientSecret: data.client_secret,
-        appearance: { theme: 'night', variables: { colorPrimary: '#47f6ac', colorBackground: '#102235', borderRadius: '10px' } },
-      });
-      form.current = { stripe, elements };
-      element = elements.create('payment', { layout: 'tabs' });
-      element.on('ready', () => { if (mounted) setStep('ready'); });
-      element.on('loaderror', () => { if (mounted) setStep('unavailable'); });
-      element.mount(container.current);
-    }
-    load().catch(() => { if (mounted) setStep('unavailable'); });
-    return () => { mounted = false; form.current = null; element?.destroy(); };
+    const destroy = mountStripePaymentElement(container.current, {
+      publishableKey: data.stripe_publishable_key,
+      clientSecret: data.client_secret,
+      language: lang,
+      onReady(paymentForm) {
+        form.current = paymentForm;
+        setStep('ready');
+      },
+      onLoadError: () => setStep('unavailable'),
+    });
+    return () => { form.current = null; destroy(); };
   }, [started, data]);
 
   async function submit(e) {
     e.preventDefault();
     if (busy || !form.current || step !== 'ready' || locked.current || Date.now() >= Date.parse(order.expires_at)) return;
-    const { stripe, elements } = form.current;
     setAlert('');
     locked.current = true;
     setSubmitting(true);
     setStep('paying');
-    try {
-      const result = await stripe.confirmPayment({
-        elements, confirmParams: { return_url: location.origin + url('orders', { id: order.id }) },
-        redirect: 'if_required',
-      });
-      if (result.error?.type === 'validation_error') {
-        locked.current = false;
-        setStep('ready');
-        setAlert(t('请检查付款信息。', 'Check the payment details.'));
-        return;
-      }
-    } catch { /* The payment may already have reached Stripe. Always reconcile first. */ }
-    finally { setSubmitting(false); }
+    const result = await confirmStripePayment(form.current, location.origin + url('orders', { id: order.id }));
+    setSubmitting(false);
+    if (result === 'retry') {
+      locked.current = false;
+      setStep('ready');
+      setAlert(t('请检查付款信息。', 'Check the payment details.'));
+      return;
+    }
     if (!form.current) return;
     setStep('verifying');
     onCheck();

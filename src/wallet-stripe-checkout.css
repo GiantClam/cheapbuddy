@@ -1,0 +1,5 @@
+.wallet-stripe-modal { width: min(520px, 100%); }
+.wallet-stripe-body { margin-top: 20px; }
+.wallet-stripe-body, .wallet-stripe-form { display: grid; gap: 14px; }
+.wallet-stripe-body p { margin: 0; font-size: 13px; line-height: 1.5; }
+.wallet-stripe-modal button:disabled { cursor: not-allowed; opacity: .55; }

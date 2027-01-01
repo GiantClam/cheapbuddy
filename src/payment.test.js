@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPaymentCurrency, getPlanPaymentAmount, getRechargeLedgerAmount, hasPaymentCurrency, selectPaymentType } from './payment.js';
+import { formatLedgerAmount, formatPaymentAmount, formatPaymentOrderAmount, getPaymentCurrency, getPlanPaymentAmount, getRechargeLedgerAmount, hasPaymentCurrency, matchesRechargeOrderQuote, selectPaymentType, stripStripeReturnParameters } from './payment.js';
 
 test('neither storefront falls back to WeChat Pay when the expected channel is unavailable', () => {
   const unsupported = { wxpay: {}, wxpay_direct: {}, wechat_pay: {}, wechat: {} };
@@ -62,4 +62,23 @@ test('quoted USD credit is never converted again, while unquoted CNY examples ar
   assert.equal(getRechargeLedgerAmount({ amount: 65 }), 10);
   assert.equal(getRechargeLedgerAmount({ amount: 15 }), 15 / 6.5);
   assert.equal(getRechargeLedgerAmount({ amount: 65, creditedBalance: 0 }), 0);
+});
+
+test('checkout renders a payment entry only for the confirmed charge, currency, method and wallet credit', () => {
+  const quote = { payAmount: 1.52, creditedBalance: 1.67538461, paymentCurrency: 'USD', paymentType: 'stripe' };
+  const order = { pay_amount: 1.52, amount: 1.67538461, currency: 'USD', payment_type: 'stripe' };
+  assert.equal(matchesRechargeOrderQuote(order, quote), true);
+  assert.equal(matchesRechargeOrderQuote({ ...order, amount: 1.52307692 }, quote), false);
+  assert.equal(matchesRechargeOrderQuote({ ...order, currency: 'CNY' }, quote), false);
+  assert.equal(matchesRechargeOrderQuote({ ...order, pay_amount: 1.53 }, quote), false);
+  assert.equal(matchesRechargeOrderQuote({ ...order, payment_type: 'alipay' }, quote), false);
+  assert.equal(matchesRechargeOrderQuote({ ...order, currency: 'CNY', payment_type: 'alipay' },
+    { ...quote, paymentCurrency: 'CNY', paymentType: 'alipay_direct' }), true);
+});
+
+test('Stripe return strips provider query credentials while keeping the order reference', () => {
+  const url = new URL('https://cheapbuddy.test/payment/result?order_id=42&payment_intent_client_secret=placeholder&payment_intent=placeholder&redirect_status=succeeded');
+  assert.equal(stripStripeReturnParameters(url), '/payment/result?order_id=42');
+  assert.equal(stripStripeReturnParameters(url), '');
+  assert.equal(stripStripeReturnParameters(new URL('https://cheapbuddy.test/?client_secret=placeholder')), '');
 });

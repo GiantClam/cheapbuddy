@@ -272,24 +272,24 @@ test('storefront, offline demo and home page have separate business entry points
     }
   }
 
-  function checkGraph(entry, forbidden, visited = new Set()) {
+  function checkGraph(entry, forbidden, includeDynamic, visited = new Set()) {
     assert.ok(entry, 'Missing application chunk');
     if (visited.has(entry)) return;
     visited.add(entry);
     for (const id of entry.moduleIds) {
       assert.ok(!forbidden.some(path => id === local(path) || id.startsWith(local(path) + '/')), 'Unexpected dependency: ' + id);
     }
-    for (const name of [...entry.imports, ...entry.dynamicImports]) {
-      checkGraph(chunks.find(file => file.fileName === name), forbidden, visited);
+    for (const name of entry.imports.concat(includeDynamic ? entry.dynamicImports : [])) {
+      checkGraph(chunks.find(file => file.fileName === name), forbidden, includeDynamic, visited);
     }
   }
   // Vite may inline shared entry chunks into several HTML files without a facadeModuleId.
-  function checkPage(path, forbidden) {
+  function checkPage(path, forbidden, includeDynamic = true) {
     const html = output.find(file => file.type === 'asset' && file.fileName === path);
     assert.ok(html, 'Missing page ' + path);
     const scripts = [...String(html.source).matchAll(/<script[^>]* src="\/([^"]+\.js)"/g)];
     assert.ok(scripts.length, 'Missing entry script for ' + path);
-    for (const [, name] of scripts) checkGraph(chunks.find(file => file.fileName === name), forbidden);
+    for (const [, name] of scripts) checkGraph(chunks.find(file => file.fileName === name), forbidden, includeDynamic);
   }
   for (const path of ['topup/demo/index.html', 'topup/demo/pro/index.html', 'topup/demo/checkout/index.html']) {
     checkPage(path, ['src', 'topup/live', 'node_modules/@stripe', 'node_modules/qrcode.react']);
@@ -299,5 +299,6 @@ test('storefront, offline demo and home page have separate business entry points
       'src/main.jsx', 'topup/demo', 'topup/simulation.js', 'topup/plans.js', 'topup/account.js', 'topup/checkout.jsx',
     ]);
   }
-  checkPage('index.html', ['topup', 'node_modules/@stripe']);
+  checkPage('index.html', ['topup']);
+  checkPage('index.html', ['node_modules/@stripe'], false);
 });

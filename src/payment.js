@@ -60,6 +60,23 @@ export function getRechargeLedgerAmount(plan) {
   return Number(plan.amount || 0) / USD_TO_CNY_RATE;
 }
 
+export function matchesRechargeOrderQuote(order, quote) {
+  const paymentType = quote?.paymentType === PAYMENT_TYPES.ALIPAY_DIRECT ? PAYMENT_TYPES.ALIPAY : quote?.paymentType;
+  return Boolean(order && quote && order.pay_amount === quote.payAmount && order.amount === quote.creditedBalance &&
+    order.currency === quote.paymentCurrency && order.payment_type === paymentType);
+}
+
+export function stripStripeReturnParameters(url) {
+  if (url.pathname !== '/payment/result') return '';
+  let changed = false;
+  for (const key of ['client_secret', 'payment_intent_client_secret', 'payment_intent', 'redirect_status']) {
+    if (!url.searchParams.has(key)) continue;
+    url.searchParams.delete(key);
+    changed = true;
+  }
+  return changed ? url.pathname + url.search + url.hash : '';
+}
+
 export function isStripePaymentType(method) {
   return method === PAYMENT_TYPES.STRIPE;
 }
