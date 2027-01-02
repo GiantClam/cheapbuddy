@@ -49,15 +49,28 @@ func configuration() (membership.Config, error) {
 		cfg.MediaUsesProvisionKey = true
 	}
 	raw := os.Getenv("MEMBERSHIP_PARTNERS_JSON")
-	if raw == "" {
-		return cfg, nil
+	if raw != "" {
+		d := json.NewDecoder(strings.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&cfg.Partners) != nil || d.Decode(new(any)) != io.EOF || len(cfg.Partners) == 0 || cfg.Environment == "" || cfg.Railway && cfg.Environment != os.Getenv("RAILWAY_ENVIRONMENT_NAME") {
+			return membership.Config{}, errors.New("invalid partner configuration or deployment environment")
+		}
+		cfg.AdminKey = os.Getenv("MEMBERSHIP_PROVISION_ADMIN_KEY")
 	}
-	d := json.NewDecoder(strings.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&cfg.Partners) != nil || d.Decode(new(any)) != io.EOF || len(cfg.Partners) == 0 || cfg.Environment == "" || cfg.Railway && cfg.Environment != os.Getenv("RAILWAY_ENVIRONMENT_NAME") {
-		return membership.Config{}, errors.New("invalid partner configuration or deployment environment")
+	if override, set := os.LookupEnv("MEMBERSHIP_ONESAGENT_ALLOW_ALL_ACCOUNTS"); set {
+		if override != "true" && override != "false" {
+			return membership.Config{}, errors.New("invalid Onesagent full admission override")
+		}
+		for i := range cfg.Partners {
+			if cfg.Partners[i].Name == "onesagent" {
+				cfg.Partners[i].AllowAllAccounts = override == "true"
+				return cfg, nil
+			}
+		}
+		if override == "true" {
+			return membership.Config{}, errors.New("Onesagent full admission requires an Onesagent partner configuration")
+		}
 	}
-	cfg.AdminKey = os.Getenv("MEMBERSHIP_PROVISION_ADMIN_KEY")
 	return cfg, nil
 }
 func main() {

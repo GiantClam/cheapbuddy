@@ -12,27 +12,35 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
-const maxDays = 36500
+const (
+	maxDays                 = 36500
+	onesagentAccountPattern = `^onesagent:free:account_[0-9a-f]{32}$`
+	legacyOnesagentPilotOne = "onesagent:free:cb_pilot_01"
+	legacyOnesagentPilotTwo = "onesagent:free:cb_pilot_02"
+)
 
 var identifier = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
 var reasonCode = regexp.MustCompile("^[A-Z][A-Z0-9_]{0,95}$")
 var partnerID = regexp.MustCompile("^[A-Za-z0-9_.:-]{1,180}$")
+var onesagentAccountID = regexp.MustCompile(onesagentAccountPattern)
 
 type partnerRequestID struct{}
 
 type Partner struct {
-	Name          string           `json:"name"`
-	Token         string           `json:"token"`
-	Allowed       []string         `json:"allowed"`
-	Groups        map[string]int64 `json:"groups"`
-	AutoCreate    bool             `json:"auto_create"`
-	ManagedKeys   bool             `json:"managed_keys"`
-	PaidTermBasis string           `json:"paid_term_basis"`
-	Access        PartnerAccess    `json:"access"`
+	Name             string           `json:"name"`
+	Token            string           `json:"token"`
+	Allowed          []string         `json:"allowed"`
+	AllowAllAccounts bool             `json:"allow_all_accounts,omitempty"`
+	Groups           map[string]int64 `json:"groups"`
+	AutoCreate       bool             `json:"auto_create"`
+	ManagedKeys      bool             `json:"managed_keys"`
+	PaidTermBasis    string           `json:"paid_term_basis"`
+	Access           PartnerAccess    `json:"access"`
 }
 type Config struct {
 	Sub2APIURL, AdminKey, MediaToken, MediaAdminKey string
@@ -70,6 +78,14 @@ type server struct {
 var limits = map[string]float64{"free": 2, "standard": 5, "pro": 10}
 var errConfigError = errors.New("invalid membership configuration")
 
+func (p Partner) allowsAllOnesagentAccounts() bool {
+	return p.Name == "onesagent" && p.AllowAllAccounts
+}
+
+func (p Partner) admitsAccount(id string) bool {
+	return (p.allowsAllOnesagentAccounts() && onesagentAccountID.MatchString(id)) || slices.Contains(p.Allowed, id)
+}
+
 func validPartners(env string, ps []Partner) error {
 	if !identifier.MatchString(env) {
 		return errConfigError
@@ -80,7 +96,13 @@ func validPartners(env string, ps []Partner) error {
 		if p.PaidTermBasis != "" && p.PaidTermBasis != "activation" && p.PaidTermBasis != "contract" {
 			return errConfigError
 		}
-		if !identifier.MatchString(p.Name) || len(p.Token) < 32 || seen[p.Name] || seen[p.Token] || len(p.Allowed) == 0 || len(p.Groups) != 3 {
+		if !identifier.MatchString(p.Name) || len(p.Token) < 32 || seen[p.Name] || seen[p.Token] || len(p.Groups) != 3 {
+			return errConfigError
+		}
+		if p.AllowAllAccounts && !p.allowsAllOnesagentAccounts() || len(p.Allowed) == 0 && !p.AllowAllAccounts {
+			return errConfigError
+		}
+		if env == "production" && (p.Name != "onesagent" || p.AllowAllAccounts && (!p.AutoCreate || !p.ManagedKeys)) {
 			return errConfigError
 		}
 		seen[p.Name] = true
@@ -90,7 +112,7 @@ func validPartners(env string, ps []Partner) error {
 			if !partnerID.MatchString(id) || allowed[id] {
 				return errConfigError
 			}
-			if env == "production" && (p.Name != "onesagent" || (id != "onesagent:free:cb_pilot_01" && id != "onesagent:free:cb_pilot_02")) {
+			if env == "production" && id != legacyOnesagentPilotOne && id != legacyOnesagentPilotTwo && !onesagentAccountID.MatchString(id) {
 				return errConfigError
 			}
 			allowed[id] = true

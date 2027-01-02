@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// Filter before paging so out-of-scope rows cannot delay legitimate jobs.
+const duePartnerScope = `environment=$1 AND partner=$2
+	AND (external_id=ANY($3) OR ($4 AND external_id COLLATE "C" ~ $5))`
 
 // RunPartnerJobs only maintains current Free terms and confirmed schedules.
 // It never invents a paid renewal or issues a wallet credit.
@@ -37,7 +40,8 @@ func (s *server) nextWake(ctx context.Context) time.Duration {
 	for _, p := range s.cfg.Partners {
 		var due *time.Time
 		if err := s.cfg.Pool.QueryRow(ctx, `SELECT min(due_at) FROM cheapbuddy_integration.partner_bindings
-		WHERE environment=$1 AND partner=$2 AND external_id=ANY($3)`, s.cfg.Environment, p.Name, p.Allowed).Scan(&due); err != nil || due == nil {
+		WHERE due_at IS NOT NULL AND `+duePartnerScope,
+			s.cfg.Environment, p.Name, p.Allowed, p.allowsAllOnesagentAccounts(), onesagentAccountPattern).Scan(&due); err != nil || due == nil {
 			continue
 		}
 		if d := due.Sub(s.now()); d < delay {
@@ -49,57 +53,78 @@ func (s *server) nextWake(ctx context.Context) time.Duration {
 	}
 	return delay
 }
+
+type duePartnerBinding struct {
+	ID, ExternalID string
+	DueAt          time.Time
+}
+
 func (s *server) runDue(ctx context.Context) error {
+	const batchSize = 100
+	cutoff := s.now()
 	var first error
 	for _, p := range s.cfg.Partners {
-		rows, err := s.cfg.Pool.Query(ctx, `SELECT external_id FROM cheapbuddy_integration.partner_bindings
-   WHERE environment=$1 AND partner=$2 AND external_id=ANY($3) AND due_at<=$4 ORDER BY due_at LIMIT 100`, s.cfg.Environment, p.Name, p.Allowed, s.now())
-		if err != nil {
-			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if !slices.Contains(p.Allowed, id) {
-				continue
+		var cursorAt *time.Time
+		var cursorID string
+		for {
+			rows, err := s.cfg.Pool.Query(ctx, `SELECT id,external_id,due_at FROM cheapbuddy_integration.partner_bindings
+				WHERE `+duePartnerScope+` AND due_at<=$6
+				AND ($7::timestamptz IS NULL OR (due_at,id)>($7,$8::text))
+				ORDER BY due_at,id LIMIT $9`, s.cfg.Environment, p.Name, p.Allowed, p.allowsAllOnesagentAccounts(),
+				onesagentAccountPattern, cutoff, cursorAt, cursorID, batchSize)
+			if err != nil {
+				return err
 			}
-			op, cancel := context.WithTimeout(ctx, 25*time.Second)
-			in := partnerInput{partner: p, external: id}
-			err = s.withAccount(op, in, func(db *pgx.Conn) error {
-				j := journal{db: db, in: in}
-				if err := j.load(op, s.cfg.Environment); err != nil {
-					return err
-				}
-				if j.data.Disabled || j.uid == 0 {
-					return nil
-				}
-				e := j.data.InProgress
-				if e == nil {
-					e = j.data.Scheduled
-				}
-				if e != nil && e.Version == j.data.Latest && !j.data.dispatchTime(*e).After(s.now()) {
-					j.in.action = "subscription"
-					j.in.key = e.ID
-					j.in.event = *e
-					if err := db.QueryRow(op, `SELECT digest FROM cheapbuddy_integration.partner_receipts WHERE binding_id=$1 AND action='subscription' AND idem=$2 AND version=$3`, j.id, e.ID, e.Version).Scan(&j.in.digest); err != nil {
-						return err
-					}
-					if err := j.open(op, s.cfg.Environment); err != nil {
-						return err
-					}
-					return s.syncEvent(ctxID(op, j.result.Request), &j)
-				}
-				return s.renewFree(op, &j)
-			})
-			cancel()
-			if err != nil && err != errBusy && first == nil {
-				first = err
+			bindings, err := pgx.CollectRows(rows, pgx.RowToStructByPos[duePartnerBinding])
+			if err != nil {
+				return err
 			}
+			for _, binding := range bindings {
+				if err := s.runDueBinding(ctx, p, binding); err != nil && err != errBusy && first == nil {
+					first = err
+				}
+			}
+			if len(bindings) < batchSize {
+				break
+			}
+			// Advance even if the oldest jobs are locked or keep failing.
+			last := bindings[len(bindings)-1]
+			cursorAt, cursorID = &last.DueAt, last.ID
 		}
 	}
 	return first
+}
+
+func (s *server) runDueBinding(ctx context.Context, p Partner, binding duePartnerBinding) error {
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	in := partnerInput{partner: p, id: binding.ID, external: binding.ExternalID}
+	return s.withAccount(ctx, in, func(db *pgx.Conn) error {
+		j := journal{db: db, in: in}
+		if err := j.load(ctx, s.cfg.Environment); err != nil {
+			return err
+		}
+		if j.data.Disabled || j.uid == 0 {
+			return nil
+		}
+		e := j.data.InProgress
+		if e == nil {
+			e = j.data.Scheduled
+		}
+		if e != nil && e.Version == j.data.Latest && !j.data.dispatchTime(*e).After(s.now()) {
+			j.in.action = "subscription"
+			j.in.key = e.ID
+			j.in.event = *e
+			if err := db.QueryRow(ctx, `SELECT digest FROM cheapbuddy_integration.partner_receipts WHERE binding_id=$1 AND action='subscription' AND idem=$2 AND version=$3`, j.id, e.ID, e.Version).Scan(&j.in.digest); err != nil {
+				return err
+			}
+			if err := j.open(ctx, s.cfg.Environment); err != nil {
+				return err
+			}
+			return s.syncEvent(ctxID(ctx, j.result.Request), &j)
+		}
+		return s.renewFree(ctx, &j)
+	})
 }
 
 func (s *server) renewFree(ctx context.Context, j *journal) error {

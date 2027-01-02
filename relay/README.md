@@ -137,6 +137,21 @@ existing permitted models. The GPT `0.1` group ratio and its model
 restriction belong to the configured Sub2API group; Relay forwards the
 customer key and model unchanged and does not select or invent a group ID.
 
+## Onesagent account admission
+
+Set `MEMBERSHIP_ONESAGENT_ALLOW_ALL_ACCOUNTS=true` to admit verified Onesagent
+accounts with an external ID of `onesagent:free:account_<id>`, where `<id>` is
+32 lowercase hexadecimal characters. This override preserves the configured
+`allowed` list for returning to pilot scope. The equivalent partner JSON
+setting is `allow_all_accounts: true`.
+
+Deploy Sub2API with `SUB2API_MANAGED_PARTNER_KEYS_ALLOW_PROVISIONED_ACCOUNTS=true`
+before enabling membership admission. The signer uses the existing private
+listener and confirms native user and group ownership before issuing keys.
+Production continues to require the partner token and Cloudflare Access.
+The 30-day Free allowance, wallet pricing, and the separate pilot overage
+and NewAPI media settings keep their existing values.
+
 ## Public behavior
 
 ```text

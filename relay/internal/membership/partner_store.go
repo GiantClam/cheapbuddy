@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,9 +51,6 @@ func (s *server) process(ctx context.Context, i partnerInput) (int, reply, error
 			return 0, reply{}, err
 		}
 	}
-	if !slices.Contains(i.partner.Allowed, i.external) {
-		return 0, reply{}, errForbidden
-	}
 	var j journal
 	err := s.withAccount(ctx, i, func(c *pgx.Conn) error {
 		j = journal{db: c, in: i, external: i.external}
@@ -97,6 +93,9 @@ func (s *server) process(ctx context.Context, i partnerInput) (int, reply, error
 // Session locks span committed checkpoints. Never return a locked or
 // uncertain connection to the pool, including on timeout or cancellation.
 func (s *server) withAccount(ctx context.Context, i partnerInput, run func(*pgx.Conn) error) error {
+	if !i.partner.admitsAccount(i.external) {
+		return errForbidden
+	}
 	c, err := s.cfg.Pool.Acquire(ctx)
 	if err != nil {
 		return err

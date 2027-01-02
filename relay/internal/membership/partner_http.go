@@ -225,7 +225,7 @@ func parsePartner(r *http.Request, p Partner) (partnerInput, error) {
 				return i, errInvalid
 			}
 		}
-		if !slices.Contains(p.Allowed, i.external) {
+		if !p.admitsAccount(i.external) {
 			return i, errForbidden
 		}
 	case "groups":

@@ -38,8 +38,15 @@ func TestManagedPartnerCanStopBeforeAnyKeyIsIssued(t *testing.T) {
 }
 
 func TestManagedPartnerKeysLifecycle(t *testing.T) {
+	t.Run("exact", func(t *testing.T) { testManagedPartnerKeysLifecycle(t, pilotOne, false) })
+	t.Run("full nonpilot", func(t *testing.T) { testManagedPartnerKeysLifecycle(t, ordinaryAccount, true) })
+}
+
+func testManagedPartnerKeysLifecycle(t *testing.T, externalID string, allowAll bool) {
+	t.Helper()
 	x := partnerSetup(t)
 	x.s.cfg.Partners[0].ManagedKeys = true
+	x.s.cfg.Partners[0].AllowAllAccounts = allowAll
 	privateToken := strings.Repeat("t", 48)
 	x.s.cfg.ManagedKeysToken = privateToken
 
@@ -54,7 +61,14 @@ func TestManagedPartnerKeysLifecycle(t *testing.T) {
 		defer mu.Unlock()
 		switch r.URL.Path {
 		case fmt.Sprintf("/api/v1/admin/users/%d", x.f.user):
-			data := map[string]any{"id": x.f.user, "notes": "cb-" + opened, "status": "active", "role": "user"}
+			var id string
+			if err := x.s.cfg.Pool.QueryRow(r.Context(), `SELECT id FROM cheapbuddy_integration.partner_bindings
+				WHERE environment=$1 AND partner=$2 AND external_id=$3`,
+				x.s.cfg.Environment, "onesagent", externalID).Scan(&id); err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			data := map[string]any{"id": x.f.user, "notes": "cb-" + id, "status": "active", "role": "user"}
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
 		case "/v1/managed-partner-key":
 			var op managedKeyOperation
@@ -113,17 +127,22 @@ func TestManagedPartnerKeysLifecycle(t *testing.T) {
 		}
 		return got
 	}
-	start := strings.TrimSuffix(userOne, "}") + `,"email":"managed@example.test"}`
-	pending := send(http.MethodPost, "/v1/users", "open-managed", start, false, managedKeyCandidates{}, 202)
-	mu.Lock()
-	opened = pending.ID
-	mu.Unlock()
-	// A pending registration can opt into managed credentials without changing
-	// the recorded registration body or re-creating the user.
-	managed := send(http.MethodPost, "/v1/users", "open-managed", start, true, managedKeyCandidates{}, 201)
-	if !managed.Managed || managed.ID != opened || managed.ManagedUserID != x.f.user || x.f.provisions != 1 {
-		t.Fatal("managed ownership was not established on the original account")
+	start := fmt.Sprintf(`{"external_user_id":%q,"verified":true,"email":"managed@example.invalid"}`, externalID)
+	var pendingID string
+	if !allowAll {
+		// A pending registration can opt into managed credentials without changing
+		// the recorded registration body or re-creating the user.
+		pendingID = send(http.MethodPost, "/v1/users", "open-managed", start, false, managedKeyCandidates{}, 202).ID
 	}
+	managed := send(http.MethodPost, "/v1/users", "open-managed", start, true, managedKeyCandidates{}, 201)
+	replayed := send(http.MethodPost, "/v1/users", "open-managed", start, true, managedKeyCandidates{}, 201)
+	if !managed.Managed || managed.ID == "" || replayed.ID != managed.ID || pendingID != "" && managed.ID != pendingID ||
+		managed.ManagedUserID != x.f.user || x.f.provisions != 1 {
+		t.Fatal("managed ownership was not established exactly once")
+	}
+	mu.Lock()
+	opened = managed.ID
+	mu.Unlock()
 	noEmail := send(http.MethodPost, "/v1/users", "other-managed", userTwo, true, managedKeyCandidates{}, 202)
 	if noEmail.Managed || noEmail.ManagedUserID != 0 {
 		t.Fatal("a verified email alone or an unprovisioned account must not expose native ownership")
