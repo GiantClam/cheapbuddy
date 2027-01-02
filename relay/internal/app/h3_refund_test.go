@@ -58,7 +58,7 @@ func TestH3ReserveIntentPrecedesWalletCall(t *testing.T) {
 			}))
 			defer srv.Close()
 			s := &Server{Config: config.Config{Sub2APIURL: srv.URL, Sub2APITimeout: time.Second}, Upstream: upstream.New(time.Second)}
-			err := s.prepareH3Reservation(context.Background(), f, store.MediaRequest{RequestID: "reserve1", CheapBuddyUserID: 40, APIKeyID: 46, Model: "MiniMax-H3", ReservationAmount: 30800})
+			err := s.prepareMediaReservation(context.Background(), f, store.MediaRequest{RequestID: "reserve1", CheapBuddyUserID: 40, APIKeyID: 46, Model: "MiniMax-H3", ReservationAmount: 30800})
 			if (err != nil) != (status != http.StatusOK) {
 				t.Fatalf("reserve err=%v", err)
 			}
@@ -137,7 +137,7 @@ func TestH3ReleaseAcknowledgementAndCAS(t *testing.T) {
 			}))
 			defer srv.Close()
 			s := &Server{Config: config.Config{Sub2APIURL: srv.URL, Sub2APITimeout: time.Second}, Upstream: upstream.New(time.Second)}
-			err := s.releaseH3Request(context.Background(), f, "reject1", "confirmed rejection")
+			err := s.releaseMediaRequest(context.Background(), f, "reject1", "confirmed rejection")
 			if (err != nil) != tc.wantErr || f.request.BillingStatus != tc.want || calls != tc.calls {
 				t.Fatalf("err=%v state=%s calls=%d", err, f.request.BillingStatus, calls)
 			}

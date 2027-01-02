@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cheapbuddy/relay/internal/config"
+	"github.com/cheapbuddy/relay/internal/store"
 	"github.com/cheapbuddy/relay/internal/upstream"
 )
 
@@ -214,14 +215,15 @@ func TestH3PreparedReservationReachesBillingRPC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := server.reserve(ctx, upstream.Identity{UserID: 1, APIKeyID: 1}, "test", amount); err != nil {
+		ledgerRequest := store.MediaRequest{RequestID: "test", CheapBuddyUserID: 1, APIKeyID: 1, ReservationAmount: amount}
+		if _, err := server.mediaLedger(ctx, "reserve", ledgerRequest); err != nil {
 			t.Fatal(err)
 		}
 		reserved := <-captured
 		if reserved.amount != 30800 || !strings.HasSuffix(reserved.operation, "/reserve") {
 			t.Fatalf("billing RPC amount=%d operation=%s", reserved.amount, reserved.operation)
 		}
-		if err := server.release(ctx, upstream.Identity{UserID: 1, APIKeyID: 1}, "test", amount); err != nil {
+		if _, err := server.mediaLedger(ctx, "release", ledgerRequest); err != nil {
 			t.Fatal(err)
 		}
 		released := <-captured

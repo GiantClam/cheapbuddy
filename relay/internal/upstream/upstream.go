@@ -21,8 +21,9 @@ type Client struct {
 }
 
 type Identity struct {
-	UserID   int64 `json:"user_id"`
-	APIKeyID int64 `json:"api_key_id"`
+	UserID                   int64 `json:"user_id"`
+	APIKeyID                 int64 `json:"api_key_id"`
+	SubscriptionCycleEnabled bool  `json:"subscription_cycle_enabled,omitempty"`
 }
 
 type ShadowIdentity struct {
@@ -43,23 +44,39 @@ func New(timeout time.Duration) *Client {
 }
 
 func (c *Client) ResolveIdentity(ctx context.Context, baseURL, serviceToken, apiKey, requestID string) (Identity, error) {
-	var payload struct {
-		UserID   int64 `json:"user_id"`
-		APIKeyID int64 `json:"api_key_id"`
-	}
+	var payload Identity
 	if err := c.postJSON(ctx, baseURL+"/api/internal/cheapbuddy/identity", serviceToken, map[string]string{"api_key": apiKey}, requestID, &payload); err != nil {
 		return Identity{}, err
 	}
 	if payload.UserID <= 0 || payload.APIKeyID <= 0 {
 		return Identity{}, fmt.Errorf("invalid identity response")
 	}
-	return Identity{UserID: payload.UserID, APIKeyID: payload.APIKeyID}, nil
+	return payload, nil
 }
 
 func (c *Client) Billing(ctx context.Context, baseURL, serviceToken, operation, requestID string, payload any) (map[string]any, error) {
-	var response map[string]any
-	err := c.postJSON(ctx, baseURL+"/api/internal/cheapbuddy/billing/"+url.PathEscape(operation), serviceToken, payload, requestID, &response)
-	return response, err
+	return c.internalPost(ctx, baseURL+"/api/internal/cheapbuddy/billing/"+url.PathEscape(operation), serviceToken, requestID, payload)
+}
+
+func (c *Client) SubscriptionBilling(ctx context.Context, baseURL, serviceToken, operation, requestID string, payload any) (map[string]any, error) {
+	return c.internalPost(ctx, baseURL+"/api/internal/cheapbuddy/subscription-billing/"+url.PathEscape(operation), serviceToken, requestID, payload)
+}
+
+func (c *Client) MediaDecision(ctx context.Context, baseURL, serviceToken, requestID string, identity Identity, model, path string) (string, error) {
+	payload := struct {
+		Identity
+		Model string `json:"model"`
+		Path  string `json:"path"`
+	}{identity, model, path}
+	response, err := c.internalPost(ctx, baseURL+"/internal/membership/media-decision", serviceToken, requestID, payload)
+	mode, _ := response["billing_mode"].(string)
+	return mode, err
+}
+
+func (c *Client) internalPost(ctx context.Context, endpoint, token, requestID string, payload any) (map[string]any, error) {
+	client := *c.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return (&Client{HTTP: &client}).rawPostJSON(ctx, endpoint, token, payload, requestID)
 }
 
 func (c *Client) ProvisionShadowIdentity(ctx context.Context, baseURL, adminToken, userPath, loginPath string, userID int64, verifiedModels []string, requestID string) (ShadowIdentity, error) {

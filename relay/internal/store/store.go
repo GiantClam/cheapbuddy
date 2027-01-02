@@ -30,6 +30,7 @@ type MediaRequest struct {
 	NewAPIRequestID   string
 	ReservationID     string
 	ReservationAmount int64
+	BillingMode       MediaBillingMode
 	BillingStatus     string
 	FinalQuota        int64
 	NativeBillID      string
@@ -37,6 +38,13 @@ type MediaRequest struct {
 	LastError         string
 	CreatedAt         time.Time
 }
+
+type MediaBillingMode string
+
+const (
+	MediaBillingWallet             MediaBillingMode = "wallet"
+	MediaBillingSubscriptionNewAPI MediaBillingMode = "subscription_newapi"
+)
 
 type MediaUsageStat struct {
 	Model       string
@@ -98,6 +106,8 @@ var migrations = []string{
 	 CREATE UNIQUE INDEX IF NOT EXISTS media_requests_provider_task_idx
 	   ON cheapbuddy_integration.media_requests (provider_task_id)
 	   WHERE provider_task_id IS NOT NULL;`,
+	onesagentMigration,
+	partnerMigration,
 }
 
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
@@ -113,40 +123,59 @@ func (s *Store) Close() { s.Pool.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.Pool.Ping(ctx) }
 
 func (s *Store) Migrate(ctx context.Context) error {
-	for index, sql := range migrations {
-		version := index + 1
-		var existing int
-		err := s.Pool.QueryRow(ctx, `SELECT version FROM cheapbuddy_integration.schema_migrations WHERE version=$1`, version).Scan(&existing)
-		if err == nil {
-			continue
+	// Relay and membership may boot together, even before the schema exists.
+	// Keep the version checks and DDL on the connection that holds the lock.
+	return pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cheapbuddy_integration.schema_migrations', 0))`); err != nil {
+			return fmt.Errorf("lock migrations: %w", err)
 		}
-		if err != pgx.ErrNoRows && version != 1 {
-			return fmt.Errorf("read migration %d: %w", version, err)
+		var initialized bool
+		if err := tx.QueryRow(ctx, `SELECT to_regclass('cheapbuddy_integration.schema_migrations') IS NOT NULL`).Scan(&initialized); err != nil {
+			return fmt.Errorf("check migrations: %w", err)
 		}
-		if version == 1 {
-			if _, err := s.Pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS cheapbuddy_integration; CREATE TABLE IF NOT EXISTS cheapbuddy_integration.schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-				return fmt.Errorf("prepare migrations: %w", err)
+		for index, sql := range migrations {
+			version := index + 1
+			var applied bool
+			if initialized {
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cheapbuddy_integration.schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
+					return fmt.Errorf("read migration %d: %w", version, err)
+				}
 			}
-			if err := s.Pool.QueryRow(ctx, `SELECT version FROM cheapbuddy_integration.schema_migrations WHERE version=$1`, version).Scan(&existing); err == nil {
+			if sql == onesagentMigration {
+				if err := ensureOnesagentSchema(ctx, tx); err != nil {
+					return fmt.Errorf("check managed account schema: %w", err)
+				}
+			} else if !applied {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return fmt.Errorf("apply migration %d: %w", version, err)
+				}
+			}
+			if applied {
 				continue
 			}
+			if _, err := tx.Exec(ctx, `INSERT INTO cheapbuddy_integration.schema_migrations(version) VALUES($1)`, version); err != nil {
+				return fmt.Errorf("record migration %d: %w", version, err)
+			}
 		}
-		tx, err := s.Pool.Begin(ctx)
+		// This column is shared by Relay versions built with different sets of
+		// membership migrations. Check its name under the same migration lock.
+		var hasBillingMode bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_attribute
+		 WHERE attrelid='cheapbuddy_integration.media_requests'::regclass
+		   AND attname='billing_mode' AND NOT attisdropped)`).Scan(&hasBillingMode); err != nil {
+			return fmt.Errorf("check media billing mode: %w", err)
+		}
+		if hasBillingMode {
+			return nil
+		}
+		_, err := tx.Exec(ctx, `ALTER TABLE cheapbuddy_integration.media_requests
+		 ADD COLUMN billing_mode text NOT NULL DEFAULT 'wallet'
+		 CHECK (billing_mode IN ('wallet','subscription_newapi'))`)
 		if err != nil {
-			return err
+			return fmt.Errorf("add media billing mode: %w", err)
 		}
-		if _, err = tx.Exec(ctx, sql); err == nil {
-			_, err = tx.Exec(ctx, `INSERT INTO cheapbuddy_integration.schema_migrations(version) VALUES($1)`, version)
-		}
-		if err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("apply migration %d: %w", version, err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (s *Store) FindMapping(ctx context.Context, userID int64) (Mapping, bool, error) {
@@ -185,13 +214,13 @@ func (s *Store) FindMediaRequest(ctx context.Context, requestID string) (MediaRe
 }
 
 func (s *Store) CreateMediaRequest(ctx context.Context, request MediaRequest) (bool, error) {
-	command, err := s.Pool.Exec(ctx, `INSERT INTO cheapbuddy_integration.media_requests (request_id, idempotency_key, request_hash, model, cheapbuddy_user_id, api_key_id, reservation_id, reservation_amount, billing_status)
-	 VALUES($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,'reserved') ON CONFLICT DO NOTHING`, request.RequestID, request.IdempotencyKey, request.RequestHash, request.Model, request.CheapBuddyUserID, request.APIKeyID, request.ReservationID, request.ReservationAmount)
+	command, err := s.Pool.Exec(ctx, `INSERT INTO cheapbuddy_integration.media_requests (request_id, idempotency_key, request_hash, model, cheapbuddy_user_id, api_key_id, reservation_id, reservation_amount, billing_mode, billing_status)
+	 VALUES($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,COALESCE(NULLIF($9,''),'wallet'),'reserved') ON CONFLICT DO NOTHING`, request.RequestID, request.IdempotencyKey, request.RequestHash, request.Model, request.CheapBuddyUserID, request.APIKeyID, request.ReservationID, request.ReservationAmount, request.BillingMode)
 	return command.RowsAffected() == 1, err
 }
 
 func (s *Store) AttachNativeTask(ctx context.Context, requestID, taskID string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET native_task_id=$2, billing_status='submitted', updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released','capture_pending','release_pending')`, requestID, taskID)
+	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET native_task_id=$2, billing_status='submitted', updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released','settlement_exception','capture_pending','release_pending')`, requestID, taskID)
 	return err
 }
 
@@ -201,7 +230,7 @@ func (s *Store) AttachProviderTask(ctx context.Context, requestID, taskID string
 }
 
 func (s *Store) AttachNewAPIRequestID(ctx context.Context, requestID, newAPIRequestID string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET newapi_request_id=$2, billing_status='submitted', updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released','capture_pending','release_pending')`, requestID, newAPIRequestID)
+	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET newapi_request_id=$2, billing_status='submitted', updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released','settlement_exception','capture_pending','release_pending')`, requestID, newAPIRequestID)
 	return err
 }
 
@@ -220,12 +249,12 @@ func (s *Store) DecideMediaBilling(ctx context.Context, requestID, status string
 }
 
 func (s *Store) MarkBilling(ctx context.Context, requestID, status string, finalQuota int64, billID, ledgerID, lastError string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=COALESCE(NULLIF($3,0), final_quota), native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), ledger_transaction_id=COALESCE(NULLIF($5,''), ledger_transaction_id), last_error=NULLIF($6,''), updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released') AND (billing_status NOT IN ('capture_pending','release_pending') OR (billing_status='capture_pending' AND $2 IN ('capture_pending','settled')) OR (billing_status='release_pending' AND $2 IN ('release_pending','released')))`, requestID, status, finalQuota, billID, ledgerID, lastError)
+	_, err := s.Pool.Exec(ctx, `UPDATE cheapbuddy_integration.media_requests SET billing_status=$2, final_quota=COALESCE(NULLIF($3,0), final_quota), native_bill_id=COALESCE(NULLIF($4,''), native_bill_id), ledger_transaction_id=COALESCE(NULLIF($5,''), ledger_transaction_id), last_error=NULLIF($6,''), updated_at=now() WHERE request_id=$1 AND billing_status NOT IN ('settled','released','settlement_exception') AND (billing_status NOT IN ('capture_pending','release_pending') OR (billing_status='capture_pending' AND $2 IN ('capture_pending','settled')) OR (billing_status='release_pending' AND $2 IN ('release_pending','released')))`, requestID, status, finalQuota, billID, ledgerID, lastError)
 	return err
 }
 
 func (s *Store) PendingRequests(ctx context.Context, limit int) ([]MediaRequest, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests WHERE billing_status IN ('reserved','submitted','pending_reconciliation','capture_pending','release_pending') ORDER BY updated_at ASC LIMIT $1`, limit)
+	rows, err := s.Pool.Query(ctx, `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_mode, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests WHERE billing_status IN ('reserved','submitted','pending_reconciliation','capture_pending','release_pending') ORDER BY updated_at ASC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +262,7 @@ func (s *Store) PendingRequests(ctx context.Context, limit int) ([]MediaRequest,
 	result := []MediaRequest{}
 	for rows.Next() {
 		var request MediaRequest
-		if err := rows.Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt); err != nil {
+		if err := rows.Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingMode, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, request)
@@ -273,9 +302,9 @@ func (s *Store) MediaUsageByUser(ctx context.Context, userID int64, start, end t
 }
 
 func (s *Store) findMedia(ctx context.Context, clause string, args ...any) (MediaRequest, bool, error) {
-	query := `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests ` + clause
+	query := `SELECT request_id, COALESCE(idempotency_key,''), COALESCE(request_hash,''), model, cheapbuddy_user_id, api_key_id, COALESCE(native_task_id,''), COALESCE(provider_task_id,''), COALESCE(newapi_request_id,''), reservation_id, reservation_amount, billing_mode, billing_status, COALESCE(final_quota,0), COALESCE(native_bill_id,''), COALESCE(ledger_transaction_id,''), COALESCE(last_error,''), created_at FROM cheapbuddy_integration.media_requests ` + clause
 	var request MediaRequest
-	err := s.Pool.QueryRow(ctx, query, args...).Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt)
+	err := s.Pool.QueryRow(ctx, query, args...).Scan(&request.RequestID, &request.IdempotencyKey, &request.RequestHash, &request.Model, &request.CheapBuddyUserID, &request.APIKeyID, &request.NativeTaskID, &request.ProviderTaskID, &request.NewAPIRequestID, &request.ReservationID, &request.ReservationAmount, &request.BillingMode, &request.BillingStatus, &request.FinalQuota, &request.NativeBillID, &request.LedgerTransaction, &request.LastError, &request.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return MediaRequest{}, false, nil
 	}

@@ -322,6 +322,9 @@ func (h mediaPermissionsCacheHook) ProcessPipelineHook(next redis.ProcessPipelin
 }
 func (h mediaPermissionsCacheHook) ProcessHook(_ redis.ProcessHook) redis.ProcessHook {
 	return func(_ context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "set" {
+			return nil
+		}
 		value := `{"user_id":1,"api_key_id":6}`
 		if strings.HasPrefix(cmd.Args()[1].(string), "relay:mapping:") {
 			value = h.mapping

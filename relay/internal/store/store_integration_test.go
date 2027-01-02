@@ -28,6 +28,40 @@ func integrationStore(t *testing.T) *Store {
 	return s
 }
 
+func TestConcurrentStartupMigrations(t *testing.T) {
+	url := os.Getenv("RELAY_STORE_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("isolated PostgreSQL not configured")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	results := make(chan error, 8)
+	for range cap(results) {
+		go func() { results <- s.Migrate(ctx) }()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	var count int
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM cheapbuddy_integration.schema_migrations WHERE version BETWEEN 1 AND $1", len(migrations)).Scan(&count); err != nil || count != len(migrations) {
+		t.Fatalf("versions=%d, err=%v", count, err)
+	}
+	// A legacy installation may already have a sixth migration record.
+	// A matching version count does not prove the managed tables exist.
+	if _, err := s.Pool.Exec(ctx, `SELECT a.external_id, g.native_receipt
+ FROM cheapbuddy_integration.onesagent_accounts a
+ JOIN cheapbuddy_integration.onesagent_grants g ON a.id=g.account_id LIMIT 0`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testMediaRequest(t *testing.T, s *Store) MediaRequest {
 	t.Helper()
 	id := fmt.Sprintf("relay-store-test-%d", time.Now().UnixNano())

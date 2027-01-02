@@ -16,6 +16,10 @@ func (s *Server) authorizeMediaModel(w http.ResponseWriter, r *http.Request, mod
 	if !s.Config.EnforceMediaModelPermissions {
 		return true
 	}
+	return s.checkCustomerMediaModel(w, r, model, apiKey, requestID)
+}
+
+func (s *Server) checkCustomerMediaModel(w http.ResponseWriter, r *http.Request, model, apiKey, requestID string) bool {
 	allowedModels, status, err := s.customerMediaPermissions(r, apiKey, requestID, []string{model})
 	if err != nil {
 		writeMediaModelCatalogError(w, status)
@@ -35,7 +39,7 @@ func (s *Server) customerMediaPermissions(r *http.Request, apiKey, requestID str
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.Config.Sub2APITimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.Config.Sub2APIURL, "/")+"/api/internal/cheapbuddy/media-model-permissions", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.Config.BillingBaseURL(), "/")+"/api/internal/cheapbuddy/media-model-permissions", bytes.NewReader(body))
 	if err != nil {
 		return nil, http.StatusBadGateway, err
 	}
@@ -46,7 +50,8 @@ func (s *Server) customerMediaPermissions(r *http.Request, apiKey, requestID str
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	response, err := (&http.Client{Transport: transport}).Do(request)
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, http.StatusBadGateway, fmt.Errorf("media permission lookup unavailable")
 	}

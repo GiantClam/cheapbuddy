@@ -15,8 +15,11 @@ All values below are Railway secrets/configuration, never frontend variables:
 | `DATABASE_URL` | Relay-owned PostgreSQL schema connection. |
 | `REDIS_URL` | Relay Redis ACL/prefix connection. |
 | `SUB2API_INTERNAL_URL` | Railway-private Sub2API base URL. |
+| `RELAY_SUB2API_BILLING_INTERNAL_URL` | Private Sub2API listener for identity, model permissions, and credit operations. These calls use `SUB2API_INTERNAL_URL` when this is empty. |
+| `RELAY_SUBSCRIPTION_MEDIA_BILLING_ENABLED` | Defaults to `false`. Requires the private credit listener and membership media decision service. |
+| `MEMBERSHIP_SUBSCRIPTION_NEWAPI_MEDIA_ENABLED` | Defaults to `false`. Enables membership to approve NewAPI media for supported models on eligible subscription windows. |
 | `NEWAPI_INTERNAL_URL` | Railway-private NewAPI base URL. |
-| `SUB2API_RELAY_SERVICE_TOKEN` | Sub2API private identity/wallet bridge credential. |
+| `SUB2API_RELAY_SERVICE_TOKEN` | Sub2API private identity and credit bridge credential. |
 | `NEWAPI_ADMIN_TOKEN` | Server-only NewAPI admin credential. |
 | `RELAY_TOKEN_ENCRYPTION_KEY` | Encrypts stored NewAPI shadow tokens. |
 | `RELAY_INTERNAL_ADMIN_TOKEN` | Restricts internal targeted cache purge. |
@@ -68,6 +71,34 @@ Hidden verified models still require an exact group allowlist ID to remain
 callable.
 The switch does not change task ownership checks, polling, downloads or media
 uploads. Leave it unset or `false` to preserve legacy media access.
+
+Set `RELAY_SUB2API_BILLING_INTERNAL_URL` to migrate identity and model permission
+lookups, wallet reserve, capture, and release, including pending requests.
+Retries continue to use the configured listener.
+
+The opt-in membership contract is
+`POST /internal/membership/media-decision`, authenticated with
+`RELAY_MEMBERSHIP_MEDIA_TOKEN`. Relay sends `user_id`, `api_key_id`, `model`,
+and `path` after authenticating the key and checking the existing membership
+group guard. A JSON response with
+`billing_mode` equal to `wallet`, `native`, or `subscription_newapi`
+selects the route. `native` uses the existing Sub2API subscription image route.
+Plan keys (HTTP `202` from the group guard) can discover
+`gpt-image-2.6` for `/v1/images/generations` and `MiniMax-H3` for
+`/v1/videos` when the exact Sub2API ACL and membership decision permit them.
+Relay uses the catalog for the approved upstream and rejects wallet pricing
+and wallet submission for plan keys.
+
+Subscription NewAPI requests use
+`/api/internal/cheapbuddy/subscription-billing/{reserve,capture,release}` on
+the credit listener with the Sub2API service bearer. Reserve adds `model` to
+the wallet request fields. Relay expects a JSON `billing_request_id` on
+successful operations. Sub2API should use `request_id` to make retries
+idempotent and match capture or release to the original hold, including
+release after an uncertain reserve. Upgrade every Relay reconciler before
+enabling admissions. To roll back admissions, turn off the flag and keep the
+private listener and upgraded reconcilers running until pending requests
+settle. Relay uses the stored billing mode and original user and key IDs.
 
 `RELAY_MEDIA_CAPABILITIES_BY_MODEL` maps verified model IDs to explicit media
 capabilities, for example

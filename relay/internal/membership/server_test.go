@@ -1,7 +1,6 @@
 package membership
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,25 +8,12 @@ import (
 	"testing"
 )
 
-const tierRoute = "/internal/membership/accounts/account-1/tiers/standard"
-
 func fixture(t *testing.T, upstream http.HandlerFunc) http.Handler {
 	t.Helper()
-	bindings := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/internal/cheapbuddy-membership/bindings/account-1" || r.Header.Get("Authorization") != "Bearer binding-token" {
-			t.Errorf("unexpected binding lookup: %s", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		fmt.Fprint(w, `{"account_id":"account-1","user_id":42,"binding_version":"version-1","verified_email":"member@example.com"}`)
-	}))
-	t.Cleanup(bindings.Close)
 	provider := httptest.NewServer(upstream)
 	t.Cleanup(provider.Close)
 	h, err := New(Config{
-		Sub2APIURL: provider.URL, BindingURL: bindings.URL, BindingToken: "binding-token",
-		PartnerToken: "partner-token", MediaToken: "media-token", OperationsToken: "operations-token",
-		AdminKey: "subscription-key", MediaAdminKey: "key-list-key", ProvisionAdminKey: "account-key",
+		Sub2APIURL: provider.URL, MediaToken: "media-token", MediaAdminKey: "key-list-key",
 		StandardGroupID: 11, ProGroupID: 12,
 	})
 	if err != nil {
@@ -49,75 +35,7 @@ func membershipRequest(h http.Handler, method, path, token, version, key, body s
 }
 
 func success(w http.ResponseWriter, data string) {
-	fmt.Fprint(w, `{"code":0,"data":`+data+`}`)
-}
-
-const standardGroup = `{"id":11,"platform":"composite","subscription_type":"subscription","status":"active","monthly_limit_usd":5,"rate_multiplier":1,"model_allowlist":{"enabled":true,"models":["gpt-text","claude-text"]}}`
-const standardSub = `{"id":7,"user_id":42,"group_id":11,"status":"active","starts_at":"2025-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z","user":{"email":"secret@example.com"},"notes":"private"}`
-
-func TestWriteRejectsUntrustedIdentityOrParameters(t *testing.T) {
-	h := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
-		t.Error("untrusted request reached Sub2API")
-		w.WriteHeader(500)
-	})
-	for _, row := range []struct {
-		path, token, version, key, body string
-		status                          int
-	}{
-		{tierRoute + "/assign", "model-key", "version-1", "", `{"days":30}`, 401},
-		{tierRoute + "/assign", "partner-token", "old-version", "", `{"days":30}`, 409},
-		{tierRoute + "/assign", "partner-token", "version-1", "", `{"days":30,"user_id":99}`, 400},
-		{tierRoute + "/assign", "partner-token", "version-1", "", `{"days":0}`, 400},
-		{tierRoute + "/extend", "partner-token", "version-1", "", `{"days":30,"subscription_id":7}`, 400},
-		{tierRoute + "/revoke", "partner-token", "version-1", "", `{"subscription_id":7}`, 401},
-		{strings.Replace(tierRoute, "standard", "wallet", 1) + "/assign", "partner-token", "version-1", "", `{"days":30}`, 404},
-	} {
-		w := membershipRequest(h, "POST", row.path, row.token, row.version, row.key, row.body)
-		if w.Code != row.status {
-			t.Errorf("%s: status %d, want %d: %s", row.path, w.Code, row.status, w.Body)
-		}
-	}
-}
-
-func TestExtendChecksOwnershipAndReadsBackNativeState(t *testing.T) {
-	writes := 0
-	other := false
-	h := fixture(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-api-key") != "subscription-key" {
-			t.Error("subscription access used the wrong credential")
-		}
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/admin/groups/11":
-			success(w, standardGroup)
-		case "GET /api/v1/admin/subscriptions/7":
-			if other {
-				success(w, strings.Replace(standardSub, `"user_id":42`, `"user_id":99`, 1))
-				return
-			}
-			success(w, standardSub)
-		case "POST /api/v1/admin/subscriptions/7/extend":
-			writes++
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["days"] != float64(2) || r.Header.Get("Idempotency-Key") != "fixed-renewal-key" {
-				t.Errorf("unexpected native request: %v (%v)", body, err)
-			}
-			success(w, `{"id":7}`)
-		case "GET /api/v1/admin/subscriptions/7/progress":
-			success(w, `{"id":7,"monthly":{"limit_usd":5,"used_usd":1}}`)
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(500)
-		}
-	})
-	w := membershipRequest(h, "POST", tierRoute+"/extend", "partner-token", "version-1", "fixed-renewal-key", `{"days":2,"subscription_id":7}`)
-	if w.Code != 200 || writes != 1 || !strings.Contains(w.Body.String(), `"monthly_limit_usd":5`) || !strings.Contains(w.Body.String(), `"used_usd":1`) || strings.Contains(w.Body.String(), "secret@example.com") || strings.Contains(w.Body.String(), "private") {
-		t.Fatalf("bad extend result: %d %s (writes %d)", w.Code, w.Body, writes)
-	}
-	other = true
-	w = membershipRequest(h, "POST", tierRoute+"/extend", "partner-token", "version-1", "fixed-renewal-key", `{"days":2,"subscription_id":7}`)
-	if w.Code != 403 || writes != 1 {
-		t.Fatalf("cross-user extend: %d %s (writes %d)", w.Code, w.Body, writes)
-	}
+	_, _ = fmt.Fprint(w, `{"code":0,"data":`+data+`}`)
 }
 
 func TestMediaVerdictUsesExactNativeKeyAndSeparateCredential(t *testing.T) {
@@ -146,55 +64,85 @@ func TestMediaVerdictUsesExactNativeKeyAndSeparateCredential(t *testing.T) {
 	}
 }
 
-func TestAssignRejectsMisconfiguredGroupBeforeWrite(t *testing.T) {
-	validGroup := false
-	activeSubscription := false
-	writes := 0
-	h := fixture(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/admin/groups/11":
-			if !validGroup {
-				success(w, strings.Replace(standardGroup, `"enabled":true`, `"enabled":false`, 1))
-				return
-			}
-			success(w, standardGroup)
-		case "GET /api/v1/admin/users/42/subscriptions":
-			if activeSubscription {
-				success(w, `[`+standardSub+`]`)
-				return
-			}
-			success(w, `[]`)
-		case "GET /api/v1/admin/subscriptions":
-			success(w, `{"page":1,"pages":0,"total":0,"items":[]}`)
-		case "POST /api/v1/admin/subscriptions/assign":
-			writes++
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 3 || body["user_id"] != float64(42) || body["group_id"] != float64(11) || body["validity_days"] != float64(30) {
-				t.Errorf("incorrect assignment: %#v (%v)", body, err)
-			}
-			success(w, `{"id":7}`)
-		case "GET /api/v1/admin/subscriptions/7":
-			success(w, standardSub)
-		case "GET /api/v1/admin/subscriptions/7/progress":
-			success(w, `{"id":7}`)
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(500)
-		}
+func TestMediaDecisionKeepsSubscriptionAndWalletSeparate(t *testing.T) {
+	h := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		success(w, `{"page":1,"pages":1,"items":[{"id":100,"user_id":42,"group_id":4},{"id":101,"user_id":42,"group_id":12}]}`)
 	})
-	w := membershipRequest(h, "POST", tierRoute+"/assign", "partner-token", "version-1", "", `{"days":30}`)
-	if w.Code != http.StatusServiceUnavailable || writes != 0 {
-		t.Fatalf("misconfigured group wrote to Sub2API: %d %s", w.Code, w.Body)
+	for _, tc := range []struct {
+		body, contains string
+		code           int
+	}{
+		{`{"user_id":42,"api_key_id":100,"model":"MiniMax-H3","path":"/v1/videos"}`, `"billing_mode":"wallet"`, http.StatusOK},
+		{`{"user_id":42,"api_key_id":101,"model":"MiniMax-H3","path":"/v1/videos"}`, "MEMBERSHIP_TEXT_ONLY", http.StatusForbidden},
+	} {
+		w := membershipRequest(h, "POST", "/internal/membership/media-decision", "media-token", "", "", tc.body)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.contains) {
+			t.Fatalf("decision code=%d body=%s", w.Code, w.Body)
+		}
 	}
-	validGroup = true
-	activeSubscription = true
-	w = membershipRequest(h, "POST", tierRoute+"/assign", "partner-token", "version-1", "", `{"days":30}`)
-	if w.Code != http.StatusConflict || writes != 0 {
-		t.Fatalf("assign would extend an existing active card: %d %s", w.Code, w.Body)
+	s := &server{}
+	w := httptest.NewRecorder()
+	s.writeSubscriptionMediaDecision(w, "gpt-image-2.6", "/v1/images/generations", false)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"billing_mode":"native"`) {
+		t.Fatalf("native decision code=%d body=%s", w.Code, w.Body)
 	}
-	activeSubscription = false
-	w = membershipRequest(h, "POST", tierRoute+"/assign", "partner-token", "version-1", "", `{"days":30}`)
-	if w.Code != http.StatusOK || writes != 1 || !strings.Contains(w.Body.String(), `"monthly":null`) {
-		t.Fatalf("assign did not return native pending window: %d %s (writes %d)", w.Code, w.Body, writes)
+	s.cfg.SubscriptionNewAPIMedia = true
+	w = httptest.NewRecorder()
+	s.writeSubscriptionMediaDecision(w, "MiniMax-H3", "/v1/videos", true)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"billing_mode":"subscription_newapi"`) {
+		t.Fatalf("subscription decision code=%d body=%s", w.Code, w.Body)
+	}
+}
+
+func TestMediaDecisionRequiresEligibleWindowAndBoundPlanKey(t *testing.T) {
+	x := partnerSetup(t)
+	x.applyFree()
+	planGroup := x.s.cfg.Partners[0].Groups["free"]
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != fmt.Sprintf("/api/v1/admin/users/%d/api-keys", x.f.user) || r.Header.Get("x-api-key") != "key-list-key" {
+			t.Errorf("unexpected native key lookup: %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		success(w, fmt.Sprintf(`{"page":1,"pages":1,"items":[{"id":%d,"user_id":%d,"group_id":%d},{"id":%d,"user_id":%d,"group_id":4},{"id":%d,"user_id":%d,"group_id":%d}]}`,
+			x.key1, x.f.user, planGroup, x.key2, x.f.user, x.key2+1, x.f.user, planGroup))
+	}))
+	t.Cleanup(upstream.Close)
+	base := x.s.cfg
+	base.Sub2APIURL = upstream.URL
+	base.MediaToken = "media-token"
+	base.MediaAdminKey = "key-list-key"
+	base.StandardGroupID = base.Partners[0].Groups["standard"] + 300
+	base.ProGroupID = base.StandardGroupID + 1
+	base.SubscriptionImageGroupID = planGroup
+	for _, tc := range []struct {
+		name, model, path, decision string
+		key                         int64
+		flag, eligible              bool
+		status                      int
+	}{
+		{"disabled-image", "gpt-image-2.6", "/v1/images/generations", "native", x.key1, false, true, 200},
+		{"disabled-video", "MiniMax-H3", "/v1/videos", "MEMBERSHIP_MEDIA_NOT_ALLOWED", x.key1, false, true, 403},
+		{"previous-window-image", "gpt-image-2.6", "/v1/images/generations", "native", x.key1, true, false, 200},
+		{"previous-window-video", "MiniMax-H3", "/v1/videos", "MEMBERSHIP_MEDIA_NOT_ALLOWED", x.key1, true, false, 403},
+		{"eligible-image", "gpt-image-2.6", "/v1/images/generations", "subscription_newapi", x.key1, true, true, 200},
+		{"eligible-video", "MiniMax-H3", "/v1/videos", "subscription_newapi", x.key1, true, true, 200},
+		{"wallet-video", "MiniMax-H3", "/v1/videos", "wallet", x.key2, true, true, 200},
+		{"unlinked-plan-key", "MiniMax-H3", "/v1/videos", "MEMBERSHIP_TEXT_ONLY", x.key2 + 1, true, true, 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			cfg.SubscriptionNewAPIMedia = tc.flag
+			h, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf(`{"user_id":%d,"api_key_id":%d,"model":%q,"path":%q,"subscription_cycle_enabled":%t}`,
+				x.f.user, tc.key, tc.model, tc.path, tc.eligible)
+			w := membershipRequest(h, "POST", "/internal/membership/media-decision", "media-token", "", "", body)
+			if w.Code != tc.status || !strings.Contains(w.Body.String(), `"`+tc.decision+`"`) {
+				t.Fatalf("decision code=%d body=%s, want %d %s", w.Code, w.Body, tc.status, tc.decision)
+			}
+		})
 	}
 }

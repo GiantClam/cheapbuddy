@@ -79,6 +79,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(s.requestID)
 	r.Use(s.cors)
+	r.Use(rejectRetiredCredentials)
 	r.Get("/healthz", s.healthz)
 	r.Get("/readyz", s.readyz)
 	r.Get("/v1/usage/dashboard/media", s.handleMediaUsage)
@@ -317,6 +318,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaSubmission := route == routeMediaSubmission && r.Method == http.MethodPost
 	checkMembership := mediaSubmission && s.Config.MembershipInternalURL != ""
+	checkMediaDecision := mediaSubmission && s.Config.SubscriptionMediaBillingEnabled
 	if mediaSubmission && !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
 		return
 	}
@@ -327,9 +329,9 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Membership authorization needs the live user/key pair even after a legacy model check.
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, mediaSubmission && s.Config.EnforceMediaModelPermissions && !checkMembership)
+	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, mediaSubmission && s.Config.EnforceMediaModelPermissions && !checkMembership && !checkMediaDecision)
 	if err != nil {
-		if checkMembership {
+		if checkMembership || checkMediaDecision {
 			var status *upstream.HTTPStatusError
 			if !errors.As(err, &status) || status.StatusCode != http.StatusUnauthorized {
 				writeMembershipMediaUnavailable(w)
@@ -345,9 +347,29 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded")
 		return
 	}
-	if checkMembership {
+	billingMode := store.MediaBillingWallet
+	if checkMediaDecision {
+		if s.replayMediaSubmission(w, r, identity.APIKeyID, false) {
+			return
+		}
+		var dispatchNewAPI bool
+		billingMode, dispatchNewAPI = s.subscriptionMediaDecision(w, r, identity, model, apiKey, requestID)
+		if !dispatchNewAPI {
+			return
+		}
+	} else if checkMembership {
 		switch s.membershipMediaStatus(r.Context(), identity, requestID) {
 		case http.StatusNoContent:
+		case http.StatusAccepted:
+			if s.replayMediaSubmission(w, r, identity.APIKeyID, true) {
+				return
+			}
+			if model != subscriptionImageModel || pathName != "/v1/images/generations" {
+				writeError(w, http.StatusForbidden, "permission_error", "This membership API key can only generate the subscription image model")
+				return
+			}
+			s.proxy(w, r, s.Config.Sub2APIURL, apiKey, requestID, nil)
+			return
 		case http.StatusForbidden:
 			writeError(w, http.StatusForbidden, "permission_error", "This membership API key cannot submit media tasks")
 			return
@@ -364,7 +386,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Task is not available")
 		return
 	}
-	s.handleMedia(w, r, identity, model, apiKey, requestID)
+	s.handleMedia(w, r, identity, model, requestID, billingMode)
 }
 
 func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request, apiKey, requestID string) {
@@ -562,16 +584,39 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 	if !s.authorizeMediaModel(w, r, model, apiKey, requestID) {
 		return
 	}
+	var identity upstream.Identity
+	if s.Config.MembershipInternalURL != "" && (model == subscriptionImageModel || s.Config.SubscriptionMediaBillingEnabled) {
+		var err error
+		identity, err = s.resolveIdentity(r.Context(), apiKey, requestID, false)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
+			return
+		}
+		switch s.membershipMediaStatus(r.Context(), identity, requestID) {
+		case http.StatusNoContent:
+		case http.StatusAccepted:
+			writeError(w, http.StatusNotFound, "model_not_found", "Wallet pricing is not available for subscription media")
+			return
+		case http.StatusForbidden:
+			writeError(w, http.StatusForbidden, "permission_error", "This API key cannot access this media model")
+			return
+		default:
+			writeMembershipMediaUnavailable(w)
+			return
+		}
+	}
 	metadata, err := mediaPricingMetadata(s.Config, model, r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
 
-	identity, err := s.resolveIdentity(r.Context(), apiKey, requestID, s.Config.EnforceMediaModelPermissions)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
-		return
+	if identity.APIKeyID == 0 {
+		identity, err = s.resolveIdentity(r.Context(), apiKey, requestID, s.Config.EnforceMediaModelPermissions)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
+			return
+		}
 	}
 	mapping, err := s.ensureMapping(r.Context(), identity, requestID)
 	if err != nil {
@@ -705,7 +750,7 @@ func mediaUsageRange(startValue, endValue string, now time.Time) (time.Time, tim
 	return start, end, nil
 }
 
-func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity upstream.Identity, model, apiKey, requestID string) {
+func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity upstream.Identity, model, requestID string, billingMode store.MediaBillingMode) {
 	mapping, err := s.ensureMapping(r.Context(), identity, requestID)
 	if err != nil {
 		s.log("mapping_failed", requestID, "user_id", identity.UserID, "error", err.Error())
@@ -727,22 +772,8 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "Media model is not verified")
 		return
 	}
-	idempotencyKey := mediaIdempotencyKey(r.Header)
-	requestHash := requestHashFromContext(r.Context())
-	if idempotencyKey != "" {
-		if existing, found, err := s.Store.FindMediaByIdempotency(r.Context(), identity.APIKeyID, idempotencyKey); err != nil {
-			writeError(w, http.StatusServiceUnavailable, "server_error", "Media request state is unavailable")
-			return
-		} else if found {
-			if existing.RequestHash == "" || requestHash == "" || existing.RequestHash != requestHash {
-				writeJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"type": "idempotency_conflict", "message": "Idempotency-Key was already used with a different request"}, "request_id": existing.RequestID, "task_id": existing.NativeTaskID, "status": existing.BillingStatus})
-				return
-			}
-			// NewAPI does not deduplicate its public Idempotency-Key. Return the
-			// durable public identity instead of creating a second provider task.
-			s.writeMediaReplay(w, r, existing)
-			return
-		}
+	if !s.Config.SubscriptionMediaBillingEnabled && s.replayMediaSubmission(w, r, identity.APIKeyID, false) {
+		return
 	}
 	reservation, err := mediaReservation(s.Config, model, h3SecondsFromContext(r.Context()))
 	if fixedPriceImageModel(model) {
@@ -752,35 +783,77 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	mediaRequest := store.MediaRequest{RequestID: requestID, IdempotencyKey: idempotencyKey, RequestHash: requestHash, Model: model, CheapBuddyUserID: identity.UserID, APIKeyID: identity.APIKeyID, ReservationID: requestID, ReservationAmount: reservation}
-	if model == "MiniMax-H3" {
-		if err := s.prepareH3Reservation(r.Context(), s.Store, mediaRequest); err != nil {
+	if billingMode == store.MediaBillingSubscriptionNewAPI && reservation <= 0 {
+		writeError(w, http.StatusServiceUnavailable, "billing_error", "Subscription media reservation is unavailable for this model")
+		return
+	}
+	mediaRequest := store.MediaRequest{RequestID: requestID, IdempotencyKey: mediaIdempotencyKey(r.Header), RequestHash: requestHashFromContext(r.Context()), Model: model, CheapBuddyUserID: identity.UserID, APIKeyID: identity.APIKeyID, ReservationID: requestID, ReservationAmount: reservation, BillingMode: billingMode}
+	if model == "MiniMax-H3" || billingMode == store.MediaBillingSubscriptionNewAPI {
+		if err := s.prepareMediaReservation(r.Context(), s.Store, mediaRequest); err != nil {
+			if errors.Is(err, errMediaRequestExists) && s.replayMediaSubmission(w, r, identity.APIKeyID, false) {
+				return
+			}
+			var status *upstream.HTTPStatusError
+			if billingMode == store.MediaBillingSubscriptionNewAPI && (!errors.As(err, &status) || status.StatusCode != http.StatusPaymentRequired) {
+				s.log("subscription_media_reservation_failed", requestID, "error", err.Error())
+				writeError(w, http.StatusBadGateway, "billing_error", "Subscription media reservation is unavailable")
+				return
+			}
 			writeError(w, http.StatusPaymentRequired, "billing_error", "Insufficient balance or reservation unavailable")
 			return
 		}
 	} else {
-		if err := s.reserve(r.Context(), identity, requestID, reservation); err != nil {
+		if _, err := s.mediaLedger(r.Context(), "reserve", mediaRequest); err != nil {
 			writeError(w, http.StatusPaymentRequired, "billing_error", "Insufficient balance or reservation unavailable")
 			return
 		}
 		created, err := s.Store.CreateMediaRequest(r.Context(), mediaRequest)
 		if err != nil || !created {
-			_ = s.release(r.Context(), identity, requestID, reservation)
+			_, _ = s.mediaLedger(r.Context(), "release", mediaRequest)
 			writeError(w, http.StatusConflict, "idempotency_conflict", "Media request correlation already exists")
 			return
 		}
 	}
 
-	callbacks := &mediaCallbacks{server: s, identity: identity, requestID: requestID, reservation: reservation, model: model}
+	callbacks := &mediaCallbacks{server: s, request: mediaRequest}
 	s.proxy(w, r, s.Config.NewAPIURL, token, requestID, callbacks)
 }
 
+func (s *Server) replayMediaSubmission(w http.ResponseWriter, r *http.Request, keyID int64, subscriptionOnly bool) bool {
+	key := mediaIdempotencyKey(r.Header)
+	if key == "" {
+		return false
+	}
+	existing, found, err := s.Store.FindMediaByIdempotency(r.Context(), keyID, key)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "server_error", "Media request state is unavailable")
+		return true
+	}
+	if !found || (subscriptionOnly && existing.BillingMode != store.MediaBillingSubscriptionNewAPI) {
+		return false
+	}
+	if hash := requestHashFromContext(r.Context()); hash == "" || existing.RequestHash != hash {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"type": "idempotency_conflict", "message": "Idempotency-Key was already used with a different request"}, "request_id": existing.RequestID, "task_id": existing.NativeTaskID, "status": existing.BillingStatus})
+		return true
+	}
+	s.writeMediaReplay(w, r, existing)
+	return true
+}
+
 func (s *Server) writeMediaReplay(w http.ResponseWriter, r *http.Request, request store.MediaRequest) {
-	if request.BillingStatus == "released" && request.Model == "MiniMax-H3" {
+	if request.BillingStatus == "released" && (request.Model == "MiniMax-H3" || request.BillingMode == store.MediaBillingSubscriptionNewAPI) {
 		writeJSON(w, http.StatusGone, map[string]any{"error": map[string]string{"type": "media_task_failed", "message": "The original task failed or timed out; its reservation has been released"}, "request_id": request.RequestID, "task_id": request.NativeTaskID, "status": "released"})
 		return
 	}
 	if request.NativeTaskID == "" {
+		if request.BillingMode == store.MediaBillingSubscriptionNewAPI && request.BillingStatus == "settled" && request.Model == subscriptionImageModel {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error":      map[string]string{"type": "media_result_unavailable", "message": "The original image request is settled and its response is unavailable for replay"},
+				"request_id": request.RequestID,
+				"status":     request.BillingStatus,
+			})
+			return
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":      map[string]string{"type": "accepted_unknown", "message": "The original media task was accepted but its public task ID is not available yet"},
 			"request_id": request.RequestID,
@@ -925,7 +998,7 @@ func (s *Server) resolveIdentity(ctx context.Context, apiKey, requestID string, 
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
 	defer cancel()
-	identity, err := s.Upstream.ResolveIdentity(lookupCtx, s.Config.Sub2APIURL, s.Config.RelayServiceToken, apiKey, requestID)
+	identity, err := s.Upstream.ResolveIdentity(lookupCtx, s.Config.BillingBaseURL(), s.Config.RelayServiceToken, apiKey, requestID)
 	if err != nil {
 		return upstream.Identity{}, err
 	}
@@ -984,26 +1057,6 @@ func (s *Server) ensureMapping(ctx context.Context, identity upstream.Identity, 
 	}
 	_ = s.Cache.SetMapping(ctx, mapping, s.Config.MappingTTL)
 	return mapping, nil
-}
-
-func (s *Server) reserve(ctx context.Context, identity upstream.Identity, requestID string, amount int64) error {
-	if amount <= 0 {
-		return nil
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
-	defer cancel()
-	_, err := s.Upstream.Billing(requestCtx, s.Config.Sub2APIURL, s.Config.RelayServiceToken, "reserve", requestID, map[string]any{"request_id": requestID, "api_key_id": identity.APIKeyID, "user_id": identity.UserID, "amount": amount, "payload_hash": ""})
-	return err
-}
-
-func (s *Server) release(ctx context.Context, identity upstream.Identity, requestID string, amount int64) error {
-	if amount <= 0 {
-		return nil
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
-	defer cancel()
-	_, err := s.Upstream.Billing(requestCtx, s.Config.Sub2APIURL, s.Config.RelayServiceToken, "release", requestID, map[string]any{"request_id": requestID, "api_key_id": identity.APIKeyID, "user_id": identity.UserID, "amount": amount, "payload_hash": ""})
-	return err
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, requestID string) {
@@ -1075,12 +1128,50 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 	mediaRows := []any{}
 	mediaToken := ""
 	mediaSeen := map[string]bool{}
+	var identity upstream.Identity
+	var subscriptionNewAPIModels map[string]struct{}
+	membershipStatus := http.StatusNoContent
 	if fetchMedia {
-		identity, identityErr := s.resolveIdentity(r.Context(), apiKey, requestID, true)
-		if identityErr != nil {
+		checkMembership := s.Config.MembershipInternalURL != ""
+		identity, err = s.resolveIdentity(r.Context(), apiKey, requestID, !checkMembership)
+		if err != nil {
 			writeError(w, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 			return
 		}
+		// The shadow catalog is shared by user. Apply the selected key's
+		// submission policy before merging it, including after a group change.
+		if checkMembership {
+			membershipStatus = s.membershipMediaStatus(r.Context(), identity, requestID)
+		}
+	}
+	if membershipStatus == http.StatusAccepted {
+		fetchMedia = false
+		sourceModelIDs = map[string]struct{}{subscriptionImageModel: {}}
+		if s.Config.SubscriptionMediaBillingEnabled {
+			sourceModelIDs, subscriptionNewAPIModels = s.subscriptionCatalogModels(r, identity, apiKey, requestID, sourceModelIDs)
+			_, detailUsesNewAPI := subscriptionNewAPIModels[modelID]
+			fetchMedia = (modelID == "" && len(subscriptionNewAPIModels) > 0) || detailUsesNewAPI
+		}
+		if _, media := s.Config.VerifiedMediaModels[modelID]; media {
+			if _, allowed := sourceModelIDs[modelID]; !allowed {
+				writeError(w, http.StatusForbidden, "permission_error", "This API key cannot access this media model")
+				return
+			}
+		}
+	} else if membershipStatus != http.StatusNoContent {
+		if _, media := s.Config.VerifiedMediaModels[modelID]; media {
+			if membershipStatus == http.StatusForbidden {
+				writeError(w, membershipStatus, "permission_error", "This API key cannot access this media model")
+			} else {
+				writeMembershipMediaUnavailable(w)
+			}
+			return
+		}
+		// Keep the authorized text list available even if media cannot be verified.
+		fetchMedia = false
+		sourceModelIDs = nil
+	}
+	if fetchMedia {
 		mapping, mappingErr := s.ensureMapping(r.Context(), identity, requestID)
 		if mappingErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "server_error", "Media model list unavailable")
@@ -1102,7 +1193,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 			writeError(w, http.StatusBadGateway, "upstream_error", "Invalid media model list response")
 			return
 		}
-		if s.Config.EnforceMediaModelPermissions {
+		if membershipStatus == http.StatusAccepted {
+			mediaRows = filterCatalogRows(mediaRows, subscriptionNewAPIModels)
+		} else if s.Config.EnforceMediaModelPermissions {
 			mediaRows = filterCatalogRows(mediaRows, sourceModelIDs)
 		}
 	}
@@ -1150,6 +1243,17 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		}
 		item = applyKnownModelMetadata(item)
 		id, _ := item["id"].(string)
+		if _, planUsesNewAPI := subscriptionNewAPIModels[id]; planUsesNewAPI {
+			delete(seen, id)
+			continue
+		}
+		if membershipStatus == http.StatusAccepted && id == subscriptionImageModel {
+			item = cloneJSONMap(item)
+			item["type"] = "image"
+			item["capabilities"] = []string{"image_generation"}
+			classifiedRows = append(classifiedRows, item)
+			continue
+		}
 		if mediaItem, found := mediaDetailsByID[id]; found {
 			if hasMediaModelClassification(mediaItem) && !hasExplicitTextClassification(mediaItem) && !mediaModelConfigured(s.Config, id) {
 				continue
@@ -1208,7 +1312,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		rows = append(rows, applyConfiguredMediaCapabilities(item, s.Config.MediaCapabilitiesByModel))
 		seen[id] = true
 	}
-	if s.Config.EnforceMediaModelPermissions {
+	if s.Config.EnforceMediaModelPermissions || membershipStatus != http.StatusNoContent {
 		rows = s.filterUnauthorizedMediaModels(rows, sourceModelIDs)
 	}
 	if modelID != "" {
@@ -1771,10 +1875,7 @@ func (s *Server) allowAnonymousRate(ctx context.Context, request *http.Request) 
 
 type mediaCallbacks struct {
 	server             *Server
-	identity           upstream.Identity
-	requestID          string
-	reservation        int64
-	model              string
+	request            store.MediaRequest
 	observedMu         sync.Mutex
 	observedNativeID   string
 	observedProviderID string
@@ -1785,28 +1886,28 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 		if response.StatusCode >= 500 {
 			stateCtx, cancel := c.durableContext(ctx)
 			defer cancel()
-			if nativeID := newAPIRequestID(response); c.model == "MiniMax-H3" && nativeID != "" {
-				_ = c.server.Store.AttachNewAPIRequestID(stateCtx, c.requestID, nativeID)
+			if nativeID := newAPIRequestID(response); nativeID != "" && (c.request.Model == "MiniMax-H3" || c.request.BillingMode == store.MediaBillingSubscriptionNewAPI) {
+				_ = c.server.Store.AttachNewAPIRequestID(stateCtx, c.request.RequestID, nativeID)
 			}
-			_ = c.server.Store.MarkBilling(stateCtx, c.requestID, "pending_reconciliation", 0, "", "", "NewAPI returned an ambiguous server error")
+			_ = c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "pending_reconciliation", 0, "", "", "NewAPI returned an ambiguous server error")
 			return nil
 		}
 		releaseCtx, releaseCancel := c.durableContext(ctx)
 		var releaseErr error
-		if c.model == "MiniMax-H3" {
-			releaseErr = c.server.releaseH3Request(releaseCtx, c.server.Store, c.requestID, "NewAPI rejected H3 request; reservation released")
+		if c.request.Model == "MiniMax-H3" || c.request.BillingMode == store.MediaBillingSubscriptionNewAPI {
+			releaseErr = c.server.releaseMediaRequest(releaseCtx, c.server.Store, c.request.RequestID, "NewAPI rejected request; reservation released")
 		} else {
-			releaseErr = c.server.release(releaseCtx, c.identity, c.requestID, c.reservation)
+			_, releaseErr = c.server.mediaLedger(releaseCtx, "release", c.request)
 		}
 		releaseCancel()
 		if releaseErr != nil {
 			stateCtx, cancel := c.durableContext(ctx)
 			defer cancel()
-			_ = c.server.Store.MarkBilling(stateCtx, c.requestID, "pending_reconciliation", 0, "", "", "release failed")
+			_ = c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "pending_reconciliation", 0, "", "", "release failed")
 		} else {
 			stateCtx, cancel := c.durableContext(ctx)
 			defer cancel()
-			_ = c.server.Store.MarkBilling(stateCtx, c.requestID, "released", 0, "", "", "NewAPI rejected request")
+			_ = c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "released", 0, "", "", "NewAPI rejected request")
 		}
 		return nil
 	}
@@ -1814,12 +1915,12 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 	defer stateCancel()
 	nativeRequestID := newAPIRequestID(response)
 	if nativeRequestID == "" {
-		if err := c.server.Store.MarkBilling(stateCtx, c.requestID, "pending_reconciliation", 0, "", "", "NewAPI request ID was not available"); err != nil {
-			c.server.log("newapi_request_id_missing_persist_failed", c.requestID, "error", err.Error())
+		if err := c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "pending_reconciliation", 0, "", "", "NewAPI request ID was not available"); err != nil {
+			c.server.log("newapi_request_id_missing_persist_failed", c.request.RequestID, "error", err.Error())
 		}
-	} else if err := c.server.Store.AttachNewAPIRequestID(stateCtx, c.requestID, nativeRequestID); err != nil {
-		c.server.log("newapi_request_id_persist_failed", c.requestID, "error", err.Error())
-		_ = c.server.Store.MarkBilling(stateCtx, c.requestID, "pending_reconciliation", 0, "", "", "NewAPI request ID persistence failed")
+	} else if err := c.server.Store.AttachNewAPIRequestID(stateCtx, c.request.RequestID, nativeRequestID); err != nil {
+		c.server.log("newapi_request_id_persist_failed", c.request.RequestID, "error", err.Error())
+		_ = c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "pending_reconciliation", 0, "", "", "NewAPI request ID persistence failed")
 	}
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 		response.Body = &observedSSEBody{
@@ -1842,13 +1943,13 @@ func (c *mediaCallbacks) onResponse(ctx context.Context, response *http.Response
 		return nil
 	}
 	if taskID := nativeTaskID(payload); taskID != "" {
-		if err := c.server.Store.AttachNativeTask(stateCtx, c.requestID, taskID); err != nil {
-			c.server.log("native_task_persist_failed", c.requestID, "error", err.Error())
+		if err := c.server.Store.AttachNativeTask(stateCtx, c.request.RequestID, taskID); err != nil {
+			c.server.log("native_task_persist_failed", c.request.RequestID, "error", err.Error())
 		}
 	}
 	if taskID := providerTaskID(payload); taskID != "" {
-		if err := c.server.Store.AttachProviderTask(stateCtx, c.requestID, taskID); err != nil {
-			c.server.log("provider_task_persist_failed", c.requestID, "error", err.Error())
+		if err := c.server.Store.AttachProviderTask(stateCtx, c.request.RequestID, taskID); err != nil {
+			c.server.log("provider_task_persist_failed", c.request.RequestID, "error", err.Error())
 		}
 	}
 	return nil
@@ -1898,13 +1999,13 @@ func (c *mediaCallbacks) persistObservedIDs(nativeID, providerID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if nativeID != "" {
-			if err := c.server.Store.AttachNativeTask(ctx, c.requestID, nativeID); err != nil {
-				c.server.log("native_task_sse_persist_failed", c.requestID, "error", err.Error())
+			if err := c.server.Store.AttachNativeTask(ctx, c.request.RequestID, nativeID); err != nil {
+				c.server.log("native_task_sse_persist_failed", c.request.RequestID, "error", err.Error())
 			}
 		}
 		if providerID != "" {
-			if err := c.server.Store.AttachProviderTask(ctx, c.requestID, providerID); err != nil {
-				c.server.log("provider_task_sse_persist_failed", c.requestID, "error", err.Error())
+			if err := c.server.Store.AttachProviderTask(ctx, c.request.RequestID, providerID); err != nil {
+				c.server.log("provider_task_sse_persist_failed", c.request.RequestID, "error", err.Error())
 			}
 		}
 	}()
@@ -1977,7 +2078,7 @@ func nativeSSETaskID(value any) string {
 func (c *mediaCallbacks) onTransportError(ctx context.Context, _ error) {
 	stateCtx, cancel := c.durableContext(ctx)
 	defer cancel()
-	_ = c.server.Store.MarkBilling(stateCtx, c.requestID, "pending_reconciliation", 0, "", "", "submission timeout or network error")
+	_ = c.server.Store.MarkBilling(stateCtx, c.request.RequestID, "pending_reconciliation", 0, "", "", "submission timeout or network error")
 }
 
 // durableContext keeps billing and correlation writes alive after a client
@@ -2007,6 +2108,12 @@ func (s *Server) reconcile(ctx context.Context) {
 			}
 			continue
 		}
+		if request.BillingMode == store.MediaBillingSubscriptionNewAPI {
+			if err := s.reconcileSubscriptionMedia(ctx, s.Store, request); err != nil && !errors.Is(err, store.ErrBillingBusy) {
+				s.log("subscription_media_reconciliation_pending", request.RequestID, "error", err.Error())
+			}
+			continue
+		}
 		if request.NewAPIRequestID == "" {
 			continue
 		}
@@ -2028,9 +2135,7 @@ func (s *Server) reconcile(ctx context.Context) {
 		}
 		amount, release := requestSettlementAmount(request, bill, multiplier)
 		if release {
-			releaseCtx, releaseCancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
-			releaseErr := s.release(releaseCtx, upstream.Identity{UserID: request.CheapBuddyUserID, APIKeyID: request.APIKeyID}, request.RequestID, request.ReservationAmount)
-			releaseCancel()
+			_, releaseErr := s.mediaLedger(ctx, "release", request)
 			if releaseErr != nil {
 				_ = s.Store.MarkBilling(ctx, request.RequestID, "pending_reconciliation", 0, bill.ID, "", "release failed")
 				continue
@@ -2038,14 +2143,12 @@ func (s *Server) reconcile(ctx context.Context) {
 			_ = s.Store.MarkBilling(ctx, request.RequestID, "released", 0, bill.ID, "", "NewAPI task completed without billable output")
 			continue
 		}
-		captureCtx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
-		response, err := s.Upstream.Billing(captureCtx, s.Config.Sub2APIURL, s.Config.RelayServiceToken, "capture", request.RequestID, map[string]any{"request_id": request.RequestID, "api_key_id": request.APIKeyID, "user_id": request.CheapBuddyUserID, "held_amount": request.ReservationAmount, "actual_amount": amount, "payload_hash": ""})
-		cancel()
+		request.FinalQuota = amount
+		ledgerID, err := s.mediaLedger(ctx, "capture", request)
 		if err != nil {
 			_ = s.Store.MarkBilling(ctx, request.RequestID, "pending_reconciliation", bill.FinalQuota, bill.ID, "", "capture failed")
 			continue
 		}
-		ledgerID, _ := response["billing_request_id"].(string)
 		_ = s.Store.MarkBilling(ctx, request.RequestID, "settled", amount, bill.ID, ledgerID, "")
 	}
 }
@@ -2626,7 +2729,7 @@ func requestIDFromContext(ctx context.Context) string {
 	return value
 }
 func validRequestID(value string) string {
-	if len(value) > 0 && len(value) <= 128 && regexp.MustCompile(`^[A-Za-z0-9._:-]+$`).MatchString(value) {
+	if len(value) > 0 && len(value) <= 128 && !strings.Contains(value, retiredKeyPrefix) && regexp.MustCompile(`^[A-Za-z0-9._:-]+$`).MatchString(value) {
 		return value
 	}
 	return ""

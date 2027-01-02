@@ -57,9 +57,13 @@ type Config struct {
 	NewAPILoginPath          string
 	NewAPILogPath            string
 
+	Sub2APIBillingInternalURL       string
+	SubscriptionMediaBillingEnabled bool
+
 	EnforceMediaModelPermissions bool
 	MembershipInternalURL        string
 	MembershipMediaToken         string
+	MembershipPartnerOnly        bool
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -79,6 +83,10 @@ func Load(getenv func(string) string) (Config, error) {
 
 	membershipURL := strings.TrimSpace(getenv("RELAY_MEMBERSHIP_INTERNAL_URL"))
 	membershipToken := strings.TrimSpace(getenv("RELAY_MEMBERSHIP_MEDIA_TOKEN"))
+	partnerOnly := strings.TrimSpace(getenv("RELAY_MEMBERSHIP_PARTNER_ONLY"))
+	if partnerOnly != "" && partnerOnly != "false" && (partnerOnly != "true" || membershipURL == "") {
+		return Config{}, fmt.Errorf("RELAY_MEMBERSHIP_PARTNER_ONLY must be a boolean and requires the membership guard when enabled")
+	}
 	if (membershipURL == "") != (membershipToken == "") {
 		return Config{}, fmt.Errorf("RELAY_MEMBERSHIP_INTERNAL_URL and RELAY_MEMBERSHIP_MEDIA_TOKEN must be set together")
 	}
@@ -90,6 +98,28 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("RELAY_MEMBERSHIP_INTERNAL_URL must be an HTTP or HTTPS base URL with only a host and optional port")
 		}
 		membershipURL = trimURL(membershipURL)
+	}
+
+	billingURL := strings.TrimSpace(getenv("RELAY_SUB2API_BILLING_INTERNAL_URL"))
+	if billingURL != "" {
+		base, err := url.Parse(billingURL)
+		if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" ||
+			base.User != nil || (base.EscapedPath() != "" && base.EscapedPath() != "/") ||
+			base.ForceQuery || base.RawQuery != "" || strings.Contains(billingURL, "#") {
+			return Config{}, fmt.Errorf("RELAY_SUB2API_BILLING_INTERNAL_URL must be an HTTP or HTTPS base URL with only a host and optional port")
+		}
+		billingURL = trimURL(billingURL)
+	}
+	var subscriptionMediaBilling bool
+	if value := strings.TrimSpace(getenv("RELAY_SUBSCRIPTION_MEDIA_BILLING_ENABLED")); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("RELAY_SUBSCRIPTION_MEDIA_BILLING_ENABLED must be a boolean")
+		}
+		subscriptionMediaBilling = enabled
+	}
+	if subscriptionMediaBilling && (billingURL == "" || membershipURL == "") {
+		return Config{}, fmt.Errorf("subscription media billing requires RELAY_SUB2API_BILLING_INTERNAL_URL and membership service configuration")
 	}
 
 	verifiedModels := csvSet(getenv("RELAY_VERIFIED_MODELS"))
@@ -194,11 +224,22 @@ func Load(getenv func(string) string) (Config, error) {
 		NewAPILoginPath:          fallback(getenv("NEWAPI_LOGIN_PATH"), "/api/user/login"),
 		NewAPILogPath:            "/api/log/",
 
+		Sub2APIBillingInternalURL:       billingURL,
+		SubscriptionMediaBillingEnabled: subscriptionMediaBilling,
+
 		EnforceMediaModelPermissions: enforceMediaModelPermissions,
 		MembershipInternalURL:        membershipURL,
 		MembershipMediaToken:         membershipToken,
+		MembershipPartnerOnly:        partnerOnly == "true",
 	}
 	return c, nil
+}
+
+func (c Config) BillingBaseURL() string {
+	if c.Sub2APIBillingInternalURL != "" {
+		return c.Sub2APIBillingInternalURL
+	}
+	return c.Sub2APIURL
 }
 
 func modelAliasMap(value, filePath string) (map[string]string, error) {

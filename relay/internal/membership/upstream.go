@@ -3,13 +3,11 @@ package membership
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/base64"
+
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/mail"
 )
 
 type upstreamError struct {
@@ -40,6 +38,9 @@ func (s *server) request(ctx context.Context, method, endpoint, authHeader, auth
 	}
 	r.Header.Set(authHeader, auth)
 	r.Header.Set("Accept", "application/json")
+	if id, ok := ctx.Value(partnerRequestID{}).(string); ok {
+		r.Header.Set("X-Request-ID", id)
+	}
 	if input != nil {
 		r.Header.Set("Content-Type", "application/json")
 		// A request with Idempotency-Key and GetBody can be retried by Go's
@@ -53,7 +54,7 @@ func (s *server) request(ctx context.Context, method, endpoint, authHeader, auth
 	if err != nil {
 		return nil, 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	const limit = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) > limit {
@@ -93,80 +94,6 @@ func (s *server) admin(ctx context.Context, key, method, path, idempotencyKey st
 	return nil
 }
 
-type binding struct {
-	AccountID     string `json:"account_id"`
-	UserID        int64  `json:"user_id"`
-	Version       string `json:"binding_version"`
-	VerifiedEmail string `json:"verified_email"`
-}
-
-func (s *server) accountBinding(w http.ResponseWriter, r *http.Request) (binding, bool) {
-	var b binding
-	account := r.PathValue("account")
-	if !identifier.MatchString(account) {
-		writeError(w, http.StatusBadRequest, "MEMBERSHIP_INVALID_ACCOUNT")
-		return b, false
-	}
-	raw, status, err := s.request(r.Context(), "GET", s.cfg.BindingURL+"/internal/cheapbuddy-membership/bindings/"+account, "Authorization", "Bearer "+s.cfg.BindingToken, "", nil)
-	if err == nil && status == http.StatusNotFound {
-		writeError(w, http.StatusForbidden, "MEMBERSHIP_BINDING_UNVERIFIED")
-		return b, false
-	}
-	if err != nil || status != http.StatusOK || json.Unmarshal(raw, &b) != nil || b.AccountID != account || b.UserID < 0 || (b.UserID > 0 && !identifier.MatchString(b.Version)) {
-		writeUpstreamError(w, unavailable())
-		return binding{}, false
-	}
-	return b, true
-}
-
-type accountResult struct {
-	UserID int64  `json:"user_id"`
-	Status string `json:"status"`
-}
-
-func (s *server) provision(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.ProvisionAdminKey == "" {
-		writeError(w, http.StatusServiceUnavailable, "MEMBERSHIP_PROVISION_UNAVAILABLE")
-		return
-	}
-	if !decodeInput(w, r, &struct{}{}) {
-		return
-	}
-	b, ok := s.accountBinding(w, r)
-	if !ok {
-		return
-	}
-	if b.UserID > 0 {
-		writeError(w, http.StatusConflict, "MEMBERSHIP_ACCOUNT_ALREADY_BOUND")
-		return
-	}
-	address, err := mail.ParseAddress(b.VerifiedEmail)
-	if err != nil || address.Address != b.VerifiedEmail || address.Name != "" || len(b.VerifiedEmail) > 254 {
-		writeError(w, http.StatusForbidden, "MEMBERSHIP_EMAIL_UNVERIFIED")
-		return
-	}
-	var initialSecret [24]byte
-	if _, err := rand.Read(initialSecret[:]); err != nil {
-		writeUpstreamError(w, unavailable())
-		return
-	}
-	input := map[string]string{"email": b.VerifiedEmail, "role": "user", "password": base64.RawURLEncoding.EncodeToString(initialSecret[:])}
-	var result struct {
-		ID     int64  `json:"id"`
-		Status string `json:"status"`
-		Role   string `json:"role"`
-	}
-	if err := s.admin(r.Context(), s.cfg.ProvisionAdminKey, "POST", "/users", "", input, &result); err != nil {
-		writeUpstreamError(w, err)
-		return
-	}
-	if result.ID <= 0 || result.Status != "active" || result.Role != "user" {
-		writeUpstreamError(w, unavailable())
-		return
-	}
-	writeJSON(w, http.StatusCreated, accountResult{result.ID, result.Status})
-}
-
 type keyMetadata struct {
 	ID      int64  `json:"id"`
 	UserID  int64  `json:"user_id"`
@@ -182,14 +109,23 @@ type pageResult[T any] struct {
 
 func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 	var claim struct {
-		UserID   int64 `json:"user_id"`
-		APIKeyID int64 `json:"api_key_id"`
+		UserID                   int64  `json:"user_id"`
+		APIKeyID                 int64  `json:"api_key_id"`
+		Model                    string `json:"model"`
+		Path                     string `json:"path"`
+		SubscriptionCycleEnabled bool   `json:"subscription_cycle_enabled"`
 	}
 	if !decodeInput(w, r, &claim) {
 		return
 	}
 	if claim.UserID <= 0 || claim.APIKeyID <= 0 {
 		writeError(w, http.StatusBadRequest, "MEMBERSHIP_INVALID_IDENTITY")
+		return
+	}
+	decision := r.URL.Path == "/internal/membership/media-decision"
+	if decision && (len(claim.Model) == 0 || len(claim.Model) > 200 || len(claim.Path) == 0 || len(claim.Path) > 200) ||
+		!decision && (claim.Model != "" || claim.Path != "") {
+		writeError(w, http.StatusBadRequest, "MEMBERSHIP_INVALID_INPUT")
 		return
 	}
 	for page := 1; page <= 20; page++ {
@@ -207,8 +143,32 @@ func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 				writeUpstreamError(w, unavailable())
 				return
 			}
-			if *key.GroupID == s.cfg.StandardGroupID || *key.GroupID == s.cfg.ProGroupID {
+			if s.subscriptionGroup(*key.GroupID) {
+				if *key.GroupID == s.cfg.SubscriptionImageGroupID {
+					var linked bool
+					if err := s.cfg.Pool.QueryRow(r.Context(), `SELECT EXISTS (
+						SELECT 1 FROM cheapbuddy_integration.partner_bindings AS binding
+						JOIN cheapbuddy_integration.partner_key_refs AS ref ON ref.binding_id = binding.id
+						WHERE binding.environment = $1 AND binding.user_id = $2 AND ref.native_id = $3
+						AND ref.group_id = $4 AND ref.purpose = 'subscription' AND ref.enabled
+					)`, s.cfg.Environment, claim.UserID, claim.APIKeyID, *key.GroupID).Scan(&linked); err != nil {
+						writeUpstreamError(w, unavailable())
+						return
+					}
+					if linked {
+						if decision {
+							s.writeSubscriptionMediaDecision(w, claim.Model, claim.Path, claim.SubscriptionCycleEnabled)
+							return
+						}
+						w.WriteHeader(http.StatusAccepted)
+						return
+					}
+				}
 				writeError(w, http.StatusForbidden, "MEMBERSHIP_TEXT_ONLY")
+				return
+			}
+			if decision {
+				writeJSON(w, http.StatusOK, map[string]string{"billing_mode": "wallet"})
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -219,4 +179,17 @@ func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, http.StatusBadGateway, "MEMBERSHIP_KEY_GROUP_UNKNOWN")
+}
+
+func (s *server) writeSubscriptionMediaDecision(w http.ResponseWriter, model, path string, cycleEnabled bool) {
+	image := model == "gpt-image-2.6" && path == "/v1/images/generations"
+	video := model == "MiniMax-H3" && path == "/v1/videos"
+	switch {
+	case (image || video) && s.cfg.SubscriptionNewAPIMedia && cycleEnabled:
+		writeJSON(w, http.StatusOK, map[string]string{"billing_mode": "subscription_newapi"})
+	case image:
+		writeJSON(w, http.StatusOK, map[string]string{"billing_mode": "native"})
+	default:
+		writeError(w, http.StatusForbidden, "MEMBERSHIP_MEDIA_NOT_ALLOWED")
+	}
 }
