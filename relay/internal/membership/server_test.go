@@ -82,13 +82,12 @@ func TestMediaDecisionKeepsSubscriptionAndWalletSeparate(t *testing.T) {
 	}
 	s := &server{}
 	w := httptest.NewRecorder()
-	s.writeSubscriptionMediaDecision(w, "gpt-image-2.6", "/v1/images/generations", false)
+	s.writeSubscriptionMediaDecision(w, "gpt-image-2.6", "/v1/images/generations", true, false)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"billing_mode":"native"`) {
 		t.Fatalf("native decision code=%d body=%s", w.Code, w.Body)
 	}
-	s.cfg.SubscriptionNewAPIMedia = true
 	w = httptest.NewRecorder()
-	s.writeSubscriptionMediaDecision(w, "MiniMax-H3", "/v1/videos", true)
+	s.writeSubscriptionMediaDecision(w, "MiniMax-H3", "/v1/videos", false, true)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"billing_mode":"subscription_newapi"`) {
 		t.Fatalf("subscription decision code=%d body=%s", w.Code, w.Body)
 	}
@@ -142,6 +141,54 @@ func TestMediaDecisionRequiresEligibleWindowAndBoundPlanKey(t *testing.T) {
 			w := membershipRequest(h, "POST", "/internal/membership/media-decision", "media-token", "", "", body)
 			if w.Code != tc.status || !strings.Contains(w.Body.String(), `"`+tc.decision+`"`) {
 				t.Fatalf("decision code=%d body=%s, want %d %s", w.Code, w.Body, tc.status, tc.decision)
+			}
+		})
+	}
+}
+
+func TestConfiguredPartnerPlansAuthorizeBothMediaModels(t *testing.T) {
+	for _, plan := range []string{"free", "standard", "pro"} {
+		t.Run(plan, func(t *testing.T) {
+			x := partnerSetup(t)
+			path := x.applyFree()
+			if plan != "free" {
+				x.send(path, "evt2", x.ev(2, plan, "upgrade", 30), false, http.StatusOK)
+			}
+			groups := x.s.cfg.Partners[0].Groups
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != fmt.Sprintf("/api/v1/admin/users/%d/api-keys", x.f.user) {
+					t.Errorf("unexpected key lookup: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				success(w, fmt.Sprintf(`{"page":1,"pages":1,"items":[{"id":%d,"user_id":%d,"group_id":%d}]}`,
+					x.key1, x.f.user, groups[plan]))
+			}))
+			defer upstream.Close()
+			cfg := x.s.cfg
+			cfg.Sub2APIURL, cfg.MediaToken, cfg.MediaAdminKey = upstream.URL, "media-token", "key-list-key"
+			cfg.StandardGroupID, cfg.ProGroupID = 901, 902
+			cfg.SubscriptionNewAPIMedia = true
+			cfg.SubscriptionNewAPIGroupIDs = []int64{groups["free"], groups["standard"], groups["pro"]}
+			h, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity := fmt.Sprintf(`{"user_id":%d,"api_key_id":%d}`, x.f.user, x.key1)
+			result := membershipRequest(h, "POST", "/internal/membership/media-authorization", "media-token", "", "", identity)
+			if result.Code != http.StatusAccepted {
+				t.Fatalf("plan authorization: %d %s", result.Code, result.Body)
+			}
+			for _, model := range []struct{ name, path string }{
+				{"gpt-image-2.6", "/v1/images/generations"},
+				{"MiniMax-H3", "/v1/videos"},
+			} {
+				decision := fmt.Sprintf(`{"user_id":%d,"api_key_id":%d,"model":%q,"path":%q,"subscription_cycle_enabled":true}`,
+					x.f.user, x.key1, model.name, model.path)
+				result := membershipRequest(h, "POST", "/internal/membership/media-decision", "media-token", "", "", decision)
+				if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), `"billing_mode":"subscription_newapi"`) {
+					t.Errorf("%s: %d %s", model.name, result.Code, result.Body)
+				}
 			}
 		})
 	}

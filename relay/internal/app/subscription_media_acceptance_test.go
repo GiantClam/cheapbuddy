@@ -32,6 +32,18 @@ func TestSubscriptionApprovedMediaAcceptance(t *testing.T) {
 	if err := durable.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("empty subscription cannot fall back to wallet", func(t *testing.T) {
+		f := newSubscriptionMediaAcceptance(t, durable, subscriptionVideoModel, "/v1/videos", store.MediaBillingSubscriptionNewAPI)
+		f.exhausted.Store(true)
+		response := f.submit(f.server, f.requestID)
+		if response.Code != http.StatusPaymentRequired || !strings.Contains(response.Body.String(), "Insufficient subscription allowance") {
+			t.Fatalf("empty subscription HTTP %d: %s", response.Code, response.Body)
+		}
+		f.expectBilling("reserve", 30800, 0)
+		if f.dispatches.Load() != 0 || len(f.ledger) != 0 {
+			t.Fatal("a rejected subscription reservation reached another billing or dispatch operation")
+		}
+	})
 	for _, tc := range []struct {
 		name, model, path string
 		mode              store.MediaBillingMode
@@ -147,6 +159,7 @@ type subscriptionMediaAcceptance struct {
 	ledger                               chan subscriptionAcceptanceRPC
 	dispatches, taskQueries, billQueries atomic.Int32
 	finished, failed                     atomic.Bool
+	exhausted                            atomic.Bool
 }
 
 type subscriptionAcceptanceRPC struct {
@@ -248,6 +261,10 @@ func (f *subscriptionMediaAcceptance) servePrivate(w http.ResponseWriter, r *htt
 		default:
 			f.t.Error("unexpected repeated billing RPCs")
 		}
+		if rpc.operation == "reserve" && f.exhausted.Load() {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"code": "INSUFFICIENT_SUBSCRIPTION_ALLOWANCE"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]string{"billing_request_id": f.receipt(rpc.operation)})
 	}
 }
@@ -323,21 +340,19 @@ func (f *subscriptionMediaAcceptance) checkPricing(hold int64) {
 		params = "&seconds=4"
 	}
 	r := f.call(f.server, http.MethodGet, "/v1/pricing?model="+f.model+params, "", "")
-	if f.mode == store.MediaBillingSubscriptionNewAPI {
-		if r.Code != http.StatusNotFound {
-			f.t.Fatalf("plan key wallet pricing HTTP %d: %s", r.Code, r.Body.String())
-		}
-		return
-	}
 	var price struct {
 		CheapBuddy struct {
-			Reservation struct {
+			FundingSource string `json:"funding_source"`
+			Reservation   struct {
 				Quota int64 `json:"estimated_quota"`
 			}
 		}
 	}
 	if err := json.Unmarshal(r.Body.Bytes(), &price); r.Code != http.StatusOK || err != nil || price.CheapBuddy.Reservation.Quota != hold {
-		f.t.Fatalf("wallet pricing HTTP %d, expected hold %d: %s", r.Code, hold, r.Body.String())
+		f.t.Fatalf("%s pricing HTTP %d, expected hold %d: %s", f.mode, r.Code, hold, r.Body.String())
+	}
+	if quotedFromPlan := price.CheapBuddy.FundingSource == "subscription"; quotedFromPlan != (f.mode == store.MediaBillingSubscriptionNewAPI) {
+		f.t.Fatalf("%s quote used the wrong funding source: %s", f.mode, r.Body.String())
 	}
 }
 

@@ -41,6 +41,15 @@ func configuration() (membership.Config, error) {
 		}
 		cfg.SubscriptionNewAPIMedia = raw == "true"
 	}
+	if raw := os.Getenv("MEMBERSHIP_SUBSCRIPTION_NEWAPI_GROUP_IDS"); raw != "" {
+		for _, entry := range strings.Split(raw, ",") {
+			id, err := strconv.ParseInt(strings.TrimSpace(entry), 10, 64)
+			if err != nil || id <= 0 {
+				return membership.Config{}, errors.New("invalid subscription NewAPI group")
+			}
+			cfg.SubscriptionNewAPIGroupIDs = append(cfg.SubscriptionNewAPIGroupIDs, id)
+		}
+	}
 	if os.Getenv("MEMBERSHIP_MEDIA_USE_PROVISION_KEY") == "true" {
 		if cfg.MediaAdminKey != "" || cfg.MediaToken == "" || os.Getenv("MEMBERSHIP_PROVISION_ADMIN_KEY") == "" {
 			return membership.Config{}, errors.New("invalid media key selection")

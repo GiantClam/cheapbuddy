@@ -36,6 +36,8 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 					models := tc.acl
 					if len(body.Models) == 1 && body.Models[0] == nanoBanana3Model {
 						models = []string{nanoBanana3Model}
+					} else if len(body.Models) == 1 && (body.Models[0] == subscriptionImageModel || body.Models[0] == subscriptionVideoModel) {
+						models = body.Models
 					} else if err != nil || !reflect.DeepEqual(body.Models, []string{subscriptionImageModel, subscriptionVideoModel}) {
 						t.Errorf("unexpected ACL request: %+v, %v", body, err)
 					}
@@ -75,6 +77,10 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 			}))
 			defer decision.Close()
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/pricing" {
+					_, _ = io.WriteString(w, `{"data":[{"model_name":"gpt-image-2.6"},{"model_name":"MiniMax-H3"}]}`)
+					return
+				}
 				catalogCalls.Add(1)
 				if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
 					t.Errorf("unexpected NewAPI call: %s %s", r.Method, r.URL)
@@ -85,11 +91,13 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 			cfg := membershipMediaTestConfig(customer.URL, decision.URL)
 			cfg.SubscriptionMediaBillingEnabled = true
 			cfg.NewAPIURL = provider.URL
+			cfg.QuotaPerUSD = 500000
 			cfg.VerifiedMediaModels[subscriptionVideoModel] = struct{}{}
 			cfg.ReservationQuotaByModel[subscriptionVideoModel] = 100
 			cfg.MediaMultiplierByModel[subscriptionVideoModel] = 1
 			cfg.MediaBillingModeByModel = map[string]string{subscriptionVideoModel: "paid"}
 			s := mediaPermissionsCachedServer(t, cfg)
+			s.Transport = http.DefaultTransport
 			get := func(path string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(http.MethodGet, path, nil)
 				r.Header.Set("Authorization", "Bearer customer-key")
@@ -123,6 +131,20 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 			result = get("/v1/pricing?model=" + nanoBanana3Model)
 			if result.Code != http.StatusNotFound || strings.Contains(result.Body.String(), "quota") || catalogCalls.Load() != tc.catalogCalls {
 				t.Fatalf("pricing status=%d body=%s catalog calls=%d", result.Code, result.Body, catalogCalls.Load())
+			}
+			if tc.name == "subscription NewAPI pair" {
+				for _, model := range []string{subscriptionImageModel, subscriptionVideoModel} {
+					result = get("/v1/pricing?model=" + model)
+					if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), `"funding_source":"subscription"`) {
+						t.Errorf("%s subscription quote: %d %s", model, result.Code, result.Body)
+					}
+				}
+				s.Config.SubscriptionMediaBillingEnabled = false
+				for _, model := range []string{subscriptionImageModel, subscriptionVideoModel} {
+					if result = get("/v1/pricing?model=" + model); result.Code != http.StatusNotFound {
+						t.Errorf("disabled %s subscription quote: %d %s", model, result.Code, result.Body)
+					}
+				}
 			}
 		})
 	}

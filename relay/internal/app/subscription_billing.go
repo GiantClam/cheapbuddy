@@ -7,11 +7,28 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cheapbuddy/relay/internal/config"
 	"github.com/cheapbuddy/relay/internal/store"
 	"github.com/cheapbuddy/relay/internal/upstream"
 )
 
 const subscriptionVideoModel = "MiniMax-H3"
+
+func subscriptionMediaSubmitPath(model string) string {
+	switch model {
+	case subscriptionImageModel:
+		return "/v1/images/generations"
+	case subscriptionVideoModel:
+		return "/v1/videos"
+	default:
+		return ""
+	}
+}
+
+func subscriptionNewAPIPriceConfigured(cfg config.Config, model string) bool {
+	return mediaModelConfigured(cfg, model) && mediaBillingMode(cfg, model) == "paid" &&
+		cfg.ReservationQuotaByModel[model] > 0 && cfg.MediaMultiplierByModel[model] > 0
+}
 
 func (s *Server) mediaDecision(ctx context.Context, identity upstream.Identity, model, path, requestID string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.Config.Sub2APITimeout)
@@ -66,25 +83,20 @@ func (s *Server) subscriptionCatalogModels(r *http.Request, identity upstream.Id
 			return allowed, newAPI
 		}
 	}
-	for _, route := range []struct{ model, path string }{
-		{subscriptionImageModel, "/v1/images/generations"},
-		{subscriptionVideoModel, "/v1/videos"},
-	} {
-		if _, ok := acl[route.model]; !ok || !mediaModelEnabled(s.Config, route.model) {
+	for _, model := range []string{subscriptionImageModel, subscriptionVideoModel} {
+		if _, ok := acl[model]; !ok || !mediaModelEnabled(s.Config, model) {
 			continue
 		}
-		mode, err := s.mediaDecision(r.Context(), identity, route.model, route.path, requestID)
+		mode, err := s.mediaDecision(r.Context(), identity, model, subscriptionMediaSubmitPath(model), requestID)
 		if err != nil {
 			continue
 		}
 		switch {
-		case mode == "native" && route.model == subscriptionImageModel:
-			allowed[route.model] = struct{}{}
-		case mode == string(store.MediaBillingSubscriptionNewAPI) &&
-			mediaModelConfigured(s.Config, route.model) && mediaBillingMode(s.Config, route.model) == "paid" &&
-			s.Config.ReservationQuotaByModel[route.model] > 0 && s.Config.MediaMultiplierByModel[route.model] > 0:
-			allowed[route.model] = struct{}{}
-			newAPI[route.model] = struct{}{}
+		case mode == "native" && model == subscriptionImageModel:
+			allowed[model] = struct{}{}
+		case mode == string(store.MediaBillingSubscriptionNewAPI) && subscriptionNewAPIPriceConfigured(s.Config, model):
+			allowed[model] = struct{}{}
+			newAPI[model] = struct{}{}
 		}
 	}
 	return allowed, newAPI

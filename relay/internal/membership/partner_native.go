@@ -66,6 +66,10 @@ func (s *server) checkPlanGroup(ctx context.Context, id int64, limit float64) er
 	if *g.AllowImage && (id != s.cfg.SubscriptionImageGroupID || !slices.Contains(g.ModelAllowlist.Models, "gpt-image-2.6")) {
 		return errPlanConfig
 	}
+	if s.subscriptionNewAPIGroup(id) &&
+		(!slices.Contains(g.ModelAllowlist.Models, "gpt-image-2.6") || !slices.Contains(g.ModelAllowlist.Models, "MiniMax-H3")) {
+		return errPlanConfig
+	}
 	for _, model := range g.ModelAllowlist.Models {
 		if strings.TrimSpace(model) != "" {
 			return nil

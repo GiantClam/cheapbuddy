@@ -48,6 +48,7 @@ type Config struct {
 	StandardGroupID, ProGroupID                     int64
 	SubscriptionImageGroupID                        int64
 	SubscriptionNewAPIMedia                         bool
+	SubscriptionNewAPIGroupIDs                      []int64
 	Environment                                     string
 	Partners                                        []Partner
 	Pool                                            *pgxpool.Pool
@@ -140,6 +141,12 @@ func (s *server) subscriptionGroup(id int64) bool {
 	}
 	return false
 }
+
+func (s *server) subscriptionNewAPIGroup(id int64) bool {
+	return s.cfg.SubscriptionNewAPIMedia &&
+		(id == s.cfg.SubscriptionImageGroupID || slices.Contains(s.cfg.SubscriptionNewAPIGroupIDs, id))
+}
+
 func New(cfg Config) (*server, error) {
 	enabled := len(cfg.Partners) > 0
 	// Relay needs the internal guard to choose the billing path per key.
@@ -160,18 +167,23 @@ func New(cfg Config) (*server, error) {
 	if enabled && (cfg.Pool == nil || cfg.AdminKey == "" || validPartners(cfg.Environment, cfg.Partners) != nil) {
 		return nil, errConfigError
 	}
-	if cfg.SubscriptionImageGroupID != 0 {
-		matchesPartnerGroup := false
-		for _, partner := range cfg.Partners {
-			for _, groupID := range partner.Groups {
-				matchesPartnerGroup = matchesPartnerGroup || groupID == cfg.SubscriptionImageGroupID
-			}
-		}
-		if !matchesPartnerGroup || cfg.MediaToken == "" {
-			return nil, errConfigError
+	partnerGroups := make(map[int64]bool)
+	for _, partner := range cfg.Partners {
+		for _, groupID := range partner.Groups {
+			partnerGroups[groupID] = true
 		}
 	}
-	if cfg.SubscriptionNewAPIMedia && cfg.SubscriptionImageGroupID == 0 {
+	if cfg.SubscriptionImageGroupID != 0 && (!partnerGroups[cfg.SubscriptionImageGroupID] || cfg.MediaToken == "") {
+		return nil, errConfigError
+	}
+	seenNewAPIGroups := make(map[int64]bool)
+	for _, groupID := range cfg.SubscriptionNewAPIGroupIDs {
+		if !partnerGroups[groupID] || seenNewAPIGroups[groupID] || cfg.MediaToken == "" {
+			return nil, errConfigError
+		}
+		seenNewAPIGroups[groupID] = true
+	}
+	if cfg.SubscriptionNewAPIMedia && cfg.SubscriptionImageGroupID == 0 && len(cfg.SubscriptionNewAPIGroupIDs) == 0 {
 		return nil, errConfigError
 	}
 	credentials := []string{cfg.MediaToken, cfg.MediaAdminKey}

@@ -585,7 +585,9 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 		return
 	}
 	var identity upstream.Identity
-	if s.Config.MembershipInternalURL != "" && (model == subscriptionImageModel || s.Config.SubscriptionMediaBillingEnabled) {
+	subscriptionQuote := false
+	subscriptionPath := subscriptionMediaSubmitPath(model)
+	if s.Config.MembershipInternalURL != "" && (subscriptionPath != "" || s.Config.SubscriptionMediaBillingEnabled) {
 		var err error
 		identity, err = s.resolveIdentity(r.Context(), apiKey, requestID, false)
 		if err != nil {
@@ -595,8 +597,27 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 		switch s.membershipMediaStatus(r.Context(), identity, requestID) {
 		case http.StatusNoContent:
 		case http.StatusAccepted:
-			writeError(w, http.StatusNotFound, "model_not_found", "Wallet pricing is not available for subscription media")
-			return
+			if !s.Config.SubscriptionMediaBillingEnabled || subscriptionPath == "" || !subscriptionNewAPIPriceConfigured(s.Config, model) {
+				writeError(w, http.StatusNotFound, "model_not_found", "Pricing is not available for this subscription model")
+				return
+			}
+			if !s.Config.EnforceMediaModelPermissions && !s.checkCustomerMediaModel(w, r, model, apiKey, requestID) {
+				return
+			}
+			mode, decisionErr := s.mediaDecision(r.Context(), identity, model, subscriptionPath, requestID)
+			var httpErr *upstream.HTTPStatusError
+			switch {
+			case errors.As(decisionErr, &httpErr) && httpErr.StatusCode == http.StatusForbidden:
+				writeError(w, http.StatusForbidden, "permission_error", "This API key cannot access this media model")
+				return
+			case decisionErr != nil:
+				writeMembershipMediaUnavailable(w)
+				return
+			case mode != string(store.MediaBillingSubscriptionNewAPI):
+				writeError(w, http.StatusNotFound, "model_not_found", "Pricing is not available for this subscription model")
+				return
+			}
+			subscriptionQuote = true
 		case http.StatusForbidden:
 			writeError(w, http.StatusForbidden, "permission_error", "This API key cannot access this media model")
 			return
@@ -609,6 +630,9 @@ func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request, apiKey, r
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
+	}
+	if subscriptionQuote {
+		metadata["funding_source"] = "subscription"
 	}
 
 	if identity.APIKeyID == 0 {
@@ -794,9 +818,13 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request, identity up
 				return
 			}
 			var status *upstream.HTTPStatusError
-			if billingMode == store.MediaBillingSubscriptionNewAPI && (!errors.As(err, &status) || status.StatusCode != http.StatusPaymentRequired) {
-				s.log("subscription_media_reservation_failed", requestID, "error", err.Error())
-				writeError(w, http.StatusBadGateway, "billing_error", "Subscription media reservation is unavailable")
+			if billingMode == store.MediaBillingSubscriptionNewAPI {
+				if errors.As(err, &status) && status.StatusCode == http.StatusPaymentRequired {
+					writeError(w, http.StatusPaymentRequired, "billing_error", "Insufficient subscription allowance")
+				} else {
+					s.log("subscription_media_reservation_failed", requestID, "error", err.Error())
+					writeError(w, http.StatusBadGateway, "billing_error", "Subscription media reservation is unavailable")
+				}
 				return
 			}
 			writeError(w, http.StatusPaymentRequired, "billing_error", "Insufficient balance or reservation unavailable")

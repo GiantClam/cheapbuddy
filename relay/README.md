@@ -18,6 +18,7 @@ All values below are Railway secrets/configuration, never frontend variables:
 | `RELAY_SUB2API_BILLING_INTERNAL_URL` | Private Sub2API listener for identity, model permissions, and credit operations. These calls use `SUB2API_INTERNAL_URL` when this is empty. |
 | `RELAY_SUBSCRIPTION_MEDIA_BILLING_ENABLED` | Defaults to `false`. Requires the private credit listener and membership media decision service. |
 | `MEMBERSHIP_SUBSCRIPTION_NEWAPI_MEDIA_ENABLED` | Defaults to `false`. Enables membership to approve NewAPI media for supported models on eligible subscription windows. |
+| `MEMBERSHIP_SUBSCRIPTION_NEWAPI_GROUP_IDS` | Optional comma-separated IDs of partner plan groups that can use both supported NewAPI media models. Every configured group must belong to a partner. |
 | `NEWAPI_INTERNAL_URL` | Railway-private NewAPI base URL. |
 | `SUB2API_RELAY_SERVICE_TOKEN` | Sub2API private identity and credit bridge credential. |
 | `NEWAPI_ADMIN_TOKEN` | Server-only NewAPI admin credential. |

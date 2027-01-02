@@ -144,7 +144,9 @@ func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if s.subscriptionGroup(*key.GroupID) {
-				if *key.GroupID == s.cfg.SubscriptionImageGroupID {
+				legacyImage := *key.GroupID == s.cfg.SubscriptionImageGroupID
+				newAPIMedia := s.subscriptionNewAPIGroup(*key.GroupID)
+				if legacyImage || newAPIMedia {
 					var linked bool
 					if err := s.cfg.Pool.QueryRow(r.Context(), `SELECT EXISTS (
 						SELECT 1 FROM cheapbuddy_integration.partner_bindings AS binding
@@ -157,7 +159,7 @@ func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 					}
 					if linked {
 						if decision {
-							s.writeSubscriptionMediaDecision(w, claim.Model, claim.Path, claim.SubscriptionCycleEnabled)
+							s.writeSubscriptionMediaDecision(w, claim.Model, claim.Path, legacyImage, newAPIMedia && claim.SubscriptionCycleEnabled)
 							return
 						}
 						w.WriteHeader(http.StatusAccepted)
@@ -181,13 +183,13 @@ func (s *server) authorizeMedia(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusBadGateway, "MEMBERSHIP_KEY_GROUP_UNKNOWN")
 }
 
-func (s *server) writeSubscriptionMediaDecision(w http.ResponseWriter, model, path string, cycleEnabled bool) {
+func (s *server) writeSubscriptionMediaDecision(w http.ResponseWriter, model, path string, legacyImage, newAPIMedia bool) {
 	image := model == "gpt-image-2.6" && path == "/v1/images/generations"
 	video := model == "MiniMax-H3" && path == "/v1/videos"
 	switch {
-	case (image || video) && s.cfg.SubscriptionNewAPIMedia && cycleEnabled:
+	case (image || video) && newAPIMedia:
 		writeJSON(w, http.StatusOK, map[string]string{"billing_mode": "subscription_newapi"})
-	case image:
+	case image && legacyImage:
 		writeJSON(w, http.StatusOK, map[string]string{"billing_mode": "native"})
 	default:
 		writeError(w, http.StatusForbidden, "MEMBERSHIP_MEDIA_NOT_ALLOWED")

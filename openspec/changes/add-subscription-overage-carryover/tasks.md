@@ -41,3 +41,15 @@
 - Relay 验收覆盖 `gpt-image-2.6` 和 `MiniMax-H3` 的套餐与钱包结算、视频失败释放、重复回放、重启和原 Key 对账。已修复关闭新受理后已接受的视频无法用原幂等键重试的问题。同步图像已结算后的重试返回原请求号和结算状态，保留原有的一次扣费行为。Relay 部署为 `1c195981`。
 - Sub2API 专项用真实 PostgreSQL 验证了钱包预留关闭时套餐限额仍会生效、WebSocket 多轮逐轮预留，以及同窗有余量时按实际用量结算。超过当前有效上限或窗口已结束的异常账单会记录实际金额和原因，留待对账。回退模式下，新预留和后续补结算均遵守收紧后的上限。修复版部署为 `3f090e50`，现有公网健康检查通过。
 - 生产 NewAPI 套餐开关继续关闭。首个适用超额规则的生产窗口预计在北京时间 2027 年 2 月 1 日 01:55 开始。该窗口若产生超额，预计 3 月 3 日 01:55 的下一次发放才能核对实际抵扣。
+
+## Onesagent 三档套餐媒体上线配置
+
+- [x] 验证三档套餐的首笔媒体预留，以及新开户账户的共享账本与跨周期结算。
+- [x] 验证两种套餐报价、视频成功与失败结算、额度不足时拒绝任务，以及三种 CLI 的套餐 Key 选择。
+- [ ] 合入尚未上线的普通账户接入分支，再完成生产联合验收。
+
+1. 在 Free 组 11、Standard 组 10 和 Pro 组 12 的现有模型允许列表加入 `gpt-image-2.6` 和 `MiniMax-H3`。三个套餐的面额分别为 2、5、10 美元。已有文本模型和计费配置沿用原值。
+2. 在 Sub2API 为三个组配置 `SUB2API_PARTNER_CYCLE_OVERAGE_BPS`，按已批准的套餐超额规则设置。将 `SUB2API_PARTNER_CYCLE_PROVISIONED_STARTS_AT` 设为本次启用的 UTC 时间。该时间适用于自动开户用户的新套餐窗口。原试点使用原有 `SUB2API_PARTNER_CYCLE_STARTS_AT`。
+3. 在会员服务设置 `MEMBERSHIP_SUBSCRIPTION_NEWAPI_GROUP_IDS=11,10,12` 和 `MEMBERSHIP_SUBSCRIPTION_NEWAPI_MEDIA_ENABLED=true`。在 Relay 设置 `RELAY_SUBSCRIPTION_MEDIA_BILLING_ENABLED=true`，继续使用私网计费入口。两个模型需要保持 NewAPI 的付费预留配置。
+4. 在 Onesagent 尚未上线的普通账户接入分支合入媒体 Key 选择。新用户默认用套餐 Key。用户主动选择钱包时，使用独立钱包 Key。两条路径都由 Relay 校验实际额度。
+5. 联合验收时，使用钱包为零的普通测试账户，逐档检查目录、报价、图像与视频的套餐预留及结算。确认钱包余额未变，再启用原有的普通账户媒体开关。
