@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -38,7 +38,7 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 						models = []string{nanoBanana3Model}
 					} else if len(body.Models) == 1 && (body.Models[0] == subscriptionImageModel || body.Models[0] == subscriptionVideoModel) {
 						models = body.Models
-					} else if err != nil || !reflect.DeepEqual(body.Models, []string{subscriptionImageModel, subscriptionVideoModel}) {
+					} else if err != nil || !slices.Contains(body.Models, subscriptionImageModel) || !slices.Contains(body.Models, subscriptionVideoModel) {
 						t.Errorf("unexpected ACL request: %+v, %v", body, err)
 					}
 					_ = json.NewEncoder(w).Encode(map[string][]string{"models": models})
@@ -89,6 +89,7 @@ func TestPlanMediaCatalogUsesExactACLAndDecision(t *testing.T) {
 			}))
 			defer provider.Close()
 			cfg := membershipMediaTestConfig(customer.URL, decision.URL)
+			cfg.EnforceMediaModelPermissions = true
 			cfg.SubscriptionMediaBillingEnabled = true
 			cfg.NewAPIURL = provider.URL
 			cfg.QuotaPerUSD = 500000

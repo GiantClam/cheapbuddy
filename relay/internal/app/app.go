@@ -1179,11 +1179,12 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 	}
 	if membershipStatus == http.StatusAccepted {
 		fetchMedia = false
-		sourceModelIDs = map[string]struct{}{subscriptionImageModel: {}}
 		if s.Config.SubscriptionMediaBillingEnabled {
 			sourceModelIDs, subscriptionNewAPIModels = s.subscriptionCatalogModels(r, identity, apiKey, requestID, sourceModelIDs)
 			_, detailUsesNewAPI := subscriptionNewAPIModels[modelID]
 			fetchMedia = (modelID == "" && len(subscriptionNewAPIModels) > 0) || detailUsesNewAPI
+		} else {
+			sourceModelIDs = map[string]struct{}{subscriptionImageModel: {}}
 		}
 		if _, media := s.Config.VerifiedMediaModels[modelID]; media {
 			if _, allowed := sourceModelIDs[modelID]; !allowed {
