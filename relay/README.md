@@ -163,6 +163,9 @@ api.cheapbuddy.cc
 
 - Text uses the customer API Key with Sub2API.
 - Media uses a lazy, encrypted NewAPI shadow token that never reaches clients.
+- An active wallet Key can read `GET /v1/models` and `GET /v1/pricing` at zero
+  balance. The assigned group still governs model access. Media submission
+  requires enough balance for the reservation.
 - `GET /v1/usage/dashboard/media` uses the customer API Key to return recent media usage grouped by model; it never exposes NewAPI identities or credentials.
 - Routing is path-first and model-assisted for compatible completion routes.
 - Only explicit user paths are accepted; admin, login, configuration, and unknown paths are rejected.

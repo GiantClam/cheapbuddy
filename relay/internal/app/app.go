@@ -913,7 +913,22 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, targetURL, author
 	proxy.ServeHTTP(w, r)
 }
 
-const rechargeURL = "https://cheapbuddy.cc/#pricing"
+const (
+	rechargeURL             = "https://cheapbuddy.cc/#pricing"
+	insufficientBalanceCode = "INSUFFICIENT_BALANCE"
+)
+
+func insufficientBalanceErrorPayload() map[string]any {
+	return map[string]any{
+		"error": map[string]string{
+			"type":         "billing_error",
+			"code":         insufficientBalanceCode,
+			"message":      "CheapBuddy account balance is insufficient / CheapBuddy 账户余额不足，请充值后重试: " + rechargeURL,
+			"recharge_url": rechargeURL,
+		},
+		"recharge_url": rechargeURL,
+	}
+}
 
 func (s *Server) rewriteInsufficientBalanceResponse(response *http.Response, pathName string) {
 	if response == nil || (response.StatusCode != http.StatusPaymentRequired && response.StatusCode != http.StatusForbidden) {
@@ -935,17 +950,7 @@ func (s *Server) rewriteInsufficientBalanceResponse(response *http.Response, pat
 		return
 	}
 
-	message := "CheapBuddy account balance is insufficient / CheapBuddy 账户余额不足，请充值后重试: " + rechargeURL
-	rewritten := map[string]any{
-		"error": map[string]any{
-			"type":         "billing_error",
-			"code":         "INSUFFICIENT_BALANCE",
-			"message":      message,
-			"recharge_url": rechargeURL,
-		},
-		"recharge_url": rechargeURL,
-	}
-	encoded, err := json.Marshal(rewritten)
+	encoded, err := json.Marshal(insufficientBalanceErrorPayload())
 	if err != nil {
 		response.Body = io.NopCloser(bytes.NewReader(body))
 		return
@@ -965,7 +970,7 @@ func isInsufficientBalancePayload(payload any) bool {
 		for key, nested := range value {
 			switch strings.ToLower(key) {
 			case "code", "error_code":
-				if strings.EqualFold(strings.TrimSpace(fmt.Sprint(nested)), "INSUFFICIENT_BALANCE") {
+				if strings.EqualFold(strings.TrimSpace(fmt.Sprint(nested)), insufficientBalanceCode) {
 					return true
 				}
 			case "message", "detail":
@@ -1069,9 +1074,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 		}
 		modelID = decoded
 	}
-	textPayload, status, err := s.fetchModelsPayload(r, s.Config.Sub2APIURL, apiKey, requestID)
+	textPayload, status, err := s.fetchModelsPayload(r, s.Config.Sub2APIURL, apiKey, requestID, true)
 	if err != nil {
-		if s.Config.EnforceMediaModelPermissions {
+		if s.Config.EnforceMediaModelPermissions && status != http.StatusPaymentRequired {
 			writeMediaModelCatalogError(w, status)
 		} else {
 			writeModelCatalogError(w, status)
@@ -1183,7 +1188,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, apiKey, re
 			return
 		}
 		mediaToken = token
-		mediaPayload, mediaStatus, fetchErr := s.fetchModelsPayload(r, s.Config.NewAPIURL, token, requestID)
+		mediaPayload, mediaStatus, fetchErr := s.fetchModelsPayload(r, s.Config.NewAPIURL, token, requestID, false)
 		if fetchErr != nil {
 			writeError(w, mediaStatus, "upstream_error", "Media model list unavailable")
 			return
@@ -1474,7 +1479,7 @@ func (s *Server) fetchModelDetail(r *http.Request, baseURL, token, modelID, requ
 	return payload, http.StatusOK, nil
 }
 
-func (s *Server) fetchModelsPayload(r *http.Request, baseURL, token, requestID string) (map[string]any, int, error) {
+func (s *Server) fetchModelsPayload(r *http.Request, baseURL, token, requestID string, customerCatalog bool) (map[string]any, int, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.Config.Sub2APITimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/v1/models", nil)
@@ -1492,7 +1497,10 @@ func (s *Server) fetchModelsPayload(r *http.Request, baseURL, token, requestID s
 		// Sub2API authenticates the caller's Key; its permission failures are
 		// actionable by the desktop. NewAPI authenticates a server-owned shadow
 		// token, so its auth failures remain upstream errors at this boundary.
-		if baseURL == s.Config.Sub2APIURL {
+		if customerCatalog {
+			if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusPaymentRequired) && hasCatalogInsufficientBalanceCode(resp.Body) {
+				return nil, http.StatusPaymentRequired, errors.New("customer catalog balance is insufficient")
+			}
 			switch resp.StatusCode {
 			case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
 				return nil, resp.StatusCode, fmt.Errorf("customer catalog status %d", resp.StatusCode)

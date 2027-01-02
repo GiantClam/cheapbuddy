@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,6 +136,69 @@ func TestMediaPermissionsDenyPricingBeforeShadowMapping(t *testing.T) {
 	s.handlePricing(response, httptest.NewRequest(http.MethodGet, "/v1/pricing?model="+nanoBanana3Model, nil), "customer-key", "pricing-check")
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("pricing permission status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestZeroWalletCanQuoteButCannotGeneratePaidImage(t *testing.T) {
+	var reservations, dispatches atomic.Int32
+	native := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/internal/cheapbuddy/media-model-permissions":
+			_, _ = io.WriteString(w, `{"models":["gpt-image-2.6"]}`)
+		case "/api/internal/cheapbuddy/billing/reserve":
+			reservations.Add(1)
+			var hold struct {
+				KeyID  int64 `json:"api_key_id"`
+				Amount int64 `json:"amount"`
+			}
+			if json.NewDecoder(r.Body).Decode(&hold) != nil || hold.KeyID != 6 || hold.Amount != 200 {
+				t.Errorf("wrong paid image hold: %+v", hold)
+			}
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"code": "INSUFFICIENT_BALANCE"})
+		default:
+			t.Errorf("unexpected Sub2API request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer native.Close()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/pricing" && r.Header.Get("Authorization") == "Bearer shadow-token" {
+			_, _ = io.WriteString(w, `{"data":[{"model_name":"gpt-image-2.6"}]}`)
+			return
+		}
+		dispatches.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer provider.Close()
+	cfg := mediaPermissionsConfig(native.URL, provider.URL)
+	cfg.QuotaPerUSD = 10000
+	s := mediaPermissionsCachedServer(t, cfg)
+	s.Transport = http.DefaultTransport
+	router := s.Router()
+
+	quote := httptest.NewRequest(http.MethodGet, "/v1/pricing?model=gpt-image-2.6&n=2", nil)
+	quote.Header.Set("Authorization", "Bearer customer-key")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, quote)
+	var price struct {
+		CheapBuddy struct {
+			Reservation struct {
+				Quota int64   `json:"estimated_quota"`
+				USD   float64 `json:"estimated_amount_usd"`
+			} `json:"reservation"`
+		} `json:"cheapbuddy"`
+	}
+	if json.Unmarshal(response.Body.Bytes(), &price) != nil || response.Code != http.StatusOK || price.CheapBuddy.Reservation.Quota != 200 || price.CheapBuddy.Reservation.USD != 0.02 || reservations.Load() != 0 {
+		t.Fatalf("quote: status=%d reserve calls=%d body=%s", response.Code, reservations.Load(), response.Body.String())
+	}
+
+	generate := httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"gpt-image-2.6","prompt":"test","n":2}`))
+	generate.Header.Set("Authorization", "Bearer customer-key")
+	generate.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, generate)
+	if response.Code != http.StatusPaymentRequired || reservations.Load() != 1 || dispatches.Load() != 0 {
+		t.Fatalf("generate: status=%d reserve calls=%d dispatches=%d body=%s", response.Code, reservations.Load(), dispatches.Load(), response.Body.String())
 	}
 }
 
